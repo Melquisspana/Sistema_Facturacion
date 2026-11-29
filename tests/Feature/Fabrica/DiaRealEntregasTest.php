@@ -211,8 +211,8 @@ class DiaRealEntregasTest extends TestCase
         $this->assertSame([$a->id, $b->id, $e->id], $this->grupo($lista, 'listos'));
         $this->assertSame([], $this->grupo($lista, 'atrasados'));
         $this->assertSame([$cc->id, $d->id, $f->id], $this->grupo($lista, 'deHoy'));
-        // Los listos, en su propio apartado «Para mandar» (28/11/2026); en «Por mandar», lo demás.
-        $this->lista('para-mandar')->assertSeeInOrder(['aria-label="Para mandar"', 'Súper Ficticio A', 'Súper Ficticio B', 'Súper Ficticio E'], false);
+        // Los listos, en su propio apartado «Terminados» (28/11/2026); en «Por mandar», lo demás.
+        $this->lista('para-mandar')->assertSeeInOrder(['aria-label="Terminados"', 'Súper Ficticio A', 'Súper Ficticio B', 'Súper Ficticio E'], false);
         $lista->assertSeeInOrder(['aria-label="De hoy"', 'Súper Ficticio C', 'Armando', 'Súper Ficticio D', 'Armando', 'Súper Ficticio F'], false)
             ->assertDontSee('id="pedido-'.$a->id.'"', false);
 
@@ -287,7 +287,7 @@ class DiaRealEntregasTest extends TestCase
         $this->assertSame([$cc->id, $d->id, $gg->id, $h->id], $this->grupo($lista, 'listos'));
         $this->assertSame([$f->id, $i->id], $this->grupo($lista, 'atrasados'));
         $this->assertSame([$d2->id], $this->grupo($lista, 'deHoy'));
-        $this->lista('para-mandar')->assertSeeInOrder(['aria-label="Para mandar"', 'Súper Ficticio C', 'Del 23/11/2026 · hace 1 día', 'Súper Ficticio D', 'Del 23/11/2026'], false);
+        $this->lista('para-mandar')->assertSeeInOrder(['aria-label="Terminados"', 'Súper Ficticio C', 'Del 23/11/2026 · hace 1 día', 'Súper Ficticio D', 'Del 23/11/2026'], false);
 
         // ═══ MARTES 3 DE LA TARDE: se los lleva. D sale en parte.
         $this->travelTo('2026-11-24 15:00');
@@ -415,9 +415,9 @@ class DiaRealEntregasTest extends TestCase
         // «Listo para salir» dos veces: queda una vez, sin un segundo «Deshacer».
         $this->listo($pedido)->assertSessionHas('deshacer');
         $this->listo($pedido)->assertSessionHasNoErrors()->assertSessionMissing('deshacer')
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio A ya estaba en «Para mandar».');
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio A ya estaba en «Terminados».');
         $this->assertSame(1, Activity::where('description', PedidosFabrica::AUDITORIA_LISTO)->count());
-        // «Quitar de «Para mandar»» dos veces: igual.
+        // «Quitar de «Terminados»» dos veces: igual.
         $this->listo($pedido, false)->assertSessionHasNoErrors();
         $this->listo($pedido, false)->assertSessionHasNoErrors();
         $this->assertSame(1, Activity::where('description', PedidosFabrica::AUDITORIA_NO_LISTO)->count());

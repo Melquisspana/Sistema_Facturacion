@@ -16,7 +16,7 @@
      A pantalla completa (12/11/2026): sin el menú del sistema. La lista es solo de nombres;
      al tocar uno se abre el pedido (show), donde se marca qué va y se manda.
 
-     «Para mandar» (28/11/2026; antes, el grupo «Listos para salir» de arriba): su propio
+     «Terminados» (28/11/2026; antes, el grupo «Listos para salir» de arriba): su propio
      apartado con las cajas terminadas que solo esperan que alguien se las lleve a la casa
      («Imprimir sin mandar» o «Listo para salir»), con la misma tarjeta y sin colores
      llamativos. Debajo de cada una, «Mandar» (principal): registra el envío como «Imprimir y
@@ -74,7 +74,7 @@
             @endif
 
             <nav aria-label="Qué mirar" class="flex flex-wrap gap-3">
-                @foreach (['por-mandar' => 'Por mandar ('.$cuantosPorMandar.')', 'para-mandar' => 'Para mandar ('.$cuantosParaMandar.')', 'hechos' => 'Hechos hoy', 'para-recoger' => 'Para recoger ('.$paraRecoger->count().')'] as $valor => $texto)
+                @foreach (['por-mandar' => 'Por mandar ('.$cuantosPorMandar.')', 'para-mandar' => 'Terminados ('.$cuantosParaMandar.')', 'hechos' => 'Hechos hoy', 'para-recoger' => 'Para recoger ('.$paraRecoger->count().')'] as $valor => $texto)
                     @php($aqui = $ver === $valor)
                     <a href="{{ route('fabrica.pedidos.index', $valor === 'por-mandar' ? [] : ['ver' => $valor]) }}"
                        @if ($aqui) aria-current="page" @endif
@@ -84,7 +84,7 @@
 
             @if ($ver === 'por-mandar')
                 @if ($atrasados->isEmpty() && $deHoy->isEmpty())
-                    <div class="rounded-lg border border-gray-200 bg-white px-4 py-10 text-center text-lg text-gray-500">No hay pedidos por mandar.{{ $cuantosParaMandar > 0 ? ' Las cajas terminadas están en «Para mandar».' : '' }}</div>
+                    <div class="rounded-lg border border-gray-200 bg-white px-4 py-10 text-center text-lg text-gray-500">No hay pedidos por mandar.{{ $cuantosParaMandar > 0 ? ' Las cajas terminadas están en «Terminados».' : '' }}</div>
                 @endif
 
                 @foreach (['De días anteriores' => [$atrasados, true], 'De hoy' => [$deHoy, false]] as $titulo => [$lista, $atrasado])
@@ -107,7 +107,7 @@
                     {{-- Se mezclan días: el de otro día dice de cuándo es. Cada formulario lleva su
                          clave (contra el doble toque) y la versión del pedido que se ve: si cambió
                          mientras tanto, el servidor avisa en vez de mandar otra cosa. --}}
-                    <section aria-label="Para mandar">
+                    <section aria-label="Terminados">
                         <ul class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
                             @foreach ($listos as $pedido)
                                 @php($version = $pedido->versionProduccion())

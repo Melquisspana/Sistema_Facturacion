@@ -35,7 +35,7 @@ class PedidoFabricaController extends Controller
         $hoy = HoraNegocio::fechaHoy();
 
         $pendientes = in_array($ver, ['por-mandar', 'para-mandar'], true) ? $this->fabrica->porMandar()->get() : null;
-        // «Para mandar» (28/11/2026): las cajas terminadas («Listo para salir»), que solo esperan
+        // «Terminados» (28/11/2026): las cajas terminadas («Listo para salir»), que solo esperan
         // que alguien se las lleve, en su propio apartado. En «Por mandar», lo demás por día.
         [$listos, $armando] = ($pendientes ?? collect())->partition(fn (PedidoSala $p) => $p->estado === EstadoPedidoSala::Listo);
         $listo = EstadoPedidoSala::Listo->value;
@@ -89,7 +89,7 @@ class PedidoFabricaController extends Controller
      * La «Orden para la caja» (24/11/2026), sacada de lo marcado, para dejarla encima de la caja
      * armada que todavía no sale. Solo lectura (GET): no registra envío, no cambia el estado ni
      * llega a facturación, y se saca las veces que haga falta. «Imprimir sin mandar» llega acá
-     * después de dejar la caja en «Para mandar» ({@see listo()}, 28/11/2026); el aviso sigue para
+     * después de dejar la caja en «Terminados» ({@see listo()}, 28/11/2026); el aviso sigue para
      * cuando vuelvan a la lista. El pedido web tiene su propio papel.
      */
     public function caja(Request $request, PedidoSala $pedido): View|RedirectResponse
@@ -162,11 +162,11 @@ class PedidoFabricaController extends Controller
     }
 
     /**
-     * «Listo para salir» (listo=1) o «Quitar de «Para mandar»» (listo=0), sin confirmar. Al
+     * «Listo para salir» (listo=1) o «Quitar de «Terminados»» (listo=0), sin confirmar. Al
      * marcarlo vuelve a la lista, donde el aviso trae «Deshacer»; al quitarlo vuelve a donde
      * estaba: la hoja (para seguir armando) o la lista (su «Deshacer»). Marcarlo lleva la versión
      * de la hoja, como «Imprimir y mandar»; quitarlo, no. Con `papel` es «Imprimir sin mandar»
-     * (28/11/2026): la deja en «Para mandar» igual y abre la «Orden para la caja».
+     * (28/11/2026): la deja en «Terminados» igual y abre la «Orden para la caja».
      */
     public function listo(Request $request, PedidoSala $pedido): RedirectResponse
     {
@@ -190,11 +190,11 @@ class PedidoFabricaController extends Controller
 
         if (! $listo) {
             return redirect()->to(url()->previous(route('fabrica.pedidos.show', $pedido)))
-                ->with('status', 'El pedido de '.$sala.($cambio ? ' ya no está' : ' ya no estaba').' en «Para mandar».');
+                ->with('status', 'El pedido de '.$sala.($cambio ? ' ya no está' : ' ya no estaba').' en «Terminados».');
         }
 
         return redirect()->route($papel ? 'fabrica.pedidos.caja' : 'fabrica.pedidos.index', $papel ? $pedido : [])
-            ->with('status', 'El pedido de '.$sala.($cambio ? ' quedó' : ' ya estaba').' en «Para mandar».')
+            ->with('status', 'El pedido de '.$sala.($cambio ? ' quedó' : ' ya estaba').' en «Terminados».')
             ->with('deshacer', $cambio ? ['tipo' => 'listo', 'pedido' => $pedido->id] : null);
     }
 
@@ -207,7 +207,7 @@ class PedidoFabricaController extends Controller
     }
 
     /**
-     * «Mandar» desde «Para mandar» (28/11/2026): el mismo envío que «Imprimir y mandar», de lo
+     * «Mandar» desde «Terminados» (28/11/2026): el mismo envío que «Imprimir y mandar», de lo
      * que hay en la caja ({@see PedidosFabrica::mandarLaCaja()}), y vuelve a la lista con el aviso
      * y «Deshacer», sin imprimir: la caja ya tiene su papel. Con `imprimir` (la caja que nunca
      * sacó su papel) abre la hoja, como «Imprimir y mandar». La tarjeta lleva solo la clave
@@ -233,7 +233,7 @@ class PedidoFabricaController extends Controller
         return $this->salio($envio, imprimir: $request->boolean('imprimir'));
     }
 
-    /** El aviso de lo que salió y adónde va: la hoja para imprimir o, sin imprimir, «Para mandar». */
+    /** El aviso de lo que salió y adónde va: la hoja para imprimir o, sin imprimir, «Terminados». */
     private function salio(PedidoSalaEnvio $envio, bool $imprimir): RedirectResponse
     {
         $pedido = $envio->loadMissing('pedido.sala', 'pedido.lineas.envioLineasVigentes')->pedido;

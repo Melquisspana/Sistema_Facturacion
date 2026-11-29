@@ -3,7 +3,7 @@
      nombre y se abre el pedido (12/11/2026). Pantalla táctil de fábrica
      (docs/GUIA_PANTALLAS.md, «Pantalla táctil»): letra text-2xl, todo el recuadro se toca.
 
-     En «Para mandar» (24/11/2026; antes «Listos para salir») es la misma tarjeta, sin «Armando»; el resto de un
+     En «Terminados» (24/11/2026; antes «Listos para salir») es la misma tarjeta, sin «Armando»; el resto de un
      envío anterior sigue diciendo «Mandado en parte». La línea chica empieza con el N.º de
      pedido, el mismo que va en grande en la «Orden para la caja»: con el papel en la mano se
      sabe qué tarjeta es, aunque la sala tenga dos pedidos abiertos.

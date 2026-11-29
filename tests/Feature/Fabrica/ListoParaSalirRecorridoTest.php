@@ -132,7 +132,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         return $this->actingAs($this->fabrica)->patch(route('fabrica.pedidos.listo', $pedido), ['listo' => '1', 'version' => $version]);
     }
 
-    /** «Quitar de «Para mandar»» desde la hoja (sin versión, como el formulario). */
+    /** «Quitar de «Terminados»» desde la hoja (sin versión, como el formulario). */
     private function quitarDeListos(PedidoSala $pedido): TestResponse
     {
         $this->abrirHoja($pedido);
@@ -233,7 +233,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         foreach ([$pedido, $resto] as $p) {
             $this->tocarListo($p, $this->abrirHoja($p))->assertSessionHasNoErrors()
                 ->assertRedirect(route('fabrica.pedidos.index'))
-                ->assertSessionHas('status', 'El pedido de '.$p->nombreSala().' quedó en «Para mandar».');
+                ->assertSessionHas('status', 'El pedido de '.$p->nombreSala().' quedó en «Terminados».');
             $this->assertSame(EstadoPedidoSala::Listo, $p->refresh()->estado);
             // Queda «Armando», con quién: el vendedor ya no lo corrige.
             $this->assertNotNull($p->armando_desde);
@@ -248,8 +248,8 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->assertNull($this->vaBorrador($resto, $this->galleta));
         $this->assertSame('6.0000', $this->vaBorrador($resto, $this->canilla));
 
-        // La fábrica: los dos en «Para mandar»; la orden para la caja lleva todo.
-        $listos = $this->seccion($this->listaFabrica('para-mandar'), 'Para mandar');
+        // La fábrica: los dos en «Terminados»; la orden para la caja lleva todo.
+        $listos = $this->seccion($this->listaFabrica('para-mandar'), 'Terminados');
         $this->assertNotNull($listos);
         $this->assertStringContainsString('pedido-'.$pedido->id, $listos);
         $this->assertStringContainsString('pedido-'.$resto->id, $listos);
@@ -319,10 +319,10 @@ class ListoParaSalirRecorridoTest extends TestCase
             ->assertSee('Pendiente')->assertDontSee('Listo para salir');
         $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'En armado'])->assertDontSee('Listo para salir');
 
-        // La fábrica: fuera de «Para mandar», en «De hoy» como «Armando»; la orden para la
+        // La fábrica: fuera de «Terminados», en «De hoy» como «Armando»; la orden para la
         // caja muestra lo que hay (10) y lo que falta (2).
         $html = $this->listaFabrica();
-        $this->assertStringNotContainsString('pedido-'.$pedido->id, (string) $this->seccion($this->listaFabrica('para-mandar'), 'Para mandar'));
+        $this->assertStringNotContainsString('pedido-'.$pedido->id, (string) $this->seccion($this->listaFabrica('para-mandar'), 'Terminados'));
         $hoy = (string) $this->seccion($html, 'De hoy');
         $this->assertStringContainsString('pedido-'.$pedido->id, $hoy);
         $this->assertStringContainsString('Armando', $hoy);
@@ -377,7 +377,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         // El mismo formulario dos veces seguidas.
         $this->tocarListo($pedido, $version)->assertSessionHasNoErrors()->assertSessionHas('deshacer', ['tipo' => 'listo', 'pedido' => $pedido->id]);
         $this->tocarListo($pedido, $version)->assertSessionHasNoErrors()
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya estaba en «Para mandar».')
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya estaba en «Terminados».')
             ->assertSessionMissing('deshacer');
 
         $this->assertSame(EstadoPedidoSala::Listo, $pedido->refresh()->estado);
@@ -388,7 +388,7 @@ class ListoParaSalirRecorridoTest extends TestCase
 
         $this->quitarDeListos($pedido)->assertSessionHasNoErrors();
         $this->quitarDeListos($pedido)->assertSessionHasNoErrors()
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no estaba en «Para mandar».');
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no estaba en «Terminados».');
         $this->assertSame(EstadoPedidoSala::Registrado, $pedido->refresh()->estado);
         $this->assertSame(1, $this->cuantas($pedido, PedidosFabrica::AUDITORIA_NO_LISTO));
         $this->assertSame('10.0000', $this->vaBorrador($pedido, $this->galleta));
@@ -418,9 +418,9 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->assertSame('6.0000', $this->vaBorrador($resto, $this->canilla));
         $this->assertFalse($this->vendedor->can('corregir', $pedido));
 
-        // La fábrica: nada en «Para mandar»; el que no salió nada, en «Por mandar» como «Armando».
+        // La fábrica: nada en «Terminados»; el que no salió nada, en «Por mandar» como «Armando».
         $html = $this->listaFabrica();
-        $this->assertNull($this->seccion($this->listaFabrica('para-mandar'), 'Para mandar'));
+        $this->assertNull($this->seccion($this->listaFabrica('para-mandar'), 'Terminados'));
         $hoy = (string) $this->seccion($html, 'De hoy');
         $this->assertStringContainsString('pedido-'.$pedido->id, $hoy);
         $this->assertStringContainsString('Armando', $hoy);

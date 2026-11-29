@@ -71,7 +71,7 @@
     };
 
     // 3. Lo que quedó: primero lo terminado, que está allá esperando que lo traigan (el apartado
-    // «Para mandar» de la fábrica, 28/11/2026: no salió), después lo que están armando y al final
+    // «Terminados» de la fábrica, 28/11/2026: no salió), después lo que están armando y al final
     // lo que nadie tocó. Lo que vino está arriba, en «Salió de la fábrica».
     $quedo = [
         'Terminados, esperan que los traigan' => $salas->map(fn ($d) => $d['listos'])->filter(),

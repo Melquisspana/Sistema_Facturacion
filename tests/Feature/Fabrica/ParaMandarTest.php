@@ -24,7 +24,7 @@ use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 /**
- * «Para mandar» (Melqui, 28/11/2026): los pedidos se arman en la fábrica («allá») y alguien
+ * «Terminados» (Melqui, 28/11/2026): los pedidos se arman en la fábrica («allá») y alguien
  * lleva las cajas a la casa («aquí»), donde se facturan. «Imprimir sin mandar» y «Listo para
  * salir» dejan la caja terminada en su propio apartado, sin envío; «Mandar» registra el envío
  * igual que «Imprimir y mandar», pero sin imprimir: la caja ya tiene su papel encima. Recién
@@ -116,13 +116,13 @@ class ParaMandarTest extends TestCase
         return $this->patch(route('fabrica.pedidos.listo', $pedido), ['listo' => '1', 'papel' => '1', 'version' => $version ?? $this->version($pedido)]);
     }
 
-    /** «Listo para salir» (con la versión de la hoja) o «Quitar de Para mandar» (sin versión). */
+    /** «Listo para salir» (con la versión de la hoja) o «Quitar de Terminados» (sin versión). */
     private function listo(PedidoSala $pedido, bool $listo = true): TestResponse
     {
         return $this->patch(route('fabrica.pedidos.listo', $pedido), $listo ? ['listo' => '1', 'version' => $this->version($pedido)] : ['listo' => '0']);
     }
 
-    /** «Mandar» (o «Imprimir y mandar» con `imprimir`) desde la tarjeta de «Para mandar». */
+    /** «Mandar» (o «Imprimir y mandar» con `imprimir`) desde la tarjeta de «Terminados». */
     private function mandarCaja(PedidoSala $pedido, ?string $clave = null, ?string $version = null, bool $imprimir = false): TestResponse
     {
         return $this->post(route('fabrica.pedidos.mandar-caja', $pedido), [
@@ -151,7 +151,7 @@ class ParaMandarTest extends TestCase
         return Activity::query()->where('log_name', 'pedido_sala')->where('subject_id', $pedido->id)->where('description', $descripcion)->count();
     }
 
-    // ══════════════════════════════ 1. a «Para mandar», sin envío
+    // ══════════════════════════════ 1. a «Terminados», sin envío
 
     public function test_imprimir_sin_mandar_saca_el_papel_y_deja_el_pedido_en_para_mandar_sin_envio(): void
     {
@@ -166,13 +166,13 @@ class ParaMandarTest extends TestCase
 
         $this->imprimirSinMandar($pedido)->assertSessionHasNoErrors()
             ->assertRedirect(route('fabrica.pedidos.caja', $pedido))
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro quedó en «Para mandar».');
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro quedó en «Terminados».');
 
         // El papel sale como siempre y se imprime solo; el aviso sigue para cuando vuelvan a la lista.
         $this->get(route('fabrica.pedidos.caja', $pedido))->assertOk()
             ->assertSee('ORDEN PARA LA CAJA')->assertSee('Todavía no salió')->assertSee('window.print()', false)
             ->assertSeeInOrder(['Galleta de prueba', '10', 'Canilla de prueba', '0', '5', 'No hay canillas']);
-        $this->get(route('fabrica.pedidos.index'))->assertSee('El pedido de Súper Ficticio Centro quedó en «Para mandar».');
+        $this->get(route('fabrica.pedidos.index'))->assertSee('El pedido de Súper Ficticio Centro quedó en «Terminados».');
 
         // La caja sigue allá: sin envío, sin facturación, y quién sacó el papel queda anotado.
         $this->assertSame(EstadoPedidoSala::Listo, $pedido->refresh()->estado);
@@ -185,9 +185,9 @@ class ParaMandarTest extends TestCase
         // En la lista sale de «Por mandar» y pasa a su propio apartado, con «Mandar» y sin
         // «Imprimir y mandar»: la caja ya tiene su papel.
         $this->get(route('fabrica.pedidos.index'))->assertOk()
-            ->assertSeeInOrder(['Por mandar (0)', 'Para mandar (1)', 'Hechos hoy'])
+            ->assertSeeInOrder(['Por mandar (0)', 'Terminados (1)', 'Hechos hoy'])
             ->assertDontSee('id="pedido-'.$pedido->id.'"', false);
-        $tarjeta = $this->tarjeta((string) $this->seccion($this->paraMandar(), 'Para mandar'), $pedido);
+        $tarjeta = $this->tarjeta((string) $this->seccion($this->paraMandar(), 'Terminados'), $pedido);
         $this->assertNotNull($tarjeta);
         $this->assertStringContainsString('action="'.route('fabrica.pedidos.mandar-caja', $pedido).'"', $tarjeta);
         $this->assertMatchesRegularExpression('/>\s*Mandar<span class="sr-only"> el pedido de Súper Ficticio Centro<\/span>\s*<\/button>/', $tarjeta);
@@ -216,16 +216,16 @@ class ParaMandarTest extends TestCase
         $conPapel = $this->pedido([$this->canilla->id => '6'], $this->otraSala);
 
         $this->listo($sinPapel)->assertRedirect(route('fabrica.pedidos.index'))
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro quedó en «Para mandar».')
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro quedó en «Terminados».')
             ->assertSessionHas('deshacer', ['tipo' => 'listo', 'pedido' => $sinPapel->id]);
         // Listo primero y el papel después: el segundo toque no lo cambia, pero el papel queda anotado.
         $this->listo($conPapel);
         $this->imprimirSinMandar($conPapel)->assertRedirect(route('fabrica.pedidos.caja', $conPapel))
-            ->assertSessionHas('status', 'El pedido de Tienda Inventada Norte ya estaba en «Para mandar».');
+            ->assertSessionHas('status', 'El pedido de Tienda Inventada Norte ya estaba en «Terminados».');
         $this->assertSame(1, $this->cuantas($conPapel, PedidosFabrica::AUDITORIA_LISTO));
 
         $html = $this->paraMandar();
-        $this->assertStringContainsString('Para mandar (2)', $html);
+        $this->assertStringContainsString('Terminados (2)', $html);
         // El que nunca sacó su papel: «Mandar» y, a mano, «Imprimir y mandar».
         $tarjeta = (string) $this->tarjeta($html, $sinPapel);
         $this->assertSame(2, substr_count($tarjeta, 'action="'.route('fabrica.pedidos.mandar-caja', $sinPapel).'"'));
@@ -258,7 +258,7 @@ class ParaMandarTest extends TestCase
             'motivos' => [$this->linea($uno, $this->galleta) => 'Se quemaron'],
         ])->assertSessionHasNoErrors();
 
-        // Dos, con «Mandar» desde «Para mandar»: la tarjeta solo lleva la clave y la versión.
+        // Dos, con «Mandar» desde «Terminados»: la tarjeta solo lleva la clave y la versión.
         $this->travelTo('2026-11-09 15:00:00');
         $clave = (string) Str::uuid();
         $respuesta = $this->from(route('fabrica.pedidos.index', ['ver' => 'para-mandar']))->mandarCaja($dos, $clave)->assertSessionHasNoErrors();
@@ -318,14 +318,14 @@ class ParaMandarTest extends TestCase
         $vieja = $this->version($pedido);
         $lista = route('fabrica.pedidos.index', ['ver' => 'para-mandar']);
 
-        // Con la tarjeta en pantalla, el pedido cambió y sigue en «Para mandar».
+        // Con la tarjeta en pantalla, el pedido cambió y sigue en «Terminados».
         $pedido->lineas()->update(['cantidad' => '20']);
         $this->from($lista)->mandarCaja($pedido, version: $vieja)
             ->assertRedirect($lista)->assertSessionHasErrors(['pedido' => PedidosFabrica::CAMBIO]);
         $this->assertSame(0, PedidoSalaEnvio::count());
         $this->assertSame(EstadoPedidoSala::Listo, $pedido->refresh()->estado);
 
-        // Ya no está en «Para mandar» (la caja quedó a medias): tampoco, aunque la versión sea la de ahora.
+        // Ya no está en «Terminados» (la caja quedó a medias): tampoco, aunque la versión sea la de ahora.
         $this->listo($pedido, false);
         $this->from($lista)->mandarCaja($pedido)->assertSessionHasErrors(['pedido' => PedidosFabrica::NO_ESTA_PARA_MANDAR]);
         $this->assertSame(0, PedidoSalaEnvio::count());
@@ -349,7 +349,7 @@ class ParaMandarTest extends TestCase
         $this->assertSame(EstadoPedidoSala::Listo, $pedido->refresh()->estado);
     }
 
-    // ══════════════════════════════ 3. quitar de «Para mandar»
+    // ══════════════════════════════ 3. quitar de «Terminados»
 
     public function test_quitar_de_para_mandar_lo_devuelve_a_la_lista(): void
     {
@@ -358,16 +358,16 @@ class ParaMandarTest extends TestCase
 
         // En la hoja, el botón dice adónde vuelve.
         $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()
-            ->assertSee('Quitar de «Para mandar»')->assertDontSee('Quitar de listos')
+            ->assertSee('Quitar de «Terminados»')->assertDontSee('Quitar de listos')
             ->assertSee('name="listo" value="0"', false);
 
         $this->from(route('fabrica.pedidos.show', $pedido))->listo($pedido, false)
             ->assertRedirect(route('fabrica.pedidos.show', $pedido))
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no está en «Para mandar».');
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no está en «Terminados».');
         $this->assertSame(EstadoPedidoSala::Registrado, $pedido->refresh()->estado);
         $this->assertNotNull($pedido->armando_desde, 'lo que hay en la caja queda anotado y sigue armándose');
 
-        $html = $this->get(route('fabrica.pedidos.index'))->assertOk()->assertSeeInOrder(['Por mandar (1)', 'Para mandar (0)'])->getContent();
+        $html = $this->get(route('fabrica.pedidos.index'))->assertOk()->assertSeeInOrder(['Por mandar (1)', 'Terminados (0)'])->getContent();
         $hoy = (string) $this->seccion($html, 'De hoy');
         $this->assertStringContainsString('id="pedido-'.$pedido->id.'"', $hoy);
         $this->assertStringContainsString('Armando', $hoy);

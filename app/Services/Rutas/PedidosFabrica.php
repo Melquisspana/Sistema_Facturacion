@@ -79,16 +79,16 @@ class PedidosFabrica
     public const AUDITORIA_NO_LISTO = 'quitó el pedido de listos para salir';
 
     /**
-     * «Imprimir sin mandar» (28/11/2026): sacó la «Orden para la caja» y la caja quedó en «Para
-     * mandar». Sin columna: de acá sale qué cajas ya tienen su papel ({@see conPapel()}).
+     * «Imprimir sin mandar» (28/11/2026): sacó la «Orden para la caja» y la caja quedó en
+     * «Terminados». Sin columna: de acá sale qué cajas ya tienen su papel ({@see conPapel()}).
      */
     public const AUDITORIA_PAPEL = 'sacó la orden para la caja';
 
     /** «Listo para salir» con nada en la caja (todo en 0): no hay caja que llevarse. */
     public const CAJA_VACIA = 'No va nada en esta caja: marcá lo que va antes de tocar «Listo para salir».';
 
-    /** «Mandar» de una caja que ya no está terminada: la sacaron de «Para mandar» o cambió. */
-    public const NO_ESTA_PARA_MANDAR = 'Ese pedido ya no está en «Para mandar». Revisalo de nuevo.';
+    /** «Mandar» de una caja que ya no está terminada: la sacaron de «Terminados» o cambió. */
+    public const NO_ESTA_PARA_MANDAR = 'Ese pedido ya no está en «Terminados». Revisalo de nuevo.';
 
     /** Lo que dice la auditoría al mandar un envío; ahí va `corrige_numero` si corrige a otro. */
     public const AUDITORIA_MANDO = [self::AUDITORIA_TODO, self::AUDITORIA_PARTE];
@@ -362,7 +362,7 @@ class PedidosFabrica
      * mandar». Así una corrección posterior de la oficina se compara contra lo que hay en la
      * caja ({@see PedidosOficina}). Se guarda acá, después de revisar la versión, y no en la
      * hoja: una hoja vieja no deja anotada una caja que no es. Quitarlo no toca lo marcado.
-     * Quién y cuándo, en la auditoría. La caja lista queda en «Para mandar» (28/11/2026) y sale
+     * Quién y cuándo, en la auditoría. La caja lista queda en «Terminados» (28/11/2026) y sale
      * de uno en uno: «Imprimir y mandar» o, sin imprimir, «Mandar» ({@see mandarLaCaja()}).
      * Devuelve false si ya estaba así (doble toque).
      *
@@ -418,7 +418,7 @@ class PedidosFabrica
     }
 
     /**
-     * De los pedidos en «Para mandar», los que ya tienen su «Orden para la caja»: lo último entre
+     * De los pedidos en «Terminados», los que ya tienen su «Orden para la caja»: lo último entre
      * quedar listos y sacar el papel fue sacar el papel. Uno marcado con «Listo para salir», o
      * listo desde antes del 28/11/2026, no lo tiene: la lista le deja a mano «Imprimir y mandar».
      *
@@ -448,11 +448,11 @@ class PedidosFabrica
     }
 
     /**
-     * «Mandar» desde «Para mandar» (28/11/2026): el envío de lo que hay en la caja terminada, sin
+     * «Mandar» desde «Terminados» (28/11/2026): el envío de lo que hay en la caja terminada, sin
      * imprimir (la caja ya tiene su papel). Es {@see mandar()}, con sus mismas validaciones,
      * candados, versión y permisos; lo que va, los motivos y «Lo que falta va en otro envío» se
      * leen acá, con el pedido bloqueado, de lo guardado en la caja, no de la pantalla. Además
-     * tiene que seguir en «Para mandar»: si la sacaron porque quedó a medias, avisa. El segundo
+     * tiene que seguir en «Terminados»: si la sacaron porque quedó a medias, avisa. El segundo
      * toque de un doble toque (la misma clave) devuelve el envío ya creado.
      */
     public function mandarLaCaja(PedidoSala $pedido, string $clave, string $version, User $usuario): PedidoSalaEnvio

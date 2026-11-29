@@ -9,7 +9,7 @@
         que todavía no sale, para que al otro día sepan cuál es cuál y no copien la orden a
         mano. Sale de lo marcado en la hoja (o, sin marcar, de todo lo que falta, como la
         hoja), solo lectura: no registra envío, no cambia el estado ni llega a facturación, y
-        se saca las veces que haga falta. Desde el 28/11/2026 la caja queda en «Para mandar» y
+        se saca las veces que haga falta. Desde el 28/11/2026 la caja queda en «Terminados» y
         puede salir con «Mandar», sin otro papel: esta orden viaja con ella. La hoja de despacho
         sale solo con «Imprimir y mandar».
 

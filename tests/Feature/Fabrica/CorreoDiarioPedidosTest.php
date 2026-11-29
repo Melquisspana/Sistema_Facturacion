@@ -586,7 +586,7 @@ class CorreoDiarioPedidosTest extends TestCase
 
         $correo = $this->enviado();
         $texto = $this->texto($correo);
-        // La caja terminada que espera allá (en la fábrica, «Para mandar», 28/11/2026) va antes
+        // La caja terminada que espera allá (en la fábrica, «Terminados», 28/11/2026) va antes
         // de lo que nadie tocó; sin «Armando» si no hay ninguno armándose.
         $this->assertMatchesRegularExpression('/Quedó allá\s*Terminados, esperan que los traigan\s*Súper Ficticio Centro: N\.º '.$listo->id.', de ayer\s*Sin empezar\s*Abarrotes Inventados: N\.º '.$otro->id.', del 07\/11/', $texto);
         $this->assertStringNotContainsString('Armando', $texto);

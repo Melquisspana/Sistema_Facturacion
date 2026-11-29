@@ -32,7 +32,7 @@
     $llegaron = $salas->filter(fn ($d) => $d['llego'] !== []);
     $salio = $salas->filter(fn ($d) => $d['salio'] !== [] || $d['cerrados'] !== [] || $d['deshecho'] !== []);
     $quedo = [
-        // La caja terminada en la fábrica, en «Para mandar» (28/11/2026): está allá, no salió.
+        // La caja terminada en la fábrica, en «Terminados» (28/11/2026): está allá, no salió.
         'Terminados, esperan que los traigan' => ['Va en la caja', $salas->map(fn ($d) => $d['listos'])->filter()],
         'Armando' => ['Falta mandar', $salas->map(fn ($d) => array_values(array_filter($d['por_mandar'], fn ($p) => $p['armando'])))->filter()],
         'Sin empezar' => ['Falta mandar', $salas->map(fn ($d) => array_values(array_filter($d['por_mandar'], fn ($p) => ! $p['armando'])))->filter()],

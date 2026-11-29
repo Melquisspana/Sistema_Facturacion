@@ -252,16 +252,16 @@
                             class="inline-flex {{ $secundario }}">Imprimir sin mandar</button>
                     <button type="button" @click="salir(() => $refs.listo.submit())" :disabled="enviando || saliendo"
                             class="inline-flex {{ $secundario }}">
-                        {{ $listo ? 'Quitar de «Para mandar»' : 'Listo para salir' }}
+                        {{ $listo ? 'Quitar de «Terminados»' : 'Listo para salir' }}
                     </button>
                 </div>
 
                 {{-- «Dejar para después», «Imprimir sin mandar» y «Listo para salir» primero e
                      «Imprimir y mandar» después; en el celular, uno arriba del otro y solo
                      «Dejar para después» e «Imprimir y mandar» (los otros dos, arriba). Desde el
-                     28/11/2026 los dos dejan la caja en «Para mandar», el apartado de la lista con
+                     28/11/2026 los dos dejan la caja en «Terminados», el apartado de la lista con
                      las cajas terminadas que esperan que alguien se las lleve (con otro toque,
-                     «Quitar de «Para mandar»», sin confirmar, para la caja que quedó a medias);
+                     «Quitar de «Terminados»», sin confirmar, para la caja que quedó a medias);
                      «Imprimir sin mandar» además abre la orden que va encima de la caja, sin
                      mandar nada. Los dos, como «Dejar para después», primero terminan de guardar
                      lo marcado (salir()) y después mandan su formulario: el servidor, después de
@@ -277,7 +277,7 @@
                                 class="hidden sm:inline-flex {{ $secundario }}">Imprimir sin mandar</button>
                         <button type="button" @click="salir(() => $refs.listo.submit())" :disabled="enviando || saliendo"
                                 class="hidden sm:inline-flex {{ $secundario }}">
-                            {{ $listo ? 'Quitar de «Para mandar»' : 'Listo para salir' }}
+                            {{ $listo ? 'Quitar de «Terminados»' : 'Listo para salir' }}
                         </button>
                     </div>
                     <button :disabled="enviando || saliendo"
@@ -285,7 +285,7 @@
                 </div>
             </form>
 
-            {{-- Lo manda el botón «Listo para salir» / «Quitar de «Para mandar»» de la barra, cuando
+            {{-- Lo manda el botón «Listo para salir» / «Quitar de «Terminados»» de la barra, cuando
                  ya se guardó lo marcado. Con la versión de la hoja, como «Imprimir y mandar»: si el
                  pedido cambió mientras estaba abierta, avisa en vez de marcar una caja que no ven. --}}
             <form method="POST" action="{{ route('fabrica.pedidos.listo', $pedido) }}" x-ref="listo" class="hidden">
@@ -295,7 +295,7 @@
             </form>
 
             {{-- «Imprimir sin mandar» (28/11/2026): lo mismo que «Listo para salir», aunque ya esté
-                 en «Para mandar», y después abre la «Orden para la caja», que se imprime sola. --}}
+                 en «Terminados», y después abre la «Orden para la caja», que se imprime sola. --}}
             <form method="POST" action="{{ route('fabrica.pedidos.listo', $pedido) }}" x-ref="caja" class="hidden">
                 @csrf @method('PATCH')
                 <input type="hidden" name="listo" value="1">
