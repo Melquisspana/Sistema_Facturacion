@@ -331,7 +331,7 @@ class CorreoDiarioDiaRealTest extends TestCase
 
         // 3. Quedó allá: listos, armando y sin empezar, cada uno con su día.
         $this->assertSame(
-            'Listos para salir Bodega Inventada Sur: N.º '.$listo->id.', de hoy'
+            'Terminados, esperan que los traigan Bodega Inventada Sur: N.º '.$listo->id.', de hoy'
             .' Armando Kiosco Inventado: N.º '.$kiosco->id.', de ayer'
             .' Sin empezar Abarrotes Inventados: N.º '.$abarrotes->id.', del 06/11'
             .' Mini Súper Inventado: N.º '.$nuevo->id.', de hoy'
@@ -348,7 +348,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         // ── El PDF adjunto: las mismas partes, con los productos, y después cada envío.
         $this->assertStringStartsWith('%PDF', $correo->pdf['pedidos-del-2026-11-09.pdf'] ?? '');
         $pdf = $this->leido(app(PdfFabricaDiario::class)->html($correo->contenido));
-        $this->assertEnOrden($pdf, ['RESUMEN DE PEDIDOS', 'Llegó de los vendedores', 'Salió de la fábrica', 'Quedó allá', 'Listos para salir', 'Armando', 'Sin empezar', 'HOJA DE DESPACHO'], 'PDF');
+        $this->assertEnOrden($pdf, ['RESUMEN DE PEDIDOS', 'Llegó de los vendedores', 'Salió de la fábrica', 'Quedó allá', 'Terminados, esperan que los traigan', 'Armando', 'Sin empezar', 'HOJA DE DESPACHO'], 'PDF');
         $this->assertSame(1, substr_count($pdf, 'RESUMEN DE PEDIDOS'));
         $this->assertSame(4, substr_count($pdf, 'HOJA DE DESPACHO'), 'una hoja por envío: el entero, el web, el de Norte y el que va en parte');
         $llegoPdf = $this->parte($pdf, 'Llegó de los vendedores');
@@ -368,7 +368,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         $quedoPdf = $this->parte($pdf, 'Quedó allá');
         // Cada grupo con su columna («Va en la caja» o «Falta mandar») y la fecha de cada pedido.
         $this->assertEnOrden($quedoPdf, [
-            'Listos para salir', 'Va en la caja', 'Bodega Inventada Sur N.º '.$listo->id.' 09/11/2026 Galleta de prueba 6',
+            'Terminados, esperan que los traigan', 'Va en la caja', 'Bodega Inventada Sur N.º '.$listo->id.' 09/11/2026 Galleta de prueba 6',
             'Armando', 'Falta mandar', 'Kiosco Inventado N.º '.$kiosco->id.' 08/11/2026 Galleta de prueba 8',
             'Sin empezar', 'Abarrotes Inventados N.º '.$abarrotes->id.' 06/11/2026 Canilla de prueba 2',
             'Súper Ficticio Centro N.º '.$enParte->id.' (el resto) 09/11/2026 Quesadilla de prueba 3',
@@ -387,7 +387,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->assertEnOrden($plano, [
             'Bodega Inventada Sur**: N.º '.$listo->id.' · Carlos Inventado · 1 producto',
             'Tienda Inventada Norte**: pedido N.º '.$norte->id.', 2 productos. Faltó Canilla de prueba 3 (Sin harina).',
-            'Listos para salir', 'Bodega Inventada Sur**: N.º '.$listo->id.', de hoy',
+            'Terminados, esperan que los traigan', 'Bodega Inventada Sur**: N.º '.$listo->id.', de hoy',
             'Armando', 'Kiosco Inventado**: N.º '.$kiosco->id.', de ayer',
             'Sin empezar', 'Abarrotes Inventados**: N.º '.$abarrotes->id.', del 06/11',
             'Súper Ficticio Centro**: el resto del N.º '.$enParte->id.', de hoy',
@@ -513,7 +513,7 @@ class CorreoDiarioDiaRealTest extends TestCase
 
         $plano = $this->plano($correo);
         $this->assertEnOrden($plano, ['No llegaron pedidos nuevos.', 'Hoy no salió ningún pedido.', 'No quedó nada por mandar.', 'Hoy no se facturó nada.'], 'texto plano');
-        foreach (['Listos para salir', 'Armando', 'Sin empezar', 'PDF adjunto'] as $noVa) {
+        foreach (['Terminados, esperan que los traigan', 'Armando', 'Sin empezar', 'PDF adjunto'] as $noVa) {
             $this->assertStringNotContainsString($noVa, $plano);
         }
     }

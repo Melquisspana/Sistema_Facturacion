@@ -222,7 +222,7 @@ class CorreoDiarioPedidosTest extends TestCase
 
         // 3. Lo que quedó: primero lo listo, después lo que están armando y al final lo que nadie tocó, con su día.
         $this->assertMatchesRegularExpression(
-            '/^Quedó allá\s*Listos para salir\s*Tienda Inventada Norte: N\.º '.$listo->id.', de ayer\s*'
+            '/^Quedó allá\s*Terminados, esperan que los traigan\s*Tienda Inventada Norte: N\.º '.$listo->id.', de ayer\s*'
             .'Armando\s*Abarrotes Inventados: N\.º '.$armando->id.', del 06\/11\s*'
             .'Sin empezar\s*Bodega Inventada Sur: N\.º '.$nuevo->id.', de hoy\s*$/u',
             $this->parte($texto, 'Quedó allá'),
@@ -241,7 +241,7 @@ class CorreoDiarioPedidosTest extends TestCase
 
         // El PDF, con las mismas tres partes y después la hoja de cada envío.
         $pdf = preg_replace('/\s+/u', ' ', $this->detalle($correo));
-        $this->assertMatchesRegularExpression('/RESUMEN DE PEDIDOS.*Llegó de los vendedores.*Salió de la fábrica.*Quedó allá.*Listos para salir.*Armando.*Sin empezar.*HOJA DE DESPACHO/s', $pdf);
+        $this->assertMatchesRegularExpression('/RESUMEN DE PEDIDOS.*Llegó de los vendedores.*Salió de la fábrica.*Quedó allá.*Terminados, esperan que los traigan.*Armando.*Sin empezar.*HOJA DE DESPACHO/s', $pdf);
         $this->assertStringContainsString('Súper Ficticio Centro N.º '.$salio->id.' Carlos Inventado Galleta de prueba 24, Canilla de prueba 6', $pdf);
         $this->assertStringContainsString('N.º '.$salio->id.' · 15:00: Galleta de prueba 24 Canilla de prueba 6 — Sin harina', $pdf);
         $this->assertStringContainsString('No se mandó el pedido N.º '.$cancelado->id.': Galleta de prueba 3 — El cliente canceló', $pdf);
@@ -286,7 +286,7 @@ class CorreoDiarioPedidosTest extends TestCase
         $this->assertStringContainsString('Llegó de los vendedores No llegaron pedidos nuevos.', $texto);
         $this->assertStringContainsString('Salió de la fábrica Hoy no salió ningún pedido.', $texto);
         $this->assertStringContainsString('Quedó allá No quedó nada por mandar.', $texto);
-        foreach (['Listos para salir', 'Armando', 'Sin empezar'] as $grupoVacio) {
+        foreach (['Terminados, esperan que los traigan', 'Armando', 'Sin empezar'] as $grupoVacio) {
             $this->assertStringNotContainsString($grupoVacio, $texto);
         }
         $this->assertDoesNotMatchRegularExpression('/\b0 (productos?|pedidos?|salas?|envíos?|cajitas?)\b/u', $texto);
@@ -586,14 +586,14 @@ class CorreoDiarioPedidosTest extends TestCase
 
         $correo = $this->enviado();
         $texto = $this->texto($correo);
-        // Se llama como en la fábrica y en la oficina: «Listos para salir» (25/11/2026), y va
-        // antes de lo que nadie tocó; sin «Armando» si no hay ninguno armándose.
-        $this->assertMatchesRegularExpression('/Quedó allá\s*Listos para salir\s*Súper Ficticio Centro: N\.º '.$listo->id.', de ayer\s*Sin empezar\s*Abarrotes Inventados: N\.º '.$otro->id.', del 07\/11/', $texto);
+        // La caja terminada que espera allá (en la fábrica, «Para mandar», 28/11/2026) va antes
+        // de lo que nadie tocó; sin «Armando» si no hay ninguno armándose.
+        $this->assertMatchesRegularExpression('/Quedó allá\s*Terminados, esperan que los traigan\s*Súper Ficticio Centro: N\.º '.$listo->id.', de ayer\s*Sin empezar\s*Abarrotes Inventados: N\.º '.$otro->id.', del 07\/11/', $texto);
         $this->assertStringNotContainsString('Armando', $texto);
         $this->assertStringNotContainsString('Armados', $texto);
 
         $pdf = preg_replace('/\s+/u', ' ', $this->detalle($correo));
-        $this->assertMatchesRegularExpression('/Listos para salir.*Súper Ficticio Centro N\.º '.$listo->id.' 08\/11\/2026 Galleta de prueba 20.*Sin empezar.*Abarrotes Inventados N\.º '.$otro->id.' 07\/11\/2026 Canilla de prueba 2\.5/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro N\.º '.$listo->id.' 08\/11\/2026 Galleta de prueba 20.*Sin empezar.*Abarrotes Inventados N\.º '.$otro->id.' 07\/11\/2026 Canilla de prueba 2\.5/s', $pdf);
         $this->assertStringNotContainsString('Armados', $pdf);
         $this->assertSame(1, substr_count($pdf, 'Sin empezar'));
     }

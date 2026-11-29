@@ -31,19 +31,23 @@ class PedidoFabricaController extends Controller
 
     public function index(Request $request): View
     {
-        $ver = $request->validate(['ver' => ['nullable', 'in:por-mandar,hechos,para-recoger']])['ver'] ?? 'por-mandar';
+        $ver = $request->validate(['ver' => ['nullable', 'in:por-mandar,para-mandar,hechos,para-recoger']])['ver'] ?? 'por-mandar';
         $hoy = HoraNegocio::fechaHoy();
 
-        $porMandar = $ver === 'por-mandar' ? $this->fabrica->porMandar()->get() : null;
-        // Arriba, las cajas listas para salir (24/11/2026): lo que se lleva la persona que se
-        // regresa en la tarde. Debajo, lo demás por día, como antes.
-        [$listos, $armando] = ($porMandar ?? collect())->partition(fn (PedidoSala $p) => $p->estado === EstadoPedidoSala::Listo);
+        $pendientes = in_array($ver, ['por-mandar', 'para-mandar'], true) ? $this->fabrica->porMandar()->get() : null;
+        // «Para mandar» (28/11/2026): las cajas terminadas («Listo para salir»), que solo esperan
+        // que alguien se las lleve, en su propio apartado. En «Por mandar», lo demás por día.
+        [$listos, $armando] = ($pendientes ?? collect())->partition(fn (PedidoSala $p) => $p->estado === EstadoPedidoSala::Listo);
+        $listo = EstadoPedidoSala::Listo->value;
 
         return view('fabrica.pedidos.index', [
             'ver' => $ver,
             'paraRecoger' => $this->fabrica->paraRecoger()->get(),
-            'cuantosPorMandar' => $porMandar?->count() ?? $this->fabrica->porMandar()->count(),
+            'cuantosPorMandar' => $pendientes ? $armando->count() : $this->fabrica->porMandar()->where('estado', '!=', $listo)->count(),
+            'cuantosParaMandar' => $pendientes ? $listos->count() : $this->fabrica->porMandar()->where('estado', $listo)->count(),
             'listos' => $listos->values(),
+            // Los que ya tienen su papel no llevan «Imprimir y mandar», solo «Mandar».
+            'conPapel' => $ver === 'para-mandar' ? $this->fabrica->conPapel($listos->modelKeys()) : [],
             'atrasados' => $armando->filter(fn (PedidoSala $p) => $p->fecha->toDateString() < $hoy)->values(),
             'deHoy' => $armando->filter(fn (PedidoSala $p) => $p->fecha->toDateString() >= $hoy)->values(),
             'hechos' => $ver === 'hechos' ? $this->fabrica->hechos() : null,
@@ -82,13 +86,13 @@ class PedidoFabricaController extends Controller
     }
 
     /**
-     * «Imprimir sin mandar» (24/11/2026): la «Orden para la caja», sacada de lo marcado,
-     * para dejarla encima de la caja armada que todavía no sale. Solo lectura (GET): no
-     * registra envío, no cambia el estado ni llega a facturación, y se saca las veces que
-     * haga falta. La hoja guarda antes de abrirla, aunque no se haya tocado nada: desde ahí el
-     * pedido queda «Armando» y el vendedor ya no lo cambia. El pedido web tiene su propio papel.
+     * La «Orden para la caja» (24/11/2026), sacada de lo marcado, para dejarla encima de la caja
+     * armada que todavía no sale. Solo lectura (GET): no registra envío, no cambia el estado ni
+     * llega a facturación, y se saca las veces que haga falta. «Imprimir sin mandar» llega acá
+     * después de dejar la caja en «Para mandar» ({@see listo()}, 28/11/2026); el aviso sigue para
+     * cuando vuelvan a la lista. El pedido web tiene su propio papel.
      */
-    public function caja(PedidoSala $pedido): View|RedirectResponse
+    public function caja(Request $request, PedidoSala $pedido): View|RedirectResponse
     {
         abort_if($pedido->origen === OrigenPedidoSala::Web, 404);
         if (! $pedido->estaPorMandar()) {
@@ -96,6 +100,7 @@ class PedidoFabricaController extends Controller
         }
         Gate::authorize('mandar', $pedido);
         $pedido->load($this->fabrica->relaciones(conSala: true));
+        $request->session()->reflash();
 
         return view('fabrica.pedidos.caja', ['pedido' => $pedido]);
     }
@@ -157,10 +162,11 @@ class PedidoFabricaController extends Controller
     }
 
     /**
-     * «Listo para salir» (listo=1) o «Quitar de listos» (listo=0), sin confirmar. Al marcarlo
-     * vuelve a la lista, donde el aviso trae «Deshacer»; al quitarlo vuelve a donde estaba: la
-     * hoja (para seguir armando) o la lista (su «Deshacer»). Marcarlo lleva la versión de la
-     * hoja, como «Imprimir y mandar»; quitarlo, no.
+     * «Listo para salir» (listo=1) o «Quitar de «Para mandar»» (listo=0), sin confirmar. Al
+     * marcarlo vuelve a la lista, donde el aviso trae «Deshacer»; al quitarlo vuelve a donde
+     * estaba: la hoja (para seguir armando) o la lista (su «Deshacer»). Marcarlo lleva la versión
+     * de la hoja, como «Imprimir y mandar»; quitarlo, no. Con `papel` es «Imprimir sin mandar»
+     * (28/11/2026): la deja en «Para mandar» igual y abre la «Orden para la caja».
      */
     public function listo(Request $request, PedidoSala $pedido): RedirectResponse
     {
@@ -168,24 +174,27 @@ class PedidoFabricaController extends Controller
         $datos = $request->validate([
             'listo' => ['required', 'boolean'],
             'version' => ['exclude_unless:listo,1,true', 'required', 'string', 'size:64'],
+            'papel' => ['exclude_unless:listo,1,true', 'nullable', 'boolean'],
         ], [
             'listo.required' => $vieja,
             'listo.boolean' => $vieja,
             'version.required' => $vieja,
             'version.string' => $vieja,
             'version.size' => $vieja,
+            'papel.boolean' => $vieja,
         ]);
         $listo = (bool) $datos['listo'];
-        $cambio = $this->fabrica->marcarListo($pedido, $listo, $request->user(), $datos['version'] ?? null);
+        $papel = (bool) ($datos['papel'] ?? false);
+        $cambio = $this->fabrica->marcarListo($pedido, $listo, $request->user(), $datos['version'] ?? null, $papel);
         $sala = $pedido->nombreSala();
 
         if (! $listo) {
             return redirect()->to(url()->previous(route('fabrica.pedidos.show', $pedido)))
-                ->with('status', 'El pedido de '.$sala.($cambio ? ' ya no está' : ' ya no estaba').' en «Listos para salir».');
+                ->with('status', 'El pedido de '.$sala.($cambio ? ' ya no está' : ' ya no estaba').' en «Para mandar».');
         }
 
-        return redirect()->route('fabrica.pedidos.index')
-            ->with('status', 'El pedido de '.$sala.($cambio ? ' quedó' : ' ya estaba').' en «Listos para salir».')
+        return redirect()->route($papel ? 'fabrica.pedidos.caja' : 'fabrica.pedidos.index', $papel ? $pedido : [])
+            ->with('status', 'El pedido de '.$sala.($cambio ? ' quedó' : ' ya estaba').' en «Para mandar».')
             ->with('deshacer', $cambio ? ['tipo' => 'listo', 'pedido' => $pedido->id] : null);
     }
 
@@ -193,17 +202,57 @@ class PedidoFabricaController extends Controller
     public function mandar(MandarPedidoRequest $request, PedidoSala $pedido): RedirectResponse
     {
         $envio = $this->fabrica->mandar($pedido, $request->validated() + ['sigue' => $request->boolean('sigue')], $request->user());
+
+        return $this->salio($envio, imprimir: true);
+    }
+
+    /**
+     * «Mandar» desde «Para mandar» (28/11/2026): el mismo envío que «Imprimir y mandar», de lo
+     * que hay en la caja ({@see PedidosFabrica::mandarLaCaja()}), y vuelve a la lista con el aviso
+     * y «Deshacer», sin imprimir: la caja ya tiene su papel. Con `imprimir` (la caja que nunca
+     * sacó su papel) abre la hoja, como «Imprimir y mandar». La tarjeta lleva solo la clave
+     * contra el doble toque y la versión del pedido que se veía.
+     */
+    public function mandarCaja(Request $request, PedidoSala $pedido): RedirectResponse
+    {
+        $vieja = 'Esta pantalla quedó vieja. Volvé a abrir el pedido.';
+        $datos = $request->validate([
+            'clave' => ['required', 'uuid'],
+            'version' => ['required', 'string', 'size:64'],
+            'imprimir' => ['nullable', 'boolean'],
+        ], [
+            'clave.required' => $vieja,
+            'clave.uuid' => $vieja,
+            'version.required' => $vieja,
+            'version.string' => $vieja,
+            'version.size' => $vieja,
+            'imprimir.boolean' => $vieja,
+        ]);
+        $envio = $this->fabrica->mandarLaCaja($pedido, $datos['clave'], $datos['version'], $request->user());
+
+        return $this->salio($envio, imprimir: $request->boolean('imprimir'));
+    }
+
+    /** El aviso de lo que salió y adónde va: la hoja para imprimir o, sin imprimir, «Para mandar». */
+    private function salio(PedidoSalaEnvio $envio, bool $imprimir): RedirectResponse
+    {
         $pedido = $envio->loadMissing('pedido.sala', 'pedido.lineas.envioLineasVigentes')->pedido;
         $sala = $pedido->nombreSala();
+        $web = $pedido->origen === OrigenPedidoSala::Web;
 
         $mensaje = match (true) {
             $pedido->estado === EstadoPedidoSala::Parcial => 'Salió una parte de '.$sala.'. Lo que falta sigue pendiente.',
             $pedido->faltaAlgo() => 'Salió el pedido de '.$sala.'. Lo que faltó no va.',
             default => 'Salió el pedido de '.$sala.'.',
         };
+        $destino = match (true) {
+            $web => redirect()->route('fabrica.pedidos.imprimir-web', [$pedido, $envio]),
+            $imprimir => redirect()->route('fabrica.pedidos.imprimir', [$pedido, $envio]),
+            default => redirect()->route('fabrica.pedidos.index', ['ver' => 'para-mandar']),
+        };
 
-        return redirect()->route($pedido->origen === OrigenPedidoSala::Web ? 'fabrica.pedidos.imprimir-web' : 'fabrica.pedidos.imprimir', [$pedido, $envio])->with('status', $mensaje)
-            ->with('deshacer', $pedido->origen === OrigenPedidoSala::Web ? null : ['tipo' => 'envio', 'pedido' => $pedido->id, 'envio' => $envio->id]);
+        return $destino->with('status', $mensaje)
+            ->with('deshacer', $web ? null : ['tipo' => 'envio', 'pedido' => $pedido->id, 'envio' => $envio->id]);
     }
 
     /**

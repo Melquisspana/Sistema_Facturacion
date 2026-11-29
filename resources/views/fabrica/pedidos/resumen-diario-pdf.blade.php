@@ -6,7 +6,7 @@
     {{-- El PDF del correo de las 18:00 (ResumenDiarioPedidos). Primero el resumen, con las mismas
          tres partes del correo y en el mismo orden (Melqui, 25/11/2026), ahora con los productos:
          lo que llegó de los vendedores, lo que salió de la fábrica (con lo que faltó y por qué) y
-         lo que quedó allá (listos para salir, armando y sin empezar). Después, la hoja de
+         lo que quedó allá (terminados, que esperan que los traigan, armando y sin empezar). Después, la hoja de
          despacho de cada envío, una por página. Si una parte no tuvo nada, una frase. Con el
          verde de los papeles de pedidos (docs/GUIA_PANTALLAS.md, «Documentos impresos»). --}}
     <style>
@@ -32,7 +32,8 @@
     $llegaron = $salas->filter(fn ($d) => $d['llego'] !== []);
     $salio = $salas->filter(fn ($d) => $d['salio'] !== [] || $d['cerrados'] !== [] || $d['deshecho'] !== []);
     $quedo = [
-        'Listos para salir' => ['Va en la caja', $salas->map(fn ($d) => $d['listos'])->filter()],
+        // La caja terminada en la fábrica, en «Para mandar» (28/11/2026): está allá, no salió.
+        'Terminados, esperan que los traigan' => ['Va en la caja', $salas->map(fn ($d) => $d['listos'])->filter()],
         'Armando' => ['Falta mandar', $salas->map(fn ($d) => array_values(array_filter($d['por_mandar'], fn ($p) => $p['armando'])))->filter()],
         'Sin empezar' => ['Falta mandar', $salas->map(fn ($d) => array_values(array_filter($d['por_mandar'], fn ($p) => ! $p['armando'])))->filter()],
     ];

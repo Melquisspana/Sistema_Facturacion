@@ -16,9 +16,13 @@
      A pantalla completa (12/11/2026): sin el menú del sistema. La lista es solo de nombres;
      al tocar uno se abre el pedido (show), donde se marca qué va y se manda.
 
-     «Listos para salir» (24/11/2026): arriba, las cajas que quedaron como van a salir, con
-     la misma tarjeta y sin colores llamativos; cada tarde ven de un vistazo cuáles se lleva
-     la persona que se regresa. Debajo, lo demás («Armando» y pendientes) por día, como antes. --}}
+     «Para mandar» (28/11/2026; antes, el grupo «Listos para salir» de arriba): su propio
+     apartado con las cajas terminadas que solo esperan que alguien se las lleve a la casa
+     («Imprimir sin mandar» o «Listo para salir»), con la misma tarjeta y sin colores
+     llamativos. Debajo de cada una, «Mandar» (principal): registra el envío como «Imprimir y
+     mandar», sin imprimir, porque la caja ya tiene su papel; vuelve acá con el aviso y
+     «Deshacer». La que nunca sacó su papel lleva además «Imprimir y mandar» (secundario). En
+     «Por mandar», lo demás («Armando» y pendientes) por día, como antes. --}}
 <x-app-layout :pantalla-completa="true">
     @php($hoy = \App\Support\HoraNegocio::fechaHoy())
 
@@ -70,7 +74,7 @@
             @endif
 
             <nav aria-label="Qué mirar" class="flex flex-wrap gap-3">
-                @foreach (['por-mandar' => 'Por mandar ('.$cuantosPorMandar.')', 'hechos' => 'Hechos hoy', 'para-recoger' => 'Para recoger ('.$paraRecoger->count().')'] as $valor => $texto)
+                @foreach (['por-mandar' => 'Por mandar ('.$cuantosPorMandar.')', 'para-mandar' => 'Para mandar ('.$cuantosParaMandar.')', 'hechos' => 'Hechos hoy', 'para-recoger' => 'Para recoger ('.$paraRecoger->count().')'] as $valor => $texto)
                     @php($aqui = $ver === $valor)
                     <a href="{{ route('fabrica.pedidos.index', $valor === 'por-mandar' ? [] : ['ver' => $valor]) }}"
                        @if ($aqui) aria-current="page" @endif
@@ -79,23 +83,62 @@
             </nav>
 
             @if ($ver === 'por-mandar')
-                @if ($listos->isEmpty() && $atrasados->isEmpty() && $deHoy->isEmpty())
-                    <div class="rounded-lg border border-gray-200 bg-white px-4 py-10 text-center text-lg text-gray-500">No hay pedidos por mandar.</div>
+                @if ($atrasados->isEmpty() && $deHoy->isEmpty())
+                    <div class="rounded-lg border border-gray-200 bg-white px-4 py-10 text-center text-lg text-gray-500">No hay pedidos por mandar.{{ $cuantosParaMandar > 0 ? ' Las cajas terminadas están en «Para mandar».' : '' }}</div>
                 @endif
 
-                {{-- En «Listos para salir» se mezclan días: el de otro día dice de cuándo es (null). --}}
-                @foreach (['Listos para salir' => [$listos, null], 'De días anteriores' => [$atrasados, true], 'De hoy' => [$deHoy, false]] as $titulo => [$lista, $atrasado])
+                @foreach (['De días anteriores' => [$atrasados, true], 'De hoy' => [$deHoy, false]] as $titulo => [$lista, $atrasado])
                     @if ($lista->isNotEmpty())
                         <section aria-label="{{ $titulo }}" class="space-y-3">
                             <h2 class="text-lg font-semibold text-gray-800">{{ $titulo }}</h2>
                             <ul class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
                                 @foreach ($lista as $pedido)
-                                    <li>@include('fabrica.pedidos._tarjeta', ['pedido' => $pedido, 'atrasado' => $atrasado ?? $pedido->fecha->toDateString() < $hoy, 'hoy' => $hoy])</li>
+                                    <li>@include('fabrica.pedidos._tarjeta', ['pedido' => $pedido, 'atrasado' => $atrasado, 'hoy' => $hoy])</li>
                                 @endforeach
                             </ul>
                         </section>
                     @endif
                 @endforeach
+            @elseif ($ver === 'para-mandar')
+                <p class="text-base text-gray-600">Cajas terminadas que esperan que alguien se las lleve. «Mandar» avisa que salieron, sin imprimir.</p>
+                @if ($listos->isEmpty())
+                    <div class="rounded-lg border border-gray-200 bg-white px-4 py-10 text-center text-lg text-gray-500">No hay cajas esperando.</div>
+                @else
+                    {{-- Se mezclan días: el de otro día dice de cuándo es. Cada formulario lleva su
+                         clave (contra el doble toque) y la versión del pedido que se ve: si cambió
+                         mientras tanto, el servidor avisa en vez de mandar otra cosa. --}}
+                    <section aria-label="Para mandar">
+                        <ul class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+                            @foreach ($listos as $pedido)
+                                @php($version = $pedido->versionProduccion())
+                                <li class="space-y-2">
+                                    @include('fabrica.pedidos._tarjeta', ['pedido' => $pedido, 'atrasado' => $pedido->fecha->toDateString() < $hoy, 'hoy' => $hoy])
+                                    <form method="POST" action="{{ route('fabrica.pedidos.mandar-caja', $pedido) }}" @submit="enviando = true">
+                                        @csrf
+                                        <input type="hidden" name="clave" value="{{ \Illuminate\Support\Str::uuid() }}">
+                                        <input type="hidden" name="version" value="{{ $version }}">
+                                        <button :disabled="enviando"
+                                                class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-indigo-600 px-5 py-5 text-xl font-bold text-white hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-50">
+                                            Mandar<span class="sr-only"> el pedido de {{ $pedido->nombreSala() }}</span>
+                                        </button>
+                                    </form>
+                                    @unless (in_array($pedido->id, $conPapel, true))
+                                        <form method="POST" action="{{ route('fabrica.pedidos.mandar-caja', $pedido) }}" @submit="enviando = true">
+                                            @csrf
+                                            <input type="hidden" name="clave" value="{{ \Illuminate\Support\Str::uuid() }}">
+                                            <input type="hidden" name="version" value="{{ $version }}">
+                                            <input type="hidden" name="imprimir" value="1">
+                                            <button :disabled="enviando"
+                                                    class="inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-gray-300 bg-white px-5 py-4 text-lg font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50">
+                                                Imprimir y mandar<span class="sr-only"> el pedido de {{ $pedido->nombreSala() }}</span>
+                                            </button>
+                                        </form>
+                                    @endunless
+                                </li>
+                            @endforeach
+                        </ul>
+                    </section>
+                @endif
             @elseif ($ver === 'para-recoger')
                 <ul class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
                     @forelse ($paraRecoger as $pedido)

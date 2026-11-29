@@ -9,8 +9,9 @@
         que todavía no sale, para que al otro día sepan cuál es cuál y no copien la orden a
         mano. Sale de lo marcado en la hoja (o, sin marcar, de todo lo que falta, como la
         hoja), solo lectura: no registra envío, no cambia el estado ni llega a facturación, y
-        se saca las veces que haga falta. La hoja de despacho sigue saliendo solo con «Imprimir
-        y mandar».
+        se saca las veces que haga falta. Desde el 28/11/2026 la caja queda en «Para mandar» y
+        puede salir con «Mandar», sin otro papel: esta orden viaja con ella. La hoja de despacho
+        sale solo con «Imprimir y mandar».
 
         Forma: la misma de la hoja de despacho, con el mismo verde (lo pidió así), para que se
         reconozca como un papel de pedidos; lo que la distingue es el nombre «ORDEN PARA LA
@@ -56,7 +57,7 @@
         @endif
     </x-documento.encabezado>
 
-    <p class="st"><strong>Todavía no salió.</strong> Esta orden va encima de la caja. La hoja de despacho sale al mandarla.@if ($yaSalio) Ya salió una parte de este pedido: esta caja lleva lo que faltaba.@endif</p>
+    <p class="st"><strong>Todavía no salió.</strong> Esta orden va encima de la caja y viaja con ella.@if ($yaSalio) Ya salió una parte de este pedido: esta caja lleva lo que faltaba.@endif</p>
 
     <section class="sec">
         <div class="sec-h">Sala de entrega</div>

@@ -24,7 +24,8 @@ use Throwable;
  * El correo de las 18:00 (a quién va: ver A QUIÉN; lleva dinero). En tres partes, en este orden
  * (Melqui, 25/11/2026), una línea por sala: «Llegó de los vendedores» (los pedidos que
  * entraron desde el correo anterior), «Salió de la fábrica» (lo que se mandó, con lo que
- * faltó y por qué) y «Quedó allá» (primero «Listos para salir», después «Armando» y al final
+ * faltó y por qué) y «Quedó allá» (primero «Terminados, esperan que los traigan», lo que la
+ * fábrica dejó en «Para mandar» (28/11/2026) y todavía no salió; después «Armando» y al final
  * «Sin empezar», cada uno con su día); al final, lo vendido. El PDF adjunto («Pedidos del
  * día») lleva las mismas tres partes con los productos y después la hoja de cada envío.
  * Si no hubo nada en una parte, lo dice en una frase («Hoy no salió ningún pedido»).
@@ -182,7 +183,7 @@ class ResumenDiarioPedidos
      *  - `salio` y `deshecho`: los envíos del período y los que un correo anterior dio por
      *    salidos y se deshicieron; `cerrados`: lo que faltó o no se mandó, y por qué, y lo que
      *    volvió a la fábrica (`volvio`, 27/11/2026: sus envíos no se cuentan como deshechos).
-     *  - `listos` (listos para salir) y `por_mandar` (con `armando` si la fábrica ya lo
+     *  - `listos` (terminados en «Para mandar», que esperan que los traigan) y `por_mandar` (con `armando` si la fábrica ya lo
      *    empezó): lo que quedó, de cualquier día, con su fecha y `resto` si ya salió una parte.
      *
      * @return array{fecha: string, salio_algo: bool, envios_ids: list<int>, salas: array<string, array{
@@ -300,8 +301,8 @@ class ResumenDiarioPedidos
             ];
         }
 
-        // 3. Lo que quedó allá, de cualquier día. La caja lista para salir lleva lo que va en
-        // ella; lo demás, lo que falta mandar y si ya lo están armando.
+        // 3. Lo que quedó allá, de cualquier día. La caja terminada (en «Para mandar») lleva lo
+        // que va en ella; lo demás, lo que falta mandar y si ya lo están armando.
         foreach ($this->fabrica->porMandar()->with('pedidoWeb')->get() as $pedido) {
             $quedo = [
                 'numero' => $pedido->id,

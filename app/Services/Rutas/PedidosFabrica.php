@@ -78,8 +78,17 @@ class PedidosFabrica
 
     public const AUDITORIA_NO_LISTO = 'quitó el pedido de listos para salir';
 
+    /**
+     * «Imprimir sin mandar» (28/11/2026): sacó la «Orden para la caja» y la caja quedó en «Para
+     * mandar». Sin columna: de acá sale qué cajas ya tienen su papel ({@see conPapel()}).
+     */
+    public const AUDITORIA_PAPEL = 'sacó la orden para la caja';
+
     /** «Listo para salir» con nada en la caja (todo en 0): no hay caja que llevarse. */
     public const CAJA_VACIA = 'No va nada en esta caja: marcá lo que va antes de tocar «Listo para salir».';
+
+    /** «Mandar» de una caja que ya no está terminada: la sacaron de «Para mandar» o cambió. */
+    public const NO_ESTA_PARA_MANDAR = 'Ese pedido ya no está en «Para mandar». Revisalo de nuevo.';
 
     /** Lo que dice la auditoría al mandar un envío; ahí va `corrige_numero` si corrige a otro. */
     public const AUDITORIA_MANDO = [self::AUDITORIA_TODO, self::AUDITORIA_PARTE];
@@ -353,24 +362,34 @@ class PedidosFabrica
      * mandar». Así una corrección posterior de la oficina se compara contra lo que hay en la
      * caja ({@see PedidosOficina}). Se guarda acá, después de revisar la versión, y no en la
      * hoja: una hoja vieja no deja anotada una caja que no es. Quitarlo no toca lo marcado.
-     * Quién y cuándo, en la auditoría. Mandar sigue siendo «Imprimir y mandar», de uno en uno.
+     * Quién y cuándo, en la auditoría. La caja lista queda en «Para mandar» (28/11/2026) y sale
+     * de uno en uno: «Imprimir y mandar» o, sin imprimir, «Mandar» ({@see mandarLaCaja()}).
      * Devuelve false si ya estaba así (doble toque).
      *
      * Marcarlo pide la versión de la hoja, como «Imprimir y mandar»: si el vendedor o la oficina
      * lo corrigieron, u otra tableta mandó una parte, mientras la hoja estaba abierta sin tocar,
      * la caja no es la que ven y se revisa de nuevo. Y tiene que ir algo en la caja: si no va
      * nada, es «No mandar nada de este pedido». Quitarlo no pide nada: la caja se vuelve a revisar.
+     *
+     * Con `$papel` es «Imprimir sin mandar» (28/11/2026): lo mismo, y además anota que la caja ya
+     * tiene su «Orden para la caja», también si ya estaba lista. El papel sale de los datos de
+     * ahora, así que en ese caso no pide la versión.
      */
-    public function marcarListo(PedidoSala $pedido, bool $listo, User $usuario, ?string $version = null): bool
+    public function marcarListo(PedidoSala $pedido, bool $listo, User $usuario, ?string $version = null, bool $papel = false): bool
     {
-        return DB::transaction(function () use ($pedido, $listo, $usuario, $version) {
+        return DB::transaction(function () use ($pedido, $listo, $usuario, $version, $papel) {
             $pedido = $this->bloquear($pedido);
             $this->exigirPorMandar($pedido);
             Gate::forUser($usuario)->authorize('mandar', $pedido);
             if ($pedido->origen === OrigenPedidoSala::Web) {
                 throw ValidationException::withMessages(['pedido' => 'Los pedidos web se mandan apenas tienen su factura.']);
             }
+            $papel = $papel && $listo;
             if ($listo === ($pedido->estado === EstadoPedidoSala::Listo)) {
+                if ($papel) {
+                    activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)->log(self::AUDITORIA_PAPEL);
+                }
+
                 return false;
             }
             $this->cargarBloqueado($pedido);
@@ -390,8 +409,74 @@ class PedidosFabrica
             activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
                 ->withProperties(['estado_anterior' => $anterior->value, 'estado_nuevo' => $pedido->estado->value])
                 ->log($listo ? self::AUDITORIA_LISTO : self::AUDITORIA_NO_LISTO);
+            if ($papel) {
+                activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)->log(self::AUDITORIA_PAPEL);
+            }
 
             return true;
+        }, 3);
+    }
+
+    /**
+     * De los pedidos en «Para mandar», los que ya tienen su «Orden para la caja»: lo último entre
+     * quedar listos y sacar el papel fue sacar el papel. Uno marcado con «Listo para salir», o
+     * listo desde antes del 28/11/2026, no lo tiene: la lista le deja a mano «Imprimir y mandar».
+     *
+     * @param  iterable<int>  $ids
+     * @return list<int>
+     */
+    public function conPapel(iterable $ids): array
+    {
+        $ids = collect($ids)->map(fn ($id) => (int) $id)->unique()->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        return Activity::query()
+            ->where('log_name', 'pedido_sala')
+            ->where('subject_type', (new PedidoSala)->getMorphClass())
+            ->whereIn('subject_id', $ids->all())
+            ->whereIn('description', [self::AUDITORIA_LISTO, self::AUDITORIA_PAPEL])
+            ->orderBy('id')
+            ->get(['id', 'subject_id', 'description'])
+            ->keyBy('subject_id')
+            ->filter(fn (Activity $a) => $a->description === self::AUDITORIA_PAPEL)
+            ->keys()
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * «Mandar» desde «Para mandar» (28/11/2026): el envío de lo que hay en la caja terminada, sin
+     * imprimir (la caja ya tiene su papel). Es {@see mandar()}, con sus mismas validaciones,
+     * candados, versión y permisos; lo que va, los motivos y «Lo que falta va en otro envío» se
+     * leen acá, con el pedido bloqueado, de lo guardado en la caja, no de la pantalla. Además
+     * tiene que seguir en «Para mandar»: si la sacaron porque quedó a medias, avisa. El segundo
+     * toque de un doble toque (la misma clave) devuelve el envío ya creado.
+     */
+    public function mandarLaCaja(PedidoSala $pedido, string $clave, string $version, User $usuario): PedidoSalaEnvio
+    {
+        return DB::transaction(function () use ($pedido, $clave, $version, $usuario) {
+            $pedido = $this->bloquear($pedido);
+            if ($existente = $this->envioYaGuardado($pedido, $clave, $usuario)) {
+                return $existente;
+            }
+            $this->exigirPorMandar($pedido);
+            Gate::forUser($usuario)->authorize('mandar', $pedido);
+            if ($pedido->estado !== EstadoPedidoSala::Listo) {
+                throw ValidationException::withMessages(['pedido' => self::NO_ESTA_PARA_MANDAR]);
+            }
+            $this->cargarBloqueado($pedido);
+            $caja = $pedido->lineas->filter->tienePendiente();
+
+            return $this->mandar($pedido, [
+                'clave' => $clave,
+                'version' => $version,
+                'cantidades' => $caja->mapWithKeys(fn (PedidoSalaLinea $l) => [$l->id => $l->vaEnLaCaja()])->all(),
+                'motivos' => $caja->mapWithKeys(fn (PedidoSalaLinea $l) => [$l->id => $l->motivo_borrador])->all(),
+                'sigue' => $pedido->armando_sigue,
+            ], $usuario);
         }, 3);
     }
 
@@ -413,15 +498,7 @@ class PedidosFabrica
             // toque de un doble toque devuelve el envío ya creado, no un 403 ni un error.
             // El unique de `clave` queda como última barrera en la base; con el pedido
             // bloqueado, dos envíos del mismo pedido ya van en fila.
-            $existente = PedidoSalaEnvio::where('clave', $datos['clave'])->with('lineas')->first();
-            if ($existente) {
-                $guardadas = $existente->lineas->mapWithKeys(fn ($l) => [$l->pedido_sala_linea_id => (string) $l->cantidad])->all();
-                ksort($guardadas);
-                ksort($cantidades);
-                if ($existente->pedido_sala_id !== $pedido->id || $existente->registrado_por !== $usuario->id || $guardadas !== $cantidades) {
-                    throw ValidationException::withMessages(['clave' => 'Este envío ya se guardó con otros datos. Volvé a abrir el pedido.']);
-                }
-
+            if ($existente = $this->envioYaGuardado($pedido, $datos['clave'], $usuario, $cantidades)) {
                 return $existente;
             }
 
@@ -501,6 +578,31 @@ class PedidosFabrica
 
             return $envio->setRelation('pedido', $pedido);
         }, 3);
+    }
+
+    /**
+     * El envío ya guardado con esa clave (el segundo toque de un doble toque), o null. Tiene que
+     * ser de este pedido, de quien lo manda y, si se dicen, con las mismas cantidades: si no, la
+     * pantalla quedó vieja. Con el pedido ya bloqueado.
+     *
+     * @param  array<int, string>|null  $cantidades  [linea_id => cantidad], solo lo que va
+     */
+    private function envioYaGuardado(PedidoSala $pedido, string $clave, User $usuario, ?array $cantidades = null): ?PedidoSalaEnvio
+    {
+        $existente = PedidoSalaEnvio::where('clave', $clave)->with('lineas')->first();
+        if (! $existente) {
+            return null;
+        }
+        $guardadas = $existente->lineas->mapWithKeys(fn ($l) => [$l->pedido_sala_linea_id => (string) $l->cantidad])->all();
+        ksort($guardadas);
+        if ($cantidades !== null) {
+            ksort($cantidades);
+        }
+        if ($existente->pedido_sala_id !== $pedido->id || $existente->registrado_por !== $usuario->id || ($cantidades !== null && $guardadas !== $cantidades)) {
+            throw ValidationException::withMessages(['clave' => 'Este envío ya se guardó con otros datos. Volvé a abrir el pedido.']);
+        }
+
+        return $existente;
     }
 
     /**

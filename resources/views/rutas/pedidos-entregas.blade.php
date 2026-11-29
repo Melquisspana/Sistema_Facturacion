@@ -26,7 +26,7 @@
         $cuando = ['hoy' => 'hoy', 'ayer' => 'ayer', 'semana' => 'esta semana'][$periodo];
         $dinero = fn (float $monto) => ($monto < 0 ? '−' : '').'$'.number_format(abs($monto), 2);
 
-        $grupos = array_filter(['Listos para salir' => $fabrica['listos'], 'Armando' => $fabrica['armando'], 'Sin empezar' => $fabrica['sin_empezar']]);
+        $grupos = array_filter(['Terminados, esperan que los traigan' => $fabrica['listos'], 'Armando' => $fabrica['armando'], 'Sin empezar' => $fabrica['sin_empezar']]);
         $enFabrica = array_sum(array_map('count', $grupos));
         $intentos = $entregas['entregadas'] + $entregas['no_se_pudo'];
     @endphp

@@ -162,18 +162,19 @@ class ListoParaSalirTest extends TestCase
 
         $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent();
 
-        // Blanco, junto a «Dejar para después». Guarda la hoja SIEMPRE antes de salir, aunque no
-        // se haya tocado nada (sucio = true): con el papel pegado en la caja, el pedido queda
-        // «Armando» y el vendedor ya no lo cambia.
+        // Blanco, junto a «Dejar para después». Primero termina de guardar lo marcado y después
+        // manda su formulario, que deja la caja en «Para mandar» (28/11/2026) y abre la orden.
         $this->assertMatchesRegularExpression(
-            '/Dejar para después<\/a>\s*<a href="'.preg_quote(route('fabrica.pedidos.caja', $pedido), '/').'" @click\.prevent="sucio = true; salir\(\$el\.href\)"\s+class="[^"]*bg-white[^"]*">Imprimir sin mandar<\/a>/',
+            '/Dejar para después<\/a>\s*<button type="button" @click="salir\(\(\) => \$refs\.caja\.submit\(\)\)"[^>]*class="[^"]*bg-white[^"]*">Imprimir sin mandar<\/button>/',
             $html,
         );
         // Se llama «Imprimir sin mandar» (Melqui, 25/11/2026); el papel sigue siendo la «Orden para la caja».
         $this->assertDoesNotMatchRegularExpression('/Imprimir\s+para\s+la\s+caja/', $html);
 
-        // Ese guardado es la hoja tal como está (todo lo que falta) y desde ahí el vendedor no corrige.
-        $this->patchJson(route('fabrica.pedidos.borrador', $pedido), ['cantidades' => [$this->linea($pedido, $this->galleta) => '10']])->assertOk();
+        // Aunque no se haya tocado nada, guarda la caja tal como está (todo lo que falta): con el
+        // papel pegado en la caja, el pedido queda «Armando» y el vendedor ya no lo cambia.
+        $this->patch(route('fabrica.pedidos.listo', $pedido), ['listo' => '1', 'papel' => '1', 'version' => $this->version($pedido)])
+            ->assertRedirect(route('fabrica.pedidos.caja', $pedido));
         $this->assertTrue($pedido->refresh()->fabricaEmpezo());
         $this->assertFalse($this->vendedor->can('corregir', $pedido));
         $this->get(route('fabrica.pedidos.caja', $pedido))->assertOk()->assertSeeInOrder(['Galleta de prueba', '10', '0']);
@@ -224,7 +225,7 @@ class ListoParaSalirTest extends TestCase
         $pedido = $this->pedido([$this->galleta->id => '10']);
 
         $this->listo($pedido)->assertRedirect(route('fabrica.pedidos.index'))
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro quedó en «Listos para salir».')
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro quedó en «Para mandar».')
             ->assertSessionHas('deshacer', ['tipo' => 'listo', 'pedido' => $pedido->id]);
         $this->assertSame(EstadoPedidoSala::Listo, $pedido->refresh()->estado);
         $this->assertTrue($pedido->estaPorMandar(), 'listo sigue por mandar: todavía no salió');
@@ -237,10 +238,10 @@ class ListoParaSalirTest extends TestCase
         // «Deshacer» desde la lista: se queda en la lista.
         $this->travelTo('2026-11-09 11:30:00');
         $this->listo($pedido, false)->assertRedirect(route('fabrica.pedidos.index'))
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no está en «Listos para salir».');
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no está en «Para mandar».');
         $this->assertSame(EstadoPedidoSala::Registrado, $pedido->refresh()->estado);
 
-        // «Quitar de listos» desde la hoja: se queda en la hoja, para seguir armando.
+        // «Quitar de «Para mandar»» desde la hoja: se queda en la hoja, para seguir armando.
         $this->travelTo('2026-11-09 12:00:00');
         $this->listo($pedido);
         $this->get(route('fabrica.pedidos.show', $pedido))->assertOk();
@@ -273,11 +274,11 @@ class ListoParaSalirTest extends TestCase
         $pedido = $this->pedido([$this->galleta->id => '10']);
 
         $this->listo($pedido);
-        $this->listo($pedido)->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya estaba en «Listos para salir».');
+        $this->listo($pedido)->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya estaba en «Para mandar».');
         $this->assertCount(1, $this->auditoriaListo($pedido));
 
         $this->listo($pedido, false);
-        $this->listo($pedido, false)->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no estaba en «Listos para salir».');
+        $this->listo($pedido, false)->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no estaba en «Para mandar».');
         $this->assertCount(2, $this->auditoriaListo($pedido));
     }
 
@@ -506,7 +507,7 @@ class ListoParaSalirTest extends TestCase
         $this->listo($pedido);
         $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()
             ->assertSee('Listo para salir</span>', false)
-            ->assertSee('Quitar de listos')->assertSee('name="listo" value="0"', false);
+            ->assertSee('Quitar de «Para mandar»')->assertSee('name="listo" value="0"', false);
     }
 
     /**
@@ -540,7 +541,7 @@ class ListoParaSalirTest extends TestCase
         // En el celular, arriba de la barra y sin fijar.
         $this->assertSame(1, preg_match('/<div class="[^"]*\bsm:hidden\b[^"]*">((?:(?!<\/div>).)*)<\/div>/s', $arriba, $celular));
         $this->assertSame(['Imprimir sin mandar', 'Listo para salir'], array_column($botones($celular[1]), 'texto'));
-        $this->assertStringContainsString('@click.prevent="sucio = true; salir($el.href)"', $celular[1]);
+        $this->assertStringContainsString('@click="salir(() => $refs.caja.submit())"', $celular[1]);
         $this->assertStringContainsString('@click="salir(() => $refs.listo.submit())"', $celular[1]);
     }
 
@@ -552,7 +553,7 @@ class ListoParaSalirTest extends TestCase
         return preg_match('/class="([^"]*)"/', $m[1], $c) ? explode(' ', $c[1]) : [];
     }
 
-    // ══════════════════════════════ 4. la lista: «Listos para salir» arriba
+    // ══════════════════════════════ 4. la lista: los listos, en su propio apartado «Para mandar» (28/11/2026)
 
     /** Lo que hay dentro de la sección con ese título (aria-label). */
     private function seccion(string $html, string $titulo): string
@@ -562,7 +563,7 @@ class ListoParaSalirTest extends TestCase
         return $m[1];
     }
 
-    public function test_la_lista_pone_arriba_los_listos_para_salir_y_debajo_lo_demas_como_siempre(): void
+    public function test_los_listos_van_en_para_mandar_y_en_por_mandar_lo_demas_como_siempre(): void
     {
         $tercera = Cliente::factory()->create()->sucursales()->create(['nombre' => 'Sala Armándose', 'codigo' => '9003', 'ruta_id' => $this->ruta->id]);
         $cuarta = Cliente::factory()->create()->sucursales()->create(['nombre' => 'Sala Sin Tocar', 'codigo' => '9004', 'ruta_id' => $this->ruta->id]);
@@ -577,11 +578,10 @@ class ListoParaSalirTest extends TestCase
         $this->listo($listoViejo);
 
         $html = $this->get(route('fabrica.pedidos.index'))->assertOk()
-            ->assertSee('Por mandar (5)')
-            ->assertSeeInOrder(['Listos para salir', 'De días anteriores', 'De hoy'])
+            ->assertSeeInOrder(['Por mandar (3)', 'Para mandar (2)', 'De días anteriores', 'De hoy'])
             ->getContent();
 
-        $listos = $this->seccion($html, 'Listos para salir');
+        $listos = $this->seccion($this->get(route('fabrica.pedidos.index', ['ver' => 'para-mandar']))->assertOk()->getContent(), 'Para mandar');
         // Del más viejo al más nuevo, con la misma tarjeta; el de otro día dice de cuándo es.
         $this->assertTrue(strpos($listos, 'pedido-'.$listoViejo->id) < strpos($listos, 'pedido-'.$listoHoy->id));
         $this->assertStringContainsString('hace 3 días', $listos);
@@ -593,7 +593,7 @@ class ListoParaSalirTest extends TestCase
             $this->assertStringNotContainsString('bg-'.$color, $listos);
         }
 
-        // Debajo, lo demás como siempre, sin repetir los listos.
+        // En «Por mandar», lo demás como siempre, sin los listos.
         $viejos = $this->seccion($html, 'De días anteriores');
         $this->assertStringContainsString('pedido-'.$pendienteViejo->id, $viejos);
         $this->assertStringNotContainsString('pedido-'.$listoViejo->id, $viejos);
@@ -610,7 +610,7 @@ class ListoParaSalirTest extends TestCase
         $this->mandar($pedido, [$this->galleta->id => '10', $this->canilla->id => '0'], ['sigue' => '1'])->assertSessionHasNoErrors();
         $this->listo($pedido);
 
-        $listos = $this->seccion($this->get(route('fabrica.pedidos.index'))->getContent(), 'Listos para salir');
+        $listos = $this->seccion($this->get(route('fabrica.pedidos.index', ['ver' => 'para-mandar']))->getContent(), 'Para mandar');
         $this->assertStringContainsString('Mandado en parte', $listos);
         $this->assertStringContainsString('1 producto', $listos);
     }
