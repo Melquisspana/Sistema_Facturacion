@@ -751,7 +751,8 @@ class CorreoDiarioPedidosTest extends TestCase
         // La foto es de la 1: lo vendido y lo marcado, hasta esa hora.
         $this->assertSame('la 1 de la tarde', $this->enviado()->contenido['hasta_las']);
         $this->assertStringContainsString('Este resumen llega de lunes a viernes a las 6 de la tarde y el sábado a la 1.', $this->texto($this->enviado()));
-        $this->assertSame(['fecha' => '2026-11-28', 'estado' => 'enviado', 'destinatarios' => 2, 'hasta' => '2026-11-28 13:00:00', 'adjuntos' => 0],
+        // assertEquals: MySQL guarda el JSON con las claves en otro orden (lo mismo que en VolvioALaFabricaTest).
+        $this->assertEquals(['fecha' => '2026-11-28', 'estado' => 'enviado', 'destinatarios' => 2, 'hasta' => '2026-11-28 13:00:00', 'adjuntos' => 0],
             Activity::where('description', ResumenDiarioPedidos::AUDITORIA)->sole()->properties->all());
 
         // Sigue saliendo una vez por día.
