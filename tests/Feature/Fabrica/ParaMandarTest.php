@@ -406,16 +406,16 @@ class ParaMandarTest extends TestCase
 
         // Lo que vino: solo lo que se mandó.
         $salio = substr($texto, strpos($texto, 'Salió de la fábrica'), strpos($texto, 'Quedó allá') - strpos($texto, 'Salió de la fábrica'));
-        $this->assertStringContainsString('Tienda Inventada Norte: pedido N.º '.$vino->id, $salio);
+        $this->assertMatchesRegularExpression('/Tienda Inventada Norte: \d{2}:\d{2}\./u', $salio);
         $this->assertStringNotContainsString('Súper Ficticio Centro', $salio);
 
         // Lo que está allá: lo terminado que espera que lo traigan, aparte de lo que se arma.
         $this->assertStringContainsString(
-            'Quedó allá Terminados, esperan que los traigan Súper Ficticio Centro: N.º '.$espera->id.', de hoy Armando Sala Armándose: N.º '.$armando->id.', de hoy Ventas del día',
+            'Quedó allá Terminados, esperan que los traigan Súper Ficticio Centro: de hoy Armando Sala Armándose: de hoy Ventas del día',
             $texto,
         );
         $this->assertStringNotContainsString('Listos para salir', $texto);
-        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro N\.º '.$espera->id.' 09\/11\/2026 Galleta de prueba 10/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro 09\/11\/2026/s', $pdf);
         $this->assertStringNotContainsString('Listos para salir', $pdf);
     }
 

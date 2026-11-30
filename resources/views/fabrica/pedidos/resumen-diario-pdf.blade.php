@@ -4,11 +4,13 @@
     <meta charset="utf-8">
     <title>Pedidos del {{ $contenido['fecha'] }}</title>
     {{-- El PDF del correo de las 18:00 (ResumenDiarioPedidos). Primero el resumen, con las mismas
-         tres partes del correo y en el mismo orden (Melqui, 25/11/2026), ahora con los productos:
-         lo que llegó de los vendedores, lo que salió de la fábrica (con lo que faltó y por qué) y
-         lo que quedó allá (terminados, que esperan que los traigan, armando y sin empezar). Después, la hoja de
-         despacho de cada envío, una por página. Si una parte no tuvo nada, una frase. Con el
-         verde de los papeles de pedidos (docs/GUIA_PANTALLAS.md, «Documentos impresos»). --}}
+         tres partes del correo, en el mismo orden (Melqui, 25/11/2026) y con los mismos renglones
+         cortos, sin N.º ni productos (30/11/2026; ResumenDiarioPedidos::renglones()): lo que llegó
+         de los vendedores, lo que salió de la fábrica (con lo que faltó y por qué) y lo que quedó
+         allá (terminados, que esperan que los traigan, armando y sin empezar). Después, la hoja de
+         despacho de cada envío, una por página, con todo su detalle. Si una parte no tuvo nada,
+         una frase. Con el verde de los papeles de pedidos (docs/GUIA_PANTALLAS.md, «Documentos
+         impresos»). --}}
     <style>
         @include('fabrica.pedidos._estilos-despacho')
         /* DomPDF: sin padding de pantalla; cada despacho comienza en una página. */
@@ -19,24 +21,14 @@
         h2.parte { margin-top: 1.6em; font-size: 1.25em; border-bottom: 2px solid #2F6B4E; padding-bottom: .2em; }
         h3 { margin: 1.1em 0 .35em; font-size: .85em; letter-spacing: .6px; text-transform: uppercase; color: #4A4F58; }
         .vacio { margin: .4em 0 0; color: #4A4F58; }
-        .items td.sala { font-weight: bold; width: 26%; }
-        .items td.num { white-space: nowrap; width: 12%; }
-        .items .linea { display: block; }
+        .items td.sala { font-weight: bold; width: 40%; }
+        .items td.num { white-space: nowrap; width: 18%; }
     </style>
 </head>
 <body>
 @php
-    $salas = collect($contenido['salas']);
-    $sinWeb = fn (string $sala) => str_replace(' (web)', '', $sala);
-    $lista = fn (array $productos) => collect($productos)->map(fn ($p) => $p['nombre'].' '.$p['cantidad'])->implode(', ');
-    $llegaron = $salas->filter(fn ($d) => $d['llego'] !== []);
-    $salio = $salas->filter(fn ($d) => $d['salio'] !== [] || $d['cerrados'] !== [] || $d['deshecho'] !== []);
-    $quedo = [
-        // La caja terminada en la fábrica, en «Terminados» (28/11/2026): está allá, no salió.
-        'Terminados, esperan que los traigan' => ['Va en la caja', $salas->map(fn ($d) => $d['listos'])->filter()],
-        'Armando' => ['Falta mandar', $salas->map(fn ($d) => array_values(array_filter($d['por_mandar'], fn ($p) => $p['armando'])))->filter()],
-        'Sin empezar' => ['Falta mandar', $salas->map(fn ($d) => array_values(array_filter($d['por_mandar'], fn ($p) => ! $p['armando'])))->filter()],
-    ];
+    // Los avisos de lo que salió, en oraciones: «Faltó 1 producto: no había. Lo que faltó ya no va: …».
+    $avisos = fn (array $r) => $r['avisos'] === [] ? '' : collect($r['avisos'])->map(fn ($a) => ucfirst($a))->join('. ').'.';
 @endphp
 <main class="hoja">
     <x-documento.encabezado :empresa="$empresa" :logo="$logo" detalle="Pedidos · resumen del día"
@@ -45,19 +37,18 @@
     </x-documento.encabezado>
 
     <h2 class="parte">Llegó de los vendedores</h2>
-    @if ($llegaron->isEmpty())
+    @if ($renglones['llego'] === [])
         <p class="vacio">No llegaron pedidos nuevos.</p>
     @else
         <table class="items">
-            <thead><tr><th>Sala</th><th>Pedido</th><th>Vendedor</th><th>Productos</th></tr></thead>
+            <thead><tr>
+                <th>Sala</th>
+                <th>Vendedor</th>
+            </tr></thead>
             <tbody>
-            @foreach ($llegaron as $sala => $datos)
-                @foreach ($datos['llego'] as $pedido)
-                    <tr><td class="sala">{{ $sinWeb($sala) }}</td>
-                        <td class="num">N.º {{ $pedido['numero'] }}</td>
-                        <td>{{ $pedido['vendedor'] ?? '—' }}</td>
-                        <td>{{ $lista($pedido['productos']) }}</td></tr>
-                @endforeach
+            @foreach ($renglones['llego'] as $r)
+                <tr><td class="sala">{{ $r['sala'] }}</td>
+                    <td>{{ implode(', ', array_filter([$r['vendedor'], $r['dia']])) ?: '—' }}</td></tr>
             @endforeach
             </tbody>
         </table>
@@ -67,38 +58,18 @@
     @if (! $contenido['salio_algo'])
         <p class="vacio">Hoy no salió ningún pedido.</p>
     @endif
-    @if ($salio->isNotEmpty())
+    @if ($renglones['salio'] !== [])
         <table class="items">
-            <thead><tr><th>Sala</th><th>Qué salió</th><th>Qué faltó y por qué</th></tr></thead>
+            <thead><tr>
+                <th>Sala</th>
+                <th>Hora</th>
+                <th>Qué faltó y por qué</th>
+            </tr></thead>
             <tbody>
-            @foreach ($salio as $sala => $datos)
-                <tr>
-                    <td class="sala">{{ $sinWeb($sala) }}</td>
-                    <td>
-                        @foreach ($datos['salio'] as $envio)
-                            <span class="linea">N.º {{ $envio['pedido'] }} · {{ $envio['hora'] }}: {{ $lista($envio['productos']) }}</span>
-                        @endforeach
-                        @foreach ($datos['deshecho'] as $envio)
-                            <span class="linea">Se deshizo el envío del N.º {{ $envio['pedido'] }} ({{ $envio['hora'] }}): {{ $lista($envio['productos']) }}. Había salido en el correo anterior.</span>
-                        @endforeach
-                    </td>
-                    <td>
-                        @foreach ($datos['cerrados'] as $cerrado)
-                            @if ($cerrado['volvio'] ?? false)
-                                <span class="linea">Volvió a la fábrica el pedido N.º {{ $cerrado['numero'] }}@if ($cerrado['motivo']) — {{ $cerrado['motivo'] }}@endif</span>
-                            @elseif ($cerrado['nada'])
-                                <span class="linea">No se mandó el pedido N.º {{ $cerrado['numero'] }}: {{ $lista($cerrado['productos']) }}@if ($cerrado['motivo']) — {{ $cerrado['motivo'] }}@endif</span>
-                            @else
-                                @foreach ($cerrado['productos'] as $p)
-                                    <span class="linea">{{ $p['nombre'] }} {{ $p['cantidad'] }}@if ($p['motivo']) — {{ $p['motivo'] }}@endif</span>
-                                @endforeach
-                                @if ($cerrado['motivo'])
-                                    <span class="linea">Lo que faltó ya no va: {{ $cerrado['motivo'] }}</span>
-                                @endif
-                            @endif
-                        @endforeach
-                    </td>
-                </tr>
+            @foreach ($renglones['salio'] as $r)
+                <tr><td class="sala">{{ $r['sala'] }}</td>
+                    <td class="num">{{ implode(', ', array_filter([$r['hora'], $r['dia']])) ?: '—' }}</td>
+                    <td>{{ $avisos($r) }}</td></tr>
             @endforeach
             </tbody>
         </table>
@@ -108,26 +79,22 @@
     @endif
 
     <h2 class="parte">Quedó allá</h2>
-    @php $quedoNada = true; @endphp
-    @foreach ($quedo as $grupo => [$columna, $porSala])
-        @continue($porSala->isEmpty())
-        @php $quedoNada = false; @endphp
+    @foreach ($renglones['quedo'] as $grupo => $filas)
         <h3>{{ $grupo }}</h3>
         <table class="items">
-            <thead><tr><th>Sala</th><th>Pedido</th><th>Del</th><th>{{ $columna }}</th></tr></thead>
+            <thead><tr>
+                <th>Sala</th>
+                <th>Del</th>
+            </tr></thead>
             <tbody>
-            @foreach ($porSala as $sala => $pedidos)
-                @foreach ($pedidos as $pedido)
-                    <tr><td class="sala">{{ $sinWeb($sala) }}</td>
-                        <td class="num">N.º {{ $pedido['numero'] }}@if ($pedido['resto']) (el resto)@endif</td>
-                        <td class="num">{{ $pedido['fecha'] }}</td>
-                        <td>{{ $lista($pedido['productos']) }}</td></tr>
-                @endforeach
+            @foreach ($filas as $r)
+                <tr><td class="sala">{{ $r['sala'] }}</td>
+                    <td>{{ $r['fecha'] }}@if ($r['resto']) (el resto)@endif</td></tr>
             @endforeach
             </tbody>
         </table>
     @endforeach
-    @if ($quedoNada)
+    @if ($renglones['quedo'] === [])
         <p class="vacio">No quedó nada por mandar.</p>
     @endif
 </main>

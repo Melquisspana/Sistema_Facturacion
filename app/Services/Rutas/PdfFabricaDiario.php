@@ -23,7 +23,7 @@ class PdfFabricaDiario
         }
 
         return view('fabrica.pedidos.resumen-diario-pdf', [
-            'contenido' => $contenido, 'hojas' => $hojas,
+            'contenido' => $contenido, 'renglones' => ResumenDiarioPedidos::renglones($contenido), 'hojas' => $hojas,
             'empresa' => NombreEmpresa::actual(), 'logo' => app(DtePdfService::class)->logoSrc(),
         ])->render();
     }

@@ -32,7 +32,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schedule as ScheduleFacade;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
-use Symfony\Component\Mime\Email;
 use Tests\TestCase;
 
 /**
@@ -206,25 +205,26 @@ class CorreoDiarioPedidosTest extends TestCase
         sort($enOrden);
         $this->assertSame($enOrden, $posiciones, 'Llegó, Salió, Quedó allá y Ventas, en ese orden');
 
-        // 1. Una línea por sala con el N.º, quién lo sacó y cuántos productos.
-        $llego = $this->parte($texto, 'Llegó de los vendedores');
-        $this->assertStringContainsString('Bodega Inventada Sur: N.º '.$nuevo->id.' · Carlos Inventado · 1 producto', $llego);
-        $this->assertStringContainsString('Súper Ficticio Centro: N.º '.$salio->id.' · Carlos Inventado · 2 productos', $llego);
-        foreach (['Tienda Inventada Norte', 'Abarrotes Inventados', 'Kiosco Inventado'] as $deAntes) {
-            $this->assertStringNotContainsString($deAntes, $llego);
+        // Sin N.º de pedido ni productos (Melqui, 30/11/2026: «no tiene que tener correlativo cada pedido»).
+        $this->assertStringNotContainsString('N.º', $texto);
+        foreach ([$armando, $cancelado, $listo, $salio, $nuevo] as $pedido) {
+            $this->assertDoesNotMatchRegularExpression('/\b'.$pedido->id.'\b/', $this->parte($texto, 'Llegó de los vendedores').$this->parte($texto, 'Quedó allá'));
         }
 
-        // 2. Lo que salió, por sala, con lo que faltó y por qué.
-        $salioParte = $this->parte($texto, 'Salió de la fábrica');
-        $this->assertStringContainsString('Súper Ficticio Centro: pedido N.º '.$salio->id.', 1 producto. Faltó Canilla de prueba 6 (Sin harina).', $salioParte);
-        $this->assertStringContainsString('Kiosco Inventado: no se mandó el pedido N.º '.$cancelado->id.' (El cliente canceló).', $salioParte);
-        $this->assertStringNotContainsString('Hoy no salió ningún pedido', $salioParte);
+        // 1. Un renglón por pedido: la sala y quién lo sacó.
+        $this->assertSame('Llegó de los vendedores Bodega Inventada Sur: Carlos Inventado Súper Ficticio Centro: Carlos Inventado', trim($this->parte($texto, 'Llegó de los vendedores')));
+
+        // 2. Lo que salió: la sala y la hora; lo que faltó, en corto y con su motivo; lo que no se mandó, con el suyo.
+        $this->assertSame(
+            'Salió de la fábrica Kiosco Inventado: no se mandó (El cliente canceló). Súper Ficticio Centro: 15:00. Faltó 1 producto: Sin harina.',
+            trim($this->parte($texto, 'Salió de la fábrica')),
+        );
 
         // 3. Lo que quedó: primero lo listo, después lo que están armando y al final lo que nadie tocó, con su día.
         $this->assertMatchesRegularExpression(
-            '/^Quedó allá\s*Terminados, esperan que los traigan\s*Tienda Inventada Norte: N\.º '.$listo->id.', de ayer\s*'
-            .'Armando\s*Abarrotes Inventados: N\.º '.$armando->id.', del 06\/11\s*'
-            .'Sin empezar\s*Bodega Inventada Sur: N\.º '.$nuevo->id.', de hoy\s*$/u',
+            '/^Quedó allá\s*Terminados, esperan que los traigan\s*Tienda Inventada Norte: de ayer\s*'
+            .'Armando\s*Abarrotes Inventados: del 06\/11\s*'
+            .'Sin empezar\s*Bodega Inventada Sur: de hoy\s*$/u',
             $this->parte($texto, 'Quedó allá'),
         );
 
@@ -237,17 +237,26 @@ class CorreoDiarioPedidosTest extends TestCase
             $this->assertStringNotContainsString($viejo, $texto);
         }
         // Dice cuál de los PDF adjuntos es: un día con entregas llega también el de cada vendedor.
-        $this->assertStringContainsString('El detalle de cada pedido, con sus productos, va en el PDF adjunto «Pedidos del 09/11/2026».', $texto);
+        $this->assertStringContainsString('La hoja de despacho de cada envío, con sus productos, va en el PDF adjunto «Pedidos del 09/11/2026».', $texto);
 
-        // El PDF, con las mismas tres partes y después la hoja de cada envío.
+        // El PDF: el resumen con las mismas tres partes, igual de corto, y después la hoja de cada envío.
         $pdf = preg_replace('/\s+/u', ' ', $this->detalle($correo));
         $this->assertMatchesRegularExpression('/RESUMEN DE PEDIDOS.*Llegó de los vendedores.*Salió de la fábrica.*Quedó allá.*Terminados, esperan que los traigan.*Armando.*Sin empezar.*HOJA DE DESPACHO/s', $pdf);
-        $this->assertStringContainsString('Súper Ficticio Centro N.º '.$salio->id.' Carlos Inventado Galleta de prueba 24, Canilla de prueba 6', $pdf);
-        $this->assertStringContainsString('N.º '.$salio->id.' · 15:00: Galleta de prueba 24 Canilla de prueba 6 — Sin harina', $pdf);
-        $this->assertStringContainsString('No se mandó el pedido N.º '.$cancelado->id.': Galleta de prueba 3 — El cliente canceló', $pdf);
-        $this->assertStringContainsString('Tienda Inventada Norte N.º '.$listo->id.' 08/11/2026 Galleta de prueba 5', $pdf);
-        $this->assertStringContainsString('Abarrotes Inventados N.º '.$armando->id.' 06/11/2026 Canilla de prueba 2', $pdf);
-        $this->assertStringContainsString('Bodega Inventada Sur N.º '.$nuevo->id.' 09/11/2026 Galleta de prueba 1', $pdf);
+        $resumen = substr($pdf, 0, strpos($pdf, 'HOJA DE DESPACHO'));
+        $this->assertStringContainsString('Sala Vendedor Bodega Inventada Sur Carlos Inventado Súper Ficticio Centro Carlos Inventado', $resumen);
+        $this->assertStringContainsString('Kiosco Inventado — No se mandó (El cliente canceló).', $resumen);
+        $this->assertStringContainsString('Súper Ficticio Centro 15:00 Faltó 1 producto: Sin harina.', $resumen);
+        $this->assertStringContainsString('Tienda Inventada Norte 08/11/2026', $resumen);
+        $this->assertStringContainsString('Abarrotes Inventados 06/11/2026', $resumen);
+        $this->assertStringContainsString('Bodega Inventada Sur 09/11/2026', $resumen);
+        foreach (['N.º', 'Galleta de prueba', 'Canilla de prueba'] as $noVa) {
+            $this->assertStringNotContainsString($noVa, $resumen);
+        }
+        // La hoja de despacho sigue igual, con cada producto y su cantidad.
+        $hoja = substr($pdf, strpos($pdf, 'HOJA DE DESPACHO'));
+        $this->assertStringContainsString('Lo que va', $hoja);
+        $this->assertStringContainsString('Galleta de prueba 24', $hoja);
+        $this->assertStringContainsString('Canilla de prueba 6 Sin harina', $hoja);
     }
 
     public function test_un_pedido_que_el_vendedor_anulo_no_sale_en_llego_ni_en_el_correo_ni_en_el_pdf(): void
@@ -269,9 +278,9 @@ class CorreoDiarioPedidosTest extends TestCase
         $pdf = (string) preg_replace('/\s+/u', ' ', $this->detalle($correo));
         foreach (['correo' => $texto, 'PDF' => $pdf] as $donde => $leido) {
             $llego = $this->parte($leido, 'Llegó de los vendedores');
-            $this->assertStringContainsString('N.º '.$vigente->id, $llego, $donde);
-            $this->assertStringNotContainsString('Kiosco Inventado', $llego, $donde);
-            $this->assertStringNotContainsString('N.º '.$anulado->id, $leido, $donde);
+            $this->assertStringContainsString('Súper Ficticio Centro', $llego, $donde);
+            // Ni en lo que llegó ni en lo que quedó: no se nombra en ninguna parte.
+            $this->assertStringNotContainsString('Kiosco Inventado', $leido, $donde);
         }
     }
 
@@ -305,62 +314,6 @@ class CorreoDiarioPedidosTest extends TestCase
         $this->assertStringNotContainsString('Ver en el sistema', $html);
         $this->assertStringNotContainsString('fabrica/pedidos', $html);
         $this->assertDoesNotMatchRegularExpression('/<a\b/i', $html);
-    }
-
-    /** El resumen tal como saldría, por el transporte de prueba (array), que lo guarda y no lo entrega. */
-    private function mensajeConLogo(): Email
-    {
-        Empresa::create(['razon_social' => 'Empresa de prueba, S.A. de C.V.', 'nombre_comercial' => 'Confitería de prueba', 'activo' => true]);
-        $contenido = app(ResumenDiarioPedidos::class)->contenido(Carbon::parse('2026-11-09'), now());
-        Mail::mailer('array')->to('oficina@ejemplo.test')->send(new ResumenDiarioPedidosCorreo($contenido));
-
-        return Mail::mailer('array')->getSymfonyTransport()->messages()->sole()->getOriginalMessage();
-    }
-
-    public function test_el_logo_va_incrustado_en_el_correo_con_fondo_blanco_y_su_nombre(): void
-    {
-        $mensaje = $this->mensajeConLogo();
-        $html = $mensaje->getHtmlBody();
-
-        // Va dentro del correo (cid:): no se pide al sistema por una dirección.
-        $this->assertSame(1, preg_match('/<img src="cid:([^"]+)" class="doc-logo"[^>]*width="72" height="72" alt="Logo de Confitería de prueba"/', $html, $m));
-        $this->assertStringNotContainsString('images/dte', $html);
-        $this->assertStringNotContainsString('data:image', $html);
-        $logo = collect($mensaje->getAttachments())->filter(fn ($parte) => $parte->getContentId() === $m[1]);
-        $this->assertCount(1, $logo);
-        $this->assertSame('inline', $logo->first()->getDisposition());
-        $this->assertSame('image/png', $logo->first()->getContentType());
-
-        // Con su propio círculo blanco: en el modo oscuro de Gmail el fondo se oscurece y el
-        // dibujo negro del logo, sin fondo, se perdía.
-        $imagen = imagecreatefromstring($logo->first()->getBody());
-        $this->assertSame([216, 216], [imagesx($imagen), imagesy($imagen)], '3 veces los 72 px, nítido en el celular');
-        $color = fn (int $x, int $y) => imagecolorsforindex($imagen, imagecolorat($imagen, $x, $y));
-        $this->assertSame(127, $color(2, 2)['alpha'], 'afuera del círculo, transparente');
-        $this->assertSame(['red' => 255, 'green' => 255, 'blue' => 255, 'alpha' => 0], $color(14, 108), 'adentro, blanco');
-    }
-
-    public function test_el_logo_se_muestra_a_mas_de_64_px_para_que_gmail_oscuro_no_lo_invierta(): void
-    {
-        // Gmail para Android en modo oscuro (26/11/2026) mostraba el sello invertido: círculo
-        // negro, pelo blanco. Su visor es Chromium, que toma por «ícono» la imagen que se
-        // muestra a 64 px o menos de ancho Y de alto (kMaxImageLength en
-        // core/paint/paint_auto_dark_mode.cc) y, si tiene pocos colores como el sello, le
-        // invierte la luminosidad. Una de más de 64 px es una «foto» y no la toca.
-        $html = $this->mensajeConLogo()->getHtmlBody();
-
-        $this->assertSame(1, preg_match('/<img src="cid:[^"]+" class="doc-logo"[^>]*>/', $html, $img));
-        $this->assertSame(1, preg_match('/ width="(\d+)" height="(\d+)"/', $img[0], $atributos));
-        $this->assertSame(1, preg_match('/style="([^"]*)"/', $img[0], $estilo));
-        $this->assertSame(1, preg_match('/(?<![-\w])width:\s*(\d+)px/', $estilo[1], $ancho));
-        $this->assertSame(1, preg_match('/(?<![-\w])height:\s*(\d+)px/', $estilo[1], $alto));
-        // Por los atributos (si el cliente quita los estilos) y por el estilo en línea.
-        foreach (['ancho' => $atributos[1], 'alto' => $atributos[2], 'ancho del estilo' => $ancho[1], 'alto del estilo' => $alto[1]] as $que => $px) {
-            $this->assertGreaterThan(64, (int) $px, "el $que del logo: a 64 px o menos, Chromium lo invierte");
-        }
-        // La celda no lo achica.
-        $this->assertSame(1, preg_match('/<td class="doc-logo-cell" width="(\d+)"/', $html, $celda));
-        $this->assertSame((int) $atributos[1], (int) $celda[1]);
     }
 
     public function test_si_falla_el_pdf_de_fabrica_sale_el_correo_con_aviso(): void
@@ -432,7 +385,7 @@ class CorreoDiarioPedidosTest extends TestCase
         $this->assertStringNotContainsString('Sistema de prueba', $html);
         // Los colores de la marca (25/11/2026): el rojo del logo solo de acento, en la franja de
         // arriba, la marca de cada parte y el nombre del correo; nada del azul pizarra de antes.
-        $this->assertMatchesRegularExpression('/<img src="data:image\/png;base64,[^"]+" class="doc-logo"/', $html);
+        $this->assertDoesNotMatchRegularExpression('/<img\b/i', $html, 'sin logo: lo lleva el PDF adjunto (30/11/2026)');
         $this->assertMatchesRegularExpression('/<span class="doc-ttl"[^>]*color: #C23B26[^>]*>Resumen diario<\/span>/', $html);
         $this->assertStringContainsString('border-top: 4px solid #C23B26', $html);
         $this->assertMatchesRegularExpression('/<h2 style="[^"]*border-left: 4px solid #C23B26[^"]*">Salió de la fábrica<\/h2>/', $html);
@@ -445,21 +398,22 @@ class CorreoDiarioPedidosTest extends TestCase
         $this->assertStringContainsString('color: #2B2421', $grupo[1]);
         $this->assertStringContainsString('font-size: 16px', $grupo[1]);
         $this->assertStringNotContainsString('uppercase', $grupo[1]);
-        // Lo que faltó y por qué ahora va en el correo; lo que salió, sin la lista de productos.
-        $this->assertStringContainsString('Súper Ficticio Centro: pedido N.º '.$centro->id.', 1 producto. Faltó Canilla de prueba 6 (Sin harina).', $texto);
-        $this->assertStringContainsString('Tienda Inventada Norte: no se mandó el pedido N.º '.$norte->id.' (El cliente canceló).', $texto);
+        // Lo que faltó, en corto y con su motivo; lo que salió, con su hora y sin productos ni N.º.
+        $this->assertStringContainsString('Súper Ficticio Centro: 18:00. Faltó 1 producto: Sin harina.', $texto);
+        $this->assertStringContainsString('Tienda Inventada Norte: no se mandó (El cliente canceló).', $texto);
         $this->assertStringNotContainsString('Galleta de prueba', $texto);
-        $this->assertMatchesRegularExpression('/Sin empezar\s*Abarrotes Inventados: N\.º \d+, del 06\/11/', $texto);
+        $this->assertStringNotContainsString('Canilla de prueba', $texto);
+        $this->assertMatchesRegularExpression('/Sin empezar\s*Abarrotes Inventados: del 06\/11/', $texto);
         $this->assertArrayHasKey('pedidos-del-2026-11-09.pdf', $correo->pdf);
         $this->assertStringStartsWith('%PDF', $correo->pdf['pedidos-del-2026-11-09.pdf']);
         $html = preg_replace('/\s+/u', ' ', $this->detalle($correo));
         $this->assertStringContainsString('HOJA DE DESPACHO', $html);
         $this->assertStringContainsString('Lo que va', $html);
-        $this->assertMatchesRegularExpression('/Quedó allá.*Sin empezar.*Abarrotes Inventados N\.º \d+ 06\/11\/2026 Canilla de prueba 2\.5/s', $html);
-        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Súper Ficticio Centro N\.º '.$centro->id.' · 18:00: Galleta de prueba 24 Canilla de prueba 6 — Sin harina/s', $html);
-        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Tienda Inventada Norte No se mandó el pedido N\.º '.$norte->id.': Galleta de prueba 3 — El cliente canceló/s', $html);
+        $this->assertMatchesRegularExpression('/Quedó allá.*Sin empezar.*Abarrotes Inventados 06\/11\/2026/s', $html);
+        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Súper Ficticio Centro 18:00 Faltó 1 producto: Sin harina\./s', $html);
+        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Tienda Inventada Norte — No se mandó \(El cliente canceló\)\./s', $html);
 
-        $this->assertTrue(strpos($texto, 'Súper Ficticio Centro: pedido') < strpos($texto, 'Tienda Inventada Norte: no se mandó'));
+        $this->assertTrue(strpos($texto, 'Súper Ficticio Centro: 18:00') < strpos($texto, 'Tienda Inventada Norte: no se mandó'));
     }
 
     public function test_lo_que_falta_y_se_da_por_perdido_otro_dia_sale_en_falto_ese_dia(): void
@@ -479,9 +433,9 @@ class CorreoDiarioPedidosTest extends TestCase
         $this->travelTo('2026-11-10 18:00:00');
         $this->artisan('pedidos:correo-diario')->assertSuccessful();
 
-        $this->assertStringContainsString('Súper Ficticio Centro: faltó Canilla de prueba 6 (Sin harina). Lo que faltó ya no va: No hay producto.', $this->texto($this->enviado()));
+        $this->assertStringContainsString('Súper Ficticio Centro: faltó 1 producto: Sin harina. Lo que faltó ya no va: No hay producto.', $this->texto($this->enviado()));
         $html = preg_replace('/\s+/u', ' ', $this->detalle($this->enviado()));
-        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Súper Ficticio Centro Canilla de prueba 6 — Sin harina Lo que faltó ya no va: No hay producto/s', $html);
+        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Súper Ficticio Centro — Faltó 1 producto: Sin harina\. Lo que faltó ya no va: No hay producto\./s', $html);
         $this->assertStringContainsString('No quedó nada por mandar.', $html);
     }
 
@@ -513,14 +467,15 @@ class CorreoDiarioPedidosTest extends TestCase
         $correos = Mail::sent(ResumenDiarioPedidosCorreo::class);
         $this->assertCount(2, $correos);
         $html = preg_replace('/\s+/u', ' ', $this->detalle($correos->last()));
-        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Tienda Inventada Norte N\.º '.$norte->id.' · 09\/11 18:20: Galleta de prueba 3/s', $html);
-        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Abarrotes Inventados Sur No se mandó el pedido N\.º '.$sur->id.': Canilla de prueba 2 — No hay producto/s', $html);
+        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Tienda Inventada Norte 09\/11 18:20 /s', $html);
+        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Abarrotes Inventados Sur — No se mandó \(No hay producto\)\./s', $html);
         // El envío que el correo del lunes dio por salido se deshizo: se avisa y vuelve a quedar allá.
-        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Súper Ficticio Centro Se deshizo el envío del N\.º '.$centro->id.' \(09\/11 16:00\): Galleta de prueba 5\. Había salido en el correo anterior\..*Quedó allá.*Súper Ficticio Centro N\.º '.$centro->id.'/s', $html);
+        $this->assertMatchesRegularExpression('/Salió de la fábrica.*Súper Ficticio Centro — Se deshizo el envío que había salido en el correo anterior\..*Quedó allá.*Súper Ficticio Centro 09\/11\/2026/s', $html);
         $this->assertStringNotContainsString('Hoy no salió ningún pedido', $html);
         $texto = $this->texto($correos->last());
-        $this->assertStringContainsString('Súper Ficticio Centro: se deshizo 1 envío que había salido en el correo anterior.', $texto);
-        $this->assertStringContainsString('Abarrotes Inventados Sur: no se mandó el pedido N.º '.$sur->id.' (No hay producto).', $texto);
+        $this->assertStringContainsString('Tienda Inventada Norte: 09/11 18:20.', $texto);
+        $this->assertStringContainsString('Súper Ficticio Centro: se deshizo el envío que había salido en el correo anterior.', $texto);
+        $this->assertStringContainsString('Abarrotes Inventados Sur: no se mandó (No hay producto).', $texto);
     }
 
     public function test_lo_escrito_en_la_fabrica_no_mete_enlaces_ni_imagenes_en_el_correo(): void
@@ -559,9 +514,9 @@ class CorreoDiarioPedidosTest extends TestCase
 
         $texto = $this->texto($this->enviado());
         $this->assertStringContainsString('Salió de la fábrica Hoy no salió ningún pedido.', $texto);
-        $this->assertMatchesRegularExpression('/Sin empezar\s*Súper Ficticio Centro: N\.º '.$pedido->id.', de ayer/', $texto);
+        $this->assertMatchesRegularExpression('/Sin empezar\s*Súper Ficticio Centro: de ayer/', $texto);
         $html = preg_replace('/\s+/u', ' ', $this->detalle($this->enviado()));
-        $this->assertMatchesRegularExpression('/Quedó allá.*Sin empezar.*Súper Ficticio Centro N\.º '.$pedido->id.' 08\/11\/2026 Galleta de prueba 5/s', $html);
+        $this->assertMatchesRegularExpression('/Quedó allá.*Sin empezar.*Súper Ficticio Centro 08\/11\/2026/s', $html);
     }
 
     public function test_las_cajas_listas_salen_en_listos_para_salir_y_no_en_lo_que_sigue_por_mandar(): void
@@ -588,12 +543,12 @@ class CorreoDiarioPedidosTest extends TestCase
         $texto = $this->texto($correo);
         // La caja terminada que espera allá (en la fábrica, «Terminados», 28/11/2026) va antes
         // de lo que nadie tocó; sin «Armando» si no hay ninguno armándose.
-        $this->assertMatchesRegularExpression('/Quedó allá\s*Terminados, esperan que los traigan\s*Súper Ficticio Centro: N\.º '.$listo->id.', de ayer\s*Sin empezar\s*Abarrotes Inventados: N\.º '.$otro->id.', del 07\/11/', $texto);
+        $this->assertMatchesRegularExpression('/Quedó allá\s*Terminados, esperan que los traigan\s*Súper Ficticio Centro: de ayer\s*Sin empezar\s*Abarrotes Inventados: del 07\/11/', $texto);
         $this->assertStringNotContainsString('Armando', $texto);
         $this->assertStringNotContainsString('Armados', $texto);
 
         $pdf = preg_replace('/\s+/u', ' ', $this->detalle($correo));
-        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro N\.º '.$listo->id.' 08\/11\/2026 Galleta de prueba 20.*Sin empezar.*Abarrotes Inventados N\.º '.$otro->id.' 07\/11\/2026 Canilla de prueba 2\.5/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro 08\/11\/2026.*Sin empezar.*Abarrotes Inventados 07\/11\/2026/s', $pdf);
         $this->assertStringNotContainsString('Armados', $pdf);
         $this->assertSame(1, substr_count($pdf, 'Sin empezar'));
     }

@@ -54,6 +54,7 @@ class PedidoSalaEnvio extends Model
         return $this->dte_id !== null && (bool) $this->dte?->sigueFacturado();
     }
 
+    /** @return BelongsTo<PedidoSala, $this> */
     public function pedido(): BelongsTo
     {
         return $this->belongsTo(PedidoSala::class, 'pedido_sala_id');

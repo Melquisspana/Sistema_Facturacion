@@ -1,7 +1,9 @@
 {{-- «Pedidos y entregas» (Melqui, 26/11/2026): la pantalla de la dueña, primero para el celular.
      Concisa (pedido de Melqui sobre las capturas: «más concisa, cuál pedido es»): el total chico
      en el título de cada bloque y la lista a la vista, una línea corta por pedido o entrega
-     (rutas/_pye-lista), sin tocar nada para verla. Solo mira: el único botón lleva a «Sacar
+     (rutas/_pye-lista), sin tocar nada para verla. Los bloques van en el orden en que pasa el día
+     (30/11/2026): lo que sacaron los vendedores, lo que salió de la fábrica, lo que sigue en ella,
+     lo entregado y lo vendido; sin N.º de pedido. Solo mira: el único botón lleva a «Sacar
      pedido», que ya existe. Arriba el período en pastillas que son enlaces (?periodo=, «atrás»
      funciona) y, debajo, el día en grande con dos flechas que son enlaces (?dia=), de a un día de
      trabajo (30/11/2026: el domingo no se trabaja). Una columna en el celular; desde md, dos. Un
@@ -72,10 +74,10 @@
 
             <div class="grid items-start gap-4 md:grid-cols-2">
 
-                {{-- Los pedidos que entraron en el período, con su estado de ahora. --}}
+                {{-- 1. Los pedidos que sacaron los vendedores en el período: la sala y quién. --}}
                 <section aria-labelledby="pye-pedidos" class="{{ $caja }}">
                     <h2 id="pye-pedidos" class="{{ $titulo }}">
-                        Pedidos de las salas
+                        Sacaron los vendedores
                         @if ($pedidos['total'] > 0)
                             <span class="{{ $total }}">· {{ $pedidos['total'] }}</span>
                         @endif
@@ -87,28 +89,39 @@
                     @endif
                 </section>
 
-                {{-- Lo que está ahora en la fábrica, de cualquier día; y lo que salió en el período. --}}
+                {{-- 2. Lo que salió de la fábrica en el período, aunque se haya sacado otro día. --}}
+                <section aria-labelledby="pye-salio" class="{{ $caja }}">
+                    <h2 id="pye-salio" class="{{ $titulo }}">
+                        Salió de la fábrica
+                        @if ($salio !== [])
+                            <span class="{{ $total }}">· {{ count($salio) }}</span>
+                        @endif
+                    </h2>
+                    @if ($salio === [])
+                        <p class="{{ $vacio }}">Nada {{ $cuando }}.</p>
+                    @else
+                        <div class="mt-1">@include('rutas._pye-lista', ['filas' => $salio, 'tipo' => 'salio'])</div>
+                    @endif
+                </section>
+
+                {{-- 3. Lo que está ahora en la fábrica, de cualquier día. --}}
                 <section aria-labelledby="pye-fabrica" class="{{ $caja }}">
                     <h2 id="pye-fabrica" class="{{ $titulo }}">
-                        En la fábrica
+                        Sigue en la fábrica
                         @if ($enFabrica > 0)
                             <span class="{{ $total }}">· {{ $enFabrica }}</span>
                         @endif
                     </h2>
                     @if ($enFabrica === 0)
-                        <p class="{{ $vacio }}">Nada ahora.</p>
+                        <p class="{{ $vacio }}">Nada en la fábrica.</p>
                     @endif
                     @foreach ($grupos as $nombre => $lista)
                         <h3 class="{{ $grupo }}">{{ $nombre }} · {{ count($lista) }}</h3>
                         @include('rutas._pye-lista', ['filas' => $lista, 'tipo' => 'fabrica'])
                     @endforeach
-                    @if ($fabrica['salieron'] !== [])
-                        <h3 class="{{ $grupo }}">Salió {{ $cuando }} · {{ count($fabrica['salieron']) }}</h3>
-                        @include('rutas._pye-lista', ['filas' => $fabrica['salieron'], 'tipo' => 'salio'])
-                    @endif
                 </section>
 
-                {{-- Las entregas del período, por zona. --}}
+                {{-- 4. Las entregas del período, por zona, con su CCF: sirve para cobrar. --}}
                 <section aria-labelledby="pye-entregado" class="{{ $caja }}">
                     <h2 id="pye-entregado" class="{{ $titulo }}">
                         Entregado
@@ -129,7 +142,7 @@
                     @endif
                 </section>
 
-                {{-- Lo vendido, en una línea, como «Ventas del día» del correo. --}}
+                {{-- 5. Lo vendido, en una línea, como «Ventas del día» del correo. --}}
                 <section aria-labelledby="pye-vendido" class="{{ $caja }}">
                     <h2 id="pye-vendido" class="{{ $titulo }}">Vendido</h2>
                     @if ($vendido === null)

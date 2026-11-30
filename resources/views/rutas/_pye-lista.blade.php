@@ -1,9 +1,11 @@
 {{-- Una línea corta por pedido o entrega de «Pedidos y entregas» (rutas/pedidos-entregas): a
-     la izquierda cuál es («Sala · N.º 7», «Sala · CCF …0004»), a la derecha lo que importa
-     (estado, atraso, hora). El nombre no se corta: si es largo, la línea sigue abajo, para
-     que siempre se sepa cuál es. Las primeras 8 a la vista y el resto detrás de «Ver los N
-     restantes» (<details>, como Viajes). Quién lo sacó o lo entregó va en letra chica solo
-     donde la tarjeta es ancha (una columna desde sm, o xl); en el celular no entra y no va.
+     la izquierda cuál es («Sala», «Sala · CCF …0004»), a la derecha lo que importa (quién lo
+     sacó, atraso, hora). Sin N.º de pedido (Melqui, 30/11/2026: «no tiene que tener correlativo
+     cada pedido»); el CCF de lo entregado se queda, sirve para cobrar. El nombre no se corta: si
+     es largo, la línea sigue abajo, para que siempre se sepa cuál es. Las primeras 8 a la vista
+     y el resto detrás de «Ver los N restantes» (<details>, como Viajes). Quién lo entregó va en
+     letra chica solo donde la tarjeta es ancha (una columna desde sm, o xl); en el celular no
+     entra y no va. Quién sacó el pedido sí va siempre: es lo único que lo acompaña.
      Recibe $filas y $tipo: pedido, fabrica, salio o entrega. --}}
 @php
     $partes = array_filter([array_slice($filas, 0, 8), array_slice($filas, 8)]);
@@ -27,19 +29,18 @@
                         @if ($fila['quien'])
                             <span class="{{ $quien }}">{{ $fila['quien'] }}</span>
                         @endif
-                    @else
-                        <span class="whitespace-nowrap text-sm text-gray-500">· N.º {{ $fila['numero'] }}</span>
-                        @if ($fila['resto'] ?? false)
-                            <span class="text-xs text-gray-500">resto</span>
-                        @endif
-                        @if ($tipo === 'pedido' && $fila['vendedor'])
-                            <span class="{{ $quien }}">{{ $fila['vendedor'] }}</span>
-                        @endif
+                    @elseif ($fila['resto'] ?? false)
+                        <span class="text-xs text-gray-500">resto</span>
+                    @elseif ($tipo === 'salio' && $fila['del'])
+                        {{-- Se sacó otro día: aviso chico, «del sábado». --}}
+                        <span class="whitespace-nowrap text-xs text-gray-500">{{ $fila['del'] }}</span>
                     @endif
                 </p>
                 @switch($tipo)
                     @case('pedido')
-                        <x-rutas.estado-badge :estado="$fila['estado']" class="shrink-0" />
+                        @if ($fila['vendedor'])
+                            <span class="min-w-0 text-right text-sm text-gray-600">{{ $fila['vendedor'] }}</span>
+                        @endif
                         @break
                     @case('fabrica')
                         @if ($fila['atraso'] > 1)

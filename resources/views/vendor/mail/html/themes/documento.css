@@ -14,8 +14,8 @@
  *   papel        #FFFFFF  la tarjeta
  *   línea        #EADFD9  bordes y separadores
  * En el modo oscuro de Gmail el fondo se oscurece y el texto se aclara solo; lo que no se
- * puede invertir es el logo, que por eso lleva su propio círculo blanco y va a más de 64 px
- * (LogoCorreo).
+ * puede invertir es el logo, que por eso trae su propio círculo blanco y va a más de 64 px.
+ * Va por su dirección (`mail.logo_url`, 30/11/2026), nunca incrustado ni adjunto.
  */
 
 /* Base */
@@ -350,7 +350,7 @@ img {
 /* Encabezado (mail::documento): el sello del logo y, a su lado, la empresa y el nombre del
    correo. La celda del logo va sin relleno y del ancho de la imagen: con relleno, el
    box-sizing de arriba la achicaba y el logo salía aplastado. El logo va a 72 px: a 64 o
-   menos, el modo oscuro de Gmail para Android lo toma por ícono y lo invierte (LogoCorreo). */
+   menos, el modo oscuro de Gmail para Android lo toma por ícono y lo invierte. */
 
 .doc-header {
     padding: 28px 0 14px;

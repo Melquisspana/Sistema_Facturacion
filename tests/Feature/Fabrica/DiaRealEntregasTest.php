@@ -256,7 +256,7 @@ class DiaRealEntregasTest extends TestCase
             $this->assertSame([], $salas['Súper Ficticio '.$letra]['listos'], $letra);
         }
         $pdf = $this->texto(app(PdfFabricaDiario::class)->html($contenido));
-        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio C N\.º '.$cc->id.' 23\/11\/2026 Galleta de prueba 12, Quesadilla de prueba 3/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio C 23\/11\/2026/s', $pdf);
 
         // ═══ MARTES. Carlos vuelve a pedir para D: la sala queda con dos pedidos abiertos.
         $d2 = $this->sacar($this->carlos, 'D', '2026-11-24 08:00', [$c => '3']);
