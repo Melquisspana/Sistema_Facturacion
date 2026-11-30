@@ -149,9 +149,15 @@
             <section aria-labelledby="titulo-pedido" class="rounded-lg border border-gray-200 bg-white px-4 py-2">
                 <div class="flex flex-wrap items-center gap-2">
                     <h1 id="titulo-pedido" class="text-xl font-bold text-gray-800">Qué va a {{ $pedido->nombreSala() }}</h1>
-                    {{-- Sin colores llamativos (Melqui, 17/11/2026): gris, como el resto de la hoja. --}}
+                    {{-- Sin colores llamativos (Melqui, 17/11/2026): gris, como el resto de la hoja.
+                         Con la caja en «Terminados», «Quitar de «Terminados»» va acá, junto a su
+                         etiqueta y lejos de los dos de imprimir (30/11/2026): es para la caja que en
+                         realidad quedó a medias. Sin confirmar; como «Dejar para después», primero
+                         termina de guardar lo marcado (salir()) y después manda su formulario. --}}
                     @if ($listo)
-                        <span class="inline-block rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">Listo para salir</span>
+                        <span class="inline-block rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">Terminado</span>
+                        <button type="button" @click="salir(() => $refs.listo.submit())" :disabled="enviando || saliendo"
+                                class="ms-auto inline-flex min-h-12 items-center justify-center rounded-xl border border-gray-300 bg-white px-4 text-lg font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50">Quitar de «Terminados»</button>
                     @endif
                 </div>
                 <dl class="mt-1 flex flex-wrap gap-x-3 gap-y-2 text-base">
@@ -241,61 +247,50 @@
 
                 <p class="mt-3 text-sm" role="status" aria-live="polite" x-text="estado" :class="error ? 'text-red-600' : 'text-gray-500'"></p>
 
-                {{-- En el celular, «Imprimir sin mandar» y «Listo para salir» van acá, sin fijar: en
-                     la barra fija de abajo eran cuatro botones uno arriba del otro y tapaban casi
-                     media pantalla. Desde la tableta (sm) van en la barra; son los mismos botones. --}}
+                {{-- La barra fija de abajo (Melqui, 30/11/2026): «Dejar para después» aparte, como
+                     secundario, y los dos de imprimir juntos, del mismo tamaño y con la misma
+                     importancia: «Imprimir sin mandar» en blanco con borde e «Imprimir y mandar» en
+                     índigo (con borde transparente, que solo iguala el tamaño). En la computadora
+                     y la tableta, los dos a la derecha; en el celular, lado a lado debajo de «Dejar
+                     para después», en la misma barra, sin tapar media pantalla.
+
+                     «Imprimir sin mandar» deja la caja en «Terminados» (28/11/2026), el apartado de
+                     la lista con las cajas terminadas que esperan que alguien se las lleve, y abre
+                     la orden que va encima de la caja, sin mandar nada. «Listo para salir», que la
+                     dejaba ahí sin papel, ya no está (30/11/2026). Como «Dejar para después», primero
+                     termina de guardar lo marcado (salir()) y después manda su formulario: el
+                     servidor, después de revisar la versión (PedidosFabrica::marcarListo), deja
+                     guardado lo que hay en la caja aunque no se haya tocado nada (25/11/2026), así
+                     que el pedido queda «Armando» y el vendedor ya no lo cambia; una hoja vieja no
+                     anota una caja que no es ni saca un papel que no corresponde. --}}
                 @php
-                    $secundario = 'min-h-12 items-center justify-center rounded-xl border border-gray-300 bg-white px-5 py-4 text-lg font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50';
+                    $imprimir = 'inline-flex min-h-12 items-center justify-center rounded-xl border px-5 py-5 text-xl font-bold disabled:opacity-50';
                 @endphp
-                <div class="mt-4 flex flex-col gap-3 sm:hidden">
-                    <button type="button" @click="salir(() => $refs.caja.submit())" :disabled="enviando || saliendo"
-                            class="inline-flex {{ $secundario }}">Imprimir sin mandar</button>
-                    <button type="button" @click="salir(() => $refs.listo.submit())" :disabled="enviando || saliendo"
-                            class="inline-flex {{ $secundario }}">
-                        {{ $listo ? 'Quitar de «Terminados»' : 'Listo para salir' }}
-                    </button>
-                </div>
-
-                {{-- «Dejar para después», «Imprimir sin mandar» y «Listo para salir» primero e
-                     «Imprimir y mandar» después; en el celular, uno arriba del otro y solo
-                     «Dejar para después» e «Imprimir y mandar» (los otros dos, arriba). Desde el
-                     28/11/2026 los dos dejan la caja en «Terminados», el apartado de la lista con
-                     las cajas terminadas que esperan que alguien se las lleve (con otro toque,
-                     «Quitar de «Terminados»», sin confirmar, para la caja que quedó a medias);
-                     «Imprimir sin mandar» además abre la orden que va encima de la caja, sin
-                     mandar nada. Los dos, como «Dejar para después», primero terminan de guardar
-                     lo marcado (salir()) y después mandan su formulario: el servidor, después de
-                     revisar la versión (PedidosFabrica::marcarListo), deja guardado lo que hay en
-                     la caja aunque no se haya tocado nada (25/11/2026), así que el pedido queda
-                     «Armando» y el vendedor ya no lo cambia; una hoja vieja no anota una caja que
-                     no es ni saca un papel que no corresponde. --}}
-                <div class="sticky bottom-0 mt-4 flex flex-col gap-3 border-t border-gray-200 bg-white px-4 py-4 sm:flex-row sm:justify-between">
-                    <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                        <a href="{{ route('fabrica.pedidos.index') }}" @click.prevent="salir($el.href)"
-                           class="inline-flex min-h-12 items-center justify-center rounded-xl border border-gray-300 bg-white px-5 py-4 text-lg font-semibold text-gray-800 hover:bg-gray-50">Dejar para después</a>
+                <div class="sticky bottom-0 mt-4 flex flex-col gap-3 border-t border-gray-200 bg-white px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                    <a href="{{ route('fabrica.pedidos.index') }}" @click.prevent="salir($el.href)"
+                       class="inline-flex min-h-12 items-center justify-center rounded-xl border border-gray-300 bg-white px-5 py-4 text-lg font-semibold text-gray-800 hover:bg-gray-50">Dejar para después</a>
+                    <div class="grid grid-cols-2 gap-3">
                         <button type="button" @click="salir(() => $refs.caja.submit())" :disabled="enviando || saliendo"
-                                class="hidden sm:inline-flex {{ $secundario }}">Imprimir sin mandar</button>
-                        <button type="button" @click="salir(() => $refs.listo.submit())" :disabled="enviando || saliendo"
-                                class="hidden sm:inline-flex {{ $secundario }}">
-                            {{ $listo ? 'Quitar de «Terminados»' : 'Listo para salir' }}
-                        </button>
+                                class="{{ $imprimir }} border-gray-300 bg-white text-gray-800 hover:bg-gray-50">Imprimir sin mandar</button>
+                        <button :disabled="enviando || saliendo"
+                                class="{{ $imprimir }} border-transparent bg-indigo-600 text-white hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">Imprimir y mandar</button>
                     </div>
-                    <button :disabled="enviando || saliendo"
-                            class="inline-flex min-h-12 items-center justify-center rounded-xl bg-indigo-600 px-5 py-5 text-xl font-bold text-white hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-50">Imprimir y mandar</button>
                 </div>
             </form>
 
-            {{-- Lo manda el botón «Listo para salir» / «Quitar de «Terminados»» de la barra, cuando
-                 ya se guardó lo marcado. Con la versión de la hoja, como «Imprimir y mandar»: si el
-                 pedido cambió mientras estaba abierta, avisa en vez de marcar una caja que no ven. --}}
-            <form method="POST" action="{{ route('fabrica.pedidos.listo', $pedido) }}" x-ref="listo" class="hidden">
-                @csrf @method('PATCH')
-                <input type="hidden" name="listo" value="{{ $listo ? '0' : '1' }}">
-                <input type="hidden" name="version" value="{{ $pedido->versionProduccion() }}">
-            </form>
+            {{-- Lo manda «Quitar de «Terminados»», arriba, cuando ya se guardó lo marcado. Quitarlo
+                 no pide la versión: la caja se vuelve a revisar. --}}
+            @if ($listo)
+                <form method="POST" action="{{ route('fabrica.pedidos.listo', $pedido) }}" x-ref="listo" class="hidden">
+                    @csrf @method('PATCH')
+                    <input type="hidden" name="listo" value="0">
+                </form>
+            @endif
 
-            {{-- «Imprimir sin mandar» (28/11/2026): lo mismo que «Listo para salir», aunque ya esté
-                 en «Terminados», y después abre la «Orden para la caja», que se imprime sola. --}}
+            {{-- «Imprimir sin mandar» (28/11/2026): deja la caja en «Terminados», aunque ya esté ahí,
+                 y después abre la «Orden para la caja», que se imprime sola. Con la versión de la
+                 hoja, como «Imprimir y mandar»: si el pedido cambió mientras estaba abierta, avisa
+                 en vez de anotar una caja que no ven. --}}
             <form method="POST" action="{{ route('fabrica.pedidos.listo', $pedido) }}" x-ref="caja" class="hidden">
                 @csrf @method('PATCH')
                 <input type="hidden" name="listo" value="1">

@@ -162,10 +162,10 @@ class ListoParaSalirTest extends TestCase
 
         $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent();
 
-        // Blanco, junto a «Dejar para después». Primero termina de guardar lo marcado y después
-        // manda su formulario, que deja la caja en «Terminados» (28/11/2026) y abre la orden.
+        // Blanco, junto a «Imprimir y mandar» (30/11/2026). Primero termina de guardar lo marcado y
+        // después manda su formulario, que deja la caja en «Terminados» (28/11/2026) y abre la orden.
         $this->assertMatchesRegularExpression(
-            '/Dejar para después<\/a>\s*<button type="button" @click="salir\(\(\) => \$refs\.caja\.submit\(\)\)"[^>]*class="[^"]*bg-white[^"]*">Imprimir sin mandar<\/button>/',
+            '/<button type="button" @click="salir\(\(\) => \$refs\.caja\.submit\(\)\)"[^>]*class="[^"]*bg-white[^"]*">\s*Imprimir sin mandar\s*<\/button>\s*<button\b[^>]*>\s*Imprimir y mandar\s*<\/button>/',
             $html,
         );
         // Se llama «Imprimir sin mandar» (Melqui, 25/11/2026); el papel sigue siendo la «Orden para la caja».
@@ -286,10 +286,10 @@ class ListoParaSalirTest extends TestCase
     {
         $pedido = $this->pedido([$this->galleta->id => '10']);
         // Abren la hoja y arman la caja sin tocar nada: no se guarda nada y el vendedor todavía
-        // puede corregir. El formulario de «Listo para salir» lleva la versión de la hoja.
+        // puede corregir. El formulario de «Imprimir sin mandar» lleva la versión de la hoja.
         $vieja = $this->version($pedido);
         $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/x-ref="listo"[^>]*>(?:(?!<\/form>).)*name="version" value="'.$vieja.'"/s', $html);
+        $this->assertMatchesRegularExpression('/x-ref="caja"[^>]*>(?:(?!<\/form>).)*name="version" value="'.$vieja.'"/s', $html);
 
         // Mientras arman, el vendedor sube las galletas de 10 a 20.
         $pedido->lineas()->update(['cantidad' => '20']);
@@ -327,8 +327,9 @@ class ListoParaSalirTest extends TestCase
         $c = $this->linea($pedido, $this->canilla);
         $this->patchJson(route('fabrica.pedidos.borrador', $pedido), ['cantidades' => [$g => '0', $c => '0'], 'motivos' => [$c => 'No hay']])->assertOk();
 
-        // No va nada: no hay caja que llevarse. Para eso está «No mandar nada de este pedido».
-        $this->listo($pedido)->assertSessionHasErrors(['pedido' => PedidosFabrica::CAJA_VACIA]);
+        // No va nada: no hay caja que llevarse. Para eso está «No mandar nada de este pedido». El
+        // aviso nombra el botón que hay en la hoja (30/11/2026: «Listo para salir» ya no está).
+        $this->listo($pedido)->assertSessionHasErrors(['pedido' => 'No va nada en esta caja: marcá lo que va antes de tocar «Imprimir sin mandar».']);
         $this->assertSame(EstadoPedidoSala::Registrado, $pedido->refresh()->estado);
         $this->assertSame([], $this->auditoriaListo($pedido));
 
@@ -495,54 +496,72 @@ class ListoParaSalirTest extends TestCase
         $this->assertFalse($this->vendedor->can('corregir', $pedido));
     }
 
-    public function test_la_hoja_tiene_listo_para_salir_que_guarda_antes_y_luego_quitar_de_listos(): void
+    /** La barra fija de abajo de la hoja: desde su apertura hasta el fin del formulario. */
+    private function barra(string $html): string
     {
-        $pedido = $this->pedido([$this->galleta->id => '10']);
+        $inicio = strpos($html, '<div class="sticky bottom-0');
+        $this->assertNotFalse($inicio, 'La hoja no tiene la barra fija de abajo.');
 
-        $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent();
-        // Blanco; primero termina de guardar lo marcado y después manda su propio formulario.
-        $this->assertMatchesRegularExpression('/<button type="button" @click="salir\(\(\) => \$refs\.listo\.submit\(\)\)"[^>]*class="[^"]*bg-white[^"]*">\s*Listo para salir\s*<\/button>/', $html);
-        $this->assertMatchesRegularExpression('/<form method="POST" action="'.preg_quote(route('fabrica.pedidos.listo', $pedido), '/').'" x-ref="listo"[^>]*>.*?name="listo" value="1"/s', $html);
-
-        $this->listo($pedido);
-        $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()
-            ->assertSee('Listo para salir</span>', false)
-            ->assertSee('Quitar de «Terminados»')->assertSee('name="listo" value="0"', false);
+        return substr($html, $inicio, strpos($html, '</form>', $inicio) - $inicio);
     }
 
     /**
-     * En el celular, la barra fija de abajo apilaba cuatro botones y tapaba casi media pantalla.
-     * Ahí lleva solo «Dejar para después» e «Imprimir y mandar», como antes; los dos nuevos van
-     * arriba de la barra, sin fijar, con la misma acción. Desde la tableta (sm), en la barra.
+     * Melqui, 30/11/2026: «Imprimir sin mandar» va al lado de «Imprimir y mandar», del mismo
+     * tamaño y con la misma importancia; se distinguen solo por el color. Los dos van en la barra
+     * fija, también en el celular. «Listo para salir» ya no está: «Imprimir sin mandar» ya deja la
+     * caja en «Terminados». «Dejar para después» sigue en la barra, aparte y secundario.
      */
-    public function test_en_el_celular_la_barra_fija_de_la_hoja_lleva_solo_dos_botones(): void
+    public function test_la_hoja_lleva_imprimir_sin_mandar_junto_a_imprimir_y_mandar_y_ya_no_listo_para_salir(): void
     {
         $pedido = $this->pedido([$this->galleta->id => '10']);
-        $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent();
-        $inicio = strpos($html, '<div class="sticky bottom-0');
-        $this->assertNotFalse($inicio);
-        $barra = substr($html, $inicio, strpos($html, '</form>', $inicio) - $inicio);
-        $arriba = substr($html, 0, $inicio);
+        $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()
+            ->assertDontSee('Listo para salir')->assertDontSee('Quitar de «Terminados»')
+            ->getContent();
+        $barra = $this->barra($html);
 
-        // Las etiquetas <a>/<button> con su texto (los atributos pueden llevar «=>» de Alpine).
-        $botones = function (string $trozo): array {
-            preg_match_all('/<(?:a|button)\b((?:[^>"]|"[^"]*")*)>\s*(Imprimir sin mandar|Listo para salir)\s*</', $trozo, $m, PREG_SET_ORDER);
-
-            return array_map(fn ($b) => ['texto' => $b[2], 'clases' => preg_match('/class="([^"]*)"/', $b[1], $c) ? $c[1] : ''], $m);
-        };
-
-        $enLaBarra = $botones($barra);
-        $this->assertSame(['Imprimir sin mandar', 'Listo para salir'], array_column($enLaBarra, 'texto'));
-        foreach ($enLaBarra as $boton) {
-            $this->assertStringContainsString('hidden sm:inline-flex', $boton['clases'], $boton['texto'].' no va en la barra fija del celular');
+        // Juntos, uno detrás del otro; primero termina de guardar lo marcado y después manda su formulario.
+        $this->assertMatchesRegularExpression('/<button type="button" @click="salir\(\(\) => \$refs\.caja\.submit\(\)\)"[^>]*>\s*Imprimir sin mandar\s*<\/button>\s*<button\b[^>]*>\s*Imprimir y mandar\s*<\/button>/', $barra);
+        $sin = $this->clasesDe($barra, 'Imprimir sin mandar');
+        $con = $this->clasesDe($barra, 'Imprimir y mandar');
+        $this->assertContains('bg-white', $sin);
+        $this->assertContains('border', $sin);
+        $this->assertContains('bg-indigo-600', $con);
+        // Del mismo tamaño: alto, relleno, letra, borde y esquinas iguales.
+        $tamano = fn (array $clases) => array_values(array_filter($clases, fn ($c) => preg_match('/^(min-h-\S+|p[xy]-\S+|text-(xs|sm|base|lg|xl|2xl)|font-\S+|rounded-\S+|border)$/', $c)));
+        $this->assertSame($tamano($con), $tamano($sin));
+        // En la barra fija en todo tamaño (nada escondido en el celular), y una sola vez en la hoja.
+        foreach ([$sin, $con, $this->clasesDe($barra, 'Dejar para después')] as $clases) {
+            $this->assertNotContains('hidden', $clases);
         }
-        $this->assertStringNotContainsString('hidden', implode(' ', $this->clasesDe($barra, 'Dejar para después')));
+        $this->assertSame(1, preg_match_all('/>\s*Imprimir sin mandar\s*</', $html));
+        $this->assertStringNotContainsString('sm:hidden', $html);
+        // «Dejar para después», secundario: más chico que los dos de imprimir.
+        $this->assertNotContains('text-xl', $this->clasesDe($barra, 'Dejar para después'));
+        // Ya no hay formulario para marcarlo sin el papel.
+        $this->assertStringNotContainsString('x-ref="listo"', $html);
+    }
 
-        // En el celular, arriba de la barra y sin fijar.
-        $this->assertSame(1, preg_match('/<div class="[^"]*\bsm:hidden\b[^"]*">((?:(?!<\/div>).)*)<\/div>/s', $arriba, $celular));
-        $this->assertSame(['Imprimir sin mandar', 'Listo para salir'], array_column($botones($celular[1]), 'texto'));
-        $this->assertStringContainsString('@click="salir(() => $refs.caja.submit())"', $celular[1]);
-        $this->assertStringContainsString('@click="salir(() => $refs.listo.submit())"', $celular[1]);
+    /**
+     * Con la caja ya en «Terminados», «Quitar de «Terminados»» (para la caja que en realidad quedó
+     * a medias) aparece arriba, junto a su etiqueta, y no en la barra de los dos de imprimir.
+     */
+    public function test_con_el_pedido_en_terminados_la_hoja_lleva_quitar_aparte_de_los_de_imprimir(): void
+    {
+        $pedido = $this->pedido([$this->galleta->id => '10']);
+        $this->patch(route('fabrica.pedidos.listo', $pedido), ['listo' => '1', 'papel' => '1', 'version' => $this->version($pedido)])
+            ->assertSessionHasNoErrors();
+
+        $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()
+            ->assertSee('Terminado</span>', false)->assertDontSee('Listo para salir')
+            ->getContent();
+        $this->assertMatchesRegularExpression('/<button type="button" @click="salir\(\(\) => \$refs\.listo\.submit\(\)\)"[^>]*class="[^"]*bg-white[^"]*">\s*Quitar de «Terminados»\s*<\/button>/', $html);
+        $this->assertMatchesRegularExpression('/<form method="POST" action="'.preg_quote(route('fabrica.pedidos.listo', $pedido), '/').'" x-ref="listo"[^>]*>(?:(?!<\/form>).)*name="listo" value="0"/s', $html);
+        // Arriba, en los datos del pedido; la barra sigue con los dos de imprimir.
+        $this->assertSame(1, preg_match('/<section aria-labelledby="titulo-pedido"[^>]*>(.*?)<\/section>/s', $html, $datos));
+        $this->assertStringContainsString('Quitar de «Terminados»', $datos[1]);
+        $barra = $this->barra($html);
+        $this->assertStringNotContainsString('Quitar de', $barra);
+        $this->assertMatchesRegularExpression('/>\s*Imprimir sin mandar\s*<\/button>\s*<button\b[^>]*>\s*Imprimir y mandar\s*</', $barra);
     }
 
     /** @return list<string> las clases de la etiqueta con ese texto */
@@ -625,7 +644,8 @@ class ListoParaSalirTest extends TestCase
         $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent();
         $this->assertSame(1, preg_match('/aria-label="Otros pedidos"[^>]*>(.*?)<\/nav>/s', $html, $fila));
         $this->assertStringContainsString('Tienda Inventada Norte', $fila[1]);
-        $this->assertStringContainsString('Listo para salir', $fila[1]);
+        $this->assertStringContainsString('Terminado</span>', $fila[1]);
+        $this->assertStringNotContainsString('Listo para salir', $fila[1]);
         $this->assertStringNotContainsString('Armando', $fila[1]);
     }
 }

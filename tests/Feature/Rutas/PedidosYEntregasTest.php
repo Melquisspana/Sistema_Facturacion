@@ -411,7 +411,7 @@ class PedidosYEntregasTest extends TestCase
 
         $respuesta = $this->actingAs($jefatura)->get(route('rutas.pedidos-entregas'))->assertOk()
             ->assertSeeInOrder(['Pedidos de las salas', 'En la fábrica', 'Entregado', 'Vendido'])
-            ->assertSee('Vendedor de prueba')->assertSee('Listo para salir')->assertSee('No se trae')
+            ->assertSee('Vendedor de prueba')->assertSee('Terminado en la fábrica')->assertDontSee('Listo para salir')->assertSee('No se trae')
             ->assertDontSee('Cliente de prueba')
             // La lista ya está a la vista: nada que abrir con pocas líneas.
             ->assertDontSee('<details', false)->assertDontSee('restantes');

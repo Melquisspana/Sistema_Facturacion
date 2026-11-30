@@ -84,8 +84,8 @@ class PedidosFabrica
      */
     public const AUDITORIA_PAPEL = 'sacó la orden para la caja';
 
-    /** «Listo para salir» con nada en la caja (todo en 0): no hay caja que llevarse. */
-    public const CAJA_VACIA = 'No va nada en esta caja: marcá lo que va antes de tocar «Listo para salir».';
+    /** «Imprimir sin mandar» con nada en la caja (todo en 0): no hay caja que llevarse. */
+    public const CAJA_VACIA = 'No va nada en esta caja: marcá lo que va antes de tocar «Imprimir sin mandar».';
 
     /** «Mandar» de una caja que ya no está terminada: la sacaron de «Terminados» o cambió. */
     public const NO_ESTA_PARA_MANDAR = 'Ese pedido ya no está en «Terminados». Revisalo de nuevo.';

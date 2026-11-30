@@ -117,11 +117,11 @@ class ListoParaSalirRecorridoTest extends TestCase
         return $va === null ? null : (string) $va;
     }
 
-    /** La PC de pedidos abre la hoja y no toca nada: la versión es la que lleva su formulario de «Listo para salir». */
+    /** La PC de pedidos abre la hoja y no toca nada: la versión es la que lleva su formulario de «Imprimir sin mandar». */
     private function abrirHoja(PedidoSala $pedido): string
     {
         $html = $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent();
-        $this->assertSame(1, preg_match('/x-ref="listo"[^>]*>(?:(?!<\/form>).)*name="version" value="([0-9a-f]{64})"/s', $html, $m), 'La hoja no trae el formulario de «Listo para salir» con su versión.');
+        $this->assertSame(1, preg_match('/x-ref="caja"[^>]*>(?:(?!<\/form>).)*name="version" value="([0-9a-f]{64})"/s', $html, $m), 'La hoja no trae el formulario de «Imprimir sin mandar» con su versión.');
 
         return $m[1];
     }
@@ -256,30 +256,30 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.caja', $pedido))->assertOk()
             ->assertSeeInOrder(['Galleta de prueba', '10', '0', 'Canilla de prueba', '5', '0']);
 
-        // La oficina: la hoja de pedido y el detalle dicen «Listo para salir».
+        // La oficina: la hoja de pedido y el detalle dicen «Terminado en la fábrica», el nombre de la fábrica (30/11/2026).
         $this->actingAs($this->oficina);
         $this->get(route('rutas.pedidos.hoja', $pedido))->assertOk()
-            ->assertSee('Listo para salir')->assertSee('Todavía no se despachó nada de este pedido.')->assertDontSee('Listo en fábrica');
+            ->assertSee('Terminado en la fábrica')->assertSee('Todavía no se despachó nada de este pedido.')->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
         $this->get(route('rutas.pedidos.show', $pedido))->assertOk()
-            ->assertSee('Listo para salir')->assertDontSee('Listo en fábrica');
+            ->assertSee('Terminado en la fábrica')->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
         $this->get(route('rutas.pedidos.hoja', $resto))->assertOk()
-            ->assertSee('Listo para salir')->assertSeeInOrder(['Canilla de prueba', '6', 'Va en otro envío', '6'])->assertDontSee('Listo en fábrica');
+            ->assertSee('Terminado en la fábrica')->assertSeeInOrder(['Canilla de prueba', '6', 'Va en otro envío', '6'])->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
         // La lista de pedidos: el filtro lo trae con el mismo nombre.
         $this->get(route('rutas.pedidos.index', ['estado' => EstadoPedidoSala::Listo->value]))->assertOk()
             ->assertSee('Súper Ficticio Centro')->assertSee('Tienda Inventada Norte')
-            ->assertSee('>Listo para salir</option>', false)->assertDontSee('Listo en fábrica');
+            ->assertSee('>Terminado en la fábrica</option>', false)->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
         // «Llegó de pedidos»: el resto que espera, con el mismo nombre; el que no salió nada, no está.
         $this->get(route('facturacion.llego-de-fabrica'))->assertOk()
-            ->assertSeeInOrder(['Tienda Inventada Norte', 'Listo para salir', 'Canilla de prueba', '6', 'Va en otro envío', '6'])
-            ->assertDontSee('Súper Ficticio Centro')->assertDontSee('Listo en fábrica');
+            ->assertSeeInOrder(['Tienda Inventada Norte', 'Terminado en la fábrica', 'Canilla de prueba', '6', 'Va en otro envío', '6'])
+            ->assertDontSee('Súper Ficticio Centro')->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
 
-        // «Viajes»: los dos en fábrica, «Listo para salir».
-        $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'Listo para salir'])
-            ->assertSeeInOrder(['Tienda Inventada Norte', 'Listo para salir'])->assertDontSee('Listo en fábrica');
+        // «Viajes»: los dos en fábrica, «Terminado en la fábrica».
+        $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'Terminado en la fábrica'])
+            ->assertSeeInOrder(['Tienda Inventada Norte', 'Terminado en la fábrica'])->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
 
         // El vendedor: terminado en la fábrica, todavía no salió (28/11/2026).
         $this->actingAs($this->vendedor)->get(route('rutas.sacar-pedido.index'))->assertOk()
-            ->assertSee('Terminado en la fábrica, espera que lo traigan')->assertDontSee('Ya está en despacho')->assertDontSee('Listo en fábrica');
+            ->assertSee('Terminado en la fábrica, espera que lo traigan')->assertDontSee('Ya está en despacho')->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
 
         // El correo de las 18:00: terminados, esperan que los traigan, con lo que va en cada caja.
         [$cuerpo, $pdf] = $this->correo();
@@ -316,8 +316,8 @@ class ListoParaSalirRecorridoTest extends TestCase
 
         // La oficina ya no lo ve listo.
         $this->actingAs($this->oficina)->get(route('rutas.pedidos.show', $pedido))->assertOk()
-            ->assertSee('Pendiente')->assertDontSee('Listo para salir');
-        $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'En armado'])->assertDontSee('Listo para salir');
+            ->assertSee('Pendiente')->assertDontSee('Terminado en la fábrica');
+        $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'En armado'])->assertDontSee('Terminado en la fábrica');
 
         // La fábrica: fuera de «Terminados», en «De hoy» como «Armando»; la orden para la
         // caja muestra lo que hay (10) y lo que falta (2).
@@ -364,7 +364,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->assertSame('6.0000', $this->vaBorrador($resto, $this->canilla));
         $this->actingAs($this->oficina)->get(route('facturacion.llego-de-fabrica'))->assertOk()
             ->assertSeeInOrder(['Tienda Inventada Norte', 'Mandado en parte', 'Canilla de prueba', '8', 'Va en otro envío', '8'])
-            ->assertDontSee('Listo para salir');
+            ->assertDontSee('Terminado en la fábrica');
     }
 
     // ══════════════════════════════ 3. doble toque
@@ -427,12 +427,12 @@ class ListoParaSalirRecorridoTest extends TestCase
 
         // La oficina y «Viajes» ya no lo ven listo.
         $this->actingAs($this->oficina);
-        $this->get(route('rutas.pedidos.show', $pedido))->assertOk()->assertSee('Pendiente')->assertDontSee('Listo para salir');
-        $this->get(route('rutas.pedidos.hoja', $resto))->assertOk()->assertSee('Mandado en parte')->assertDontSee('Listo para salir');
+        $this->get(route('rutas.pedidos.show', $pedido))->assertOk()->assertSee('Pendiente')->assertDontSee('Terminado en la fábrica');
+        $this->get(route('rutas.pedidos.hoja', $resto))->assertOk()->assertSee('Mandado en parte')->assertDontSee('Terminado en la fábrica');
         $this->get(route('facturacion.llego-de-fabrica'))->assertOk()
-            ->assertSeeInOrder(['Tienda Inventada Norte', 'Mandado en parte'])->assertDontSee('Listo para salir');
+            ->assertSeeInOrder(['Tienda Inventada Norte', 'Mandado en parte'])->assertDontSee('Terminado en la fábrica');
         $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'En armado'])
-            ->assertSeeInOrder(['Tienda Inventada Norte', 'Mandado en parte'])->assertDontSee('Listo para salir');
+            ->assertSeeInOrder(['Tienda Inventada Norte', 'Mandado en parte'])->assertDontSee('Terminado en la fábrica');
 
         // El correo: los dos siguen allá, «Armando», ninguno terminado.
         [$cuerpo, $pdf] = $this->correo();

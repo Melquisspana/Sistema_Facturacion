@@ -162,11 +162,13 @@ class PedidoFabricaController extends Controller
     }
 
     /**
-     * «Listo para salir» (listo=1) o «Quitar de «Terminados»» (listo=0), sin confirmar. Al
-     * marcarlo vuelve a la lista, donde el aviso trae «Deshacer»; al quitarlo vuelve a donde
-     * estaba: la hoja (para seguir armando) o la lista (su «Deshacer»). Marcarlo lleva la versión
-     * de la hoja, como «Imprimir y mandar»; quitarlo, no. Con `papel` es «Imprimir sin mandar»
-     * (28/11/2026): la deja en «Terminados» igual y abre la «Orden para la caja».
+     * Dejar la caja en «Terminados» (listo=1) o «Quitar de «Terminados»» (listo=0), sin
+     * confirmar. Al marcarlo vuelve a la lista, donde el aviso trae «Deshacer»; al quitarlo vuelve
+     * a donde estaba: la hoja (para seguir armando) o la lista (su «Deshacer»). Marcarlo lleva la
+     * versión de la hoja, como «Imprimir y mandar»; quitarlo, no. Con `papel` es «Imprimir sin
+     * mandar» (28/11/2026): la deja en «Terminados» igual y abre la «Orden para la caja». Desde el
+     * 30/11/2026 la hoja ya no tiene «Listo para salir» (listo=1 sin papel); el servidor lo sigue
+     * aceptando como antes.
      */
     public function listo(Request $request, PedidoSala $pedido): RedirectResponse
     {
