@@ -401,14 +401,11 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->assertStringNotContainsString('\\', $plano);
 
         $html = (string) $mensaje->getHtmlBody();
-        $this->assertSame(1, preg_match('/<img src="cid:([^"]+)"[^>]*class="doc-logo"/', $html, $m));
-        $this->assertDoesNotMatchRegularExpression('/<img\b[^>]*src="(?!cid:)/i', $html, 'ninguna imagen se pide afuera');
+        // Sin imágenes (30/11/2026): lo único adjunto es el PDF del día, que lleva el logo.
+        $this->assertDoesNotMatchRegularExpression('/<img\b/i', $html);
         $this->assertDoesNotMatchRegularExpression('/<a\b/i', $html);
         $this->assertStringNotContainsString((string) config('app.url'), $html);
-        $adjuntos = collect($mensaje->getAttachments());
-        $this->assertSame('inline', $adjuntos->first(fn ($a) => $a->getContentId() === $m[1])?->getDisposition());
-        $this->assertSame(['pedidos-del-2026-11-09.pdf'], $adjuntos->filter(fn ($a) => $a->getDisposition() === 'attachment')
-            ->map(fn ($a) => $a->getFilename())->values()->all());
+        $this->assertSame(['pedidos-del-2026-11-09.pdf'], collect($mensaje->getAttachments())->map(fn ($a) => $a->getFilename())->values()->all());
     }
 
     public function test_un_pedido_que_sale_en_dos_envios_el_mismo_dia_cuenta_sus_productos_una_vez(): void
@@ -584,11 +581,13 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->assertStringContainsString('Vendido hoy hasta las 7 de la noche: $10.00 en 1 factura.', $despues);
     }
 
-    // ══════════════════════════════ el logo
+    // ══════════════════════════════ sin logo (30/11/2026)
 
-    public function test_sin_archivo_de_logo_el_correo_sale_con_el_nombre_y_sin_imagen_rota(): void
+    public function test_el_correo_no_lleva_el_logo_ni_otra_imagen_solo_el_pdf_adjunto(): void
     {
-        config(['dte.pdf.logo_path' => storage_path('no-existe-logo-de-prueba.png')]);
+        // Melqui: incrustado, el logo le llegaba como una imagen adjunta más. El correo va con el
+        // nombre de la empresa y lo único adjunto es el PDF del día, que sí lleva el logo.
+        $this->assertFileExists((string) config('dte.pdf.logo_path'), 'hay logo, y aun así no va');
         $this->travelTo('2026-11-09 18:00:00');
         $this->artisan('pedidos:correo-diario')->expectsOutput('Resumen enviado.')->assertSuccessful();
 
@@ -596,31 +595,9 @@ class CorreoDiarioDiaRealTest extends TestCase
         $html = (string) $mensaje->getHtmlBody();
         $this->assertDoesNotMatchRegularExpression('/<img\b/i', $html);
         $this->assertStringContainsString('Confitería de prueba', $html);
-        $this->assertSame([], collect($mensaje->getAttachments())->filter(fn ($a) => $a->getDisposition() === 'inline')->all());
-    }
-
-    public function test_un_logo_que_gd_no_lee_no_va_y_el_correo_sale_con_el_nombre(): void
-    {
-        // Un SVG no se ve en Gmail ni en Outlook de escritorio (sale la imagen rota) y, sin GD,
-        // el archivo iría sin su círculo blanco y estirado a 72×72: mejor solo el nombre, como
-        // cuando no hay archivo.
-        $svg = sys_get_temp_dir().'/logo-de-prueba-'.Str::random(8).'.svg';
-        file_put_contents($svg, '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
-        config(['dte.pdf.logo_path' => $svg]);
-
-        try {
-            $this->travelTo('2026-11-09 18:00:00');
-            $this->artisan('pedidos:correo-diario')->expectsOutput('Resumen enviado.')->assertSuccessful();
-            $mensaje = $this->mensaje($this->enviados()[0]);
-
-            // (El archivo se lee al armar el envío.)
-            $html = (string) $mensaje->getHtmlBody();
-            $this->assertDoesNotMatchRegularExpression('/<img\b/i', $html);
-            $this->assertStringContainsString('Confitería de prueba', $html);
-            $this->assertSame([], collect($mensaje->getAttachments())->filter(fn ($a) => $a->getDisposition() === 'inline')->all());
-        } finally {
-            @unlink($svg);
-        }
+        // Ninguna imagen adjunta ni incrustada (con pedidos, lo único adjunto es el PDF: ver el día real).
+        $this->assertSame([], collect($mensaje->getAttachments())
+            ->filter(fn ($a) => $a->getDisposition() === 'inline' || str_starts_with((string) $a->getContentType(), 'image/'))->all());
     }
 
     // ══════════════════════════════ los demás correos no cambian
