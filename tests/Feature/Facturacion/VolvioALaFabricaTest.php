@@ -337,9 +337,10 @@ class VolvioALaFabricaTest extends TestCase
         $datos = app(PedidosYEntregas::class)->calcular('hoy');
         $this->assertSame(EstadoPedidoSala::Volvio, collect($datos['pedidos']['lista'])->firstWhere('numero', $pedido->id)['estado']);
         $this->assertSame(1, $datos['pedidos']['por_estado']['volvio']);
-        foreach (['sin_empezar', 'armando', 'listos', 'salieron'] as $grupo) {
+        foreach (['sin_empezar', 'armando', 'listos'] as $grupo) {
             $this->assertNotContains($pedido->id, array_column($datos['fabrica'][$grupo], 'numero'), $grupo);
         }
+        $this->assertNotContains($pedido->id, array_column($datos['salio'], 'numero'), 'salió');
 
         $contenido = app(ResumenDiarioPedidos::class)->contenido(Carbon::parse('2026-11-09'), now());
         $sala = $contenido['salas']['Sala de prueba Norte'];

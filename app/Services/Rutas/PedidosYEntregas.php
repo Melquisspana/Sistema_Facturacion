@@ -19,9 +19,12 @@ use Throwable;
  * días (de hace 6 días a hoy). No calcula nada propio: junta lo que ya sale en otros lados,
  * para que los números coincidan.
  *
- *  - Pedidos de las salas, la fábrica y lo que salió de ella: {@see ResumenDiarioPedidos::contenido()},
- *    el del correo diario. La fábrica es lo de ahora, de cualquier día, con el atraso contado
- *    hasta hoy aunque se mire otro día.
+ *  - Lo que sacaron los vendedores, lo que salió de la fábrica y lo que sigue en ella:
+ *    {@see ResumenDiarioPedidos::contenido()}, el del correo diario. Van aparte y en el orden en
+ *    que pasa el día (30/11/2026: «Salió hoy» iba dentro de la fábrica y contaba también lo
+ *    sacado el sábado). Lo que salió y se había sacado otro día lo dice: «del sábado». La
+ *    fábrica es lo de ahora, de cualquier día, con el atraso contado hasta hoy aunque se mire
+ *    otro día.
  *  - Lo entregado: las mismas entregas del PDF del día ({@see DiaVendedor}: sin los
  *    facturados después de entregar), en la zona de la sala como la cuenta el tablero
  *    ({@see PropuestaRutas::zonaDe()}).
@@ -85,11 +88,11 @@ class PedidosYEntregas
      * @return array{
      *     periodo: ?string, desde: Carbon, hasta: Carbon, dia_anterior: ?Carbon, dia_siguiente: ?Carbon,
      *     pedidos: array{total: int, por_estado: array<string, int>, lista: list<array{numero: int, sala: string, vendedor: ?string, estado: EstadoPedidoSala}>},
+     *     salio: list<array{numero: int, sala: string, hora: string, del: ?string}>,
      *     fabrica: array{
      *         sin_empezar: list<array{numero: int, sala: string, fecha: string, atraso: int, resto: bool}>,
      *         armando: list<array{numero: int, sala: string, fecha: string, atraso: int, resto: bool}>,
      *         listos: list<array{numero: int, sala: string, fecha: string, atraso: int, resto: bool}>,
-     *         salieron: list<array{numero: int, sala: string, hora: string}>,
      *     },
      *     entregas: array{entregadas: int, no_se_pudo: int, zonas: list<array{nombre: string, entregadas: int, no_se_pudo: int, lista: list<array{sala: string, documento: ?string, tipo: string, quien: ?string, hora: string, entregado: bool}>}>},
      *     vendido: array{nacional: array{monto: float, facturas: int}, exportacion: array{monto: float, facturas: int}}|null,
@@ -121,6 +124,7 @@ class PedidosYEntregas
             'dia_anterior' => $anterior !== null && $anterior->toDateString() >= $this->entregasCcf->desde()->toDateString() ? $anterior : null,
             'dia_siguiente' => $siguiente,
             'pedidos' => $this->pedidos($contenido['salas']),
+            'salio' => $this->salio($contenido['salas']),
             'fabrica' => $this->fabrica($contenido['salas']),
             'entregas' => $this->entregas($desde, $hasta),
             'vendido' => $this->vendido($desde, $hasta),
@@ -156,12 +160,35 @@ class PedidosYEntregas
         return ['total' => count($lista), 'por_estado' => $porEstado, 'lista' => $lista];
     }
 
-    /** Lo que está ahora en la fábrica, del más atrasado al más nuevo, y lo que salió en el período (una vez por pedido). */
+    /**
+     * Lo que salió de la fábrica en el período, una vez por pedido, con la hora de su último
+     * envío. `del`: si el pedido se sacó otro día que el de su envío, cuál («del sábado»; más
+     * de una semana antes, «del 06/11»); null si es el mismo.
+     */
+    private function salio(array $salas): array
+    {
+        $salieron = [];
+        foreach ($salas as $nombre => $sala) {
+            foreach ($sala['salio'] as $envio) {
+                $pedido = Carbon::createFromFormat('!d/m/Y', $envio['fecha']);
+                $dias = (int) $pedido->diffInDays(Carbon::parse($envio['salio_el']));
+                $salieron[$envio['pedido']] = ['numero' => $envio['pedido'], 'sala' => $this->nombre($nombre), 'hora' => $envio['hora'], 'del' => match (true) {
+                    $dias === 0 => null,
+                    $dias < 7 => 'del '.$pedido->locale('es')->dayName,
+                    default => 'del '.$pedido->format('d/m'),
+                }];
+            }
+        }
+        ksort($salieron);
+
+        return array_values($salieron);
+    }
+
+    /** Lo que está ahora en la fábrica, del más atrasado al más nuevo. */
     private function fabrica(array $salas): array
     {
         $hoy = Carbon::parse(HoraNegocio::fechaHoy());
         $quedo = ['sin_empezar' => [], 'armando' => [], 'listos' => []];
-        $salieron = [];
         foreach ($salas as $nombre => $sala) {
             $fila = fn (array $p) => [
                 'numero' => $p['numero'],
@@ -176,17 +203,13 @@ class PedidosYEntregas
             foreach ($sala['por_mandar'] as $pedido) {
                 $quedo[$pedido['armando'] ? 'armando' : 'sin_empezar'][] = $fila($pedido);
             }
-            foreach ($sala['salio'] as $envio) {
-                $salieron[$envio['pedido']] = ['numero' => $envio['pedido'], 'sala' => $this->nombre($nombre), 'hora' => $envio['hora']];
-            }
         }
         foreach ($quedo as &$grupo) {
             usort($grupo, fn (array $a, array $b) => [$b['atraso'], $a['numero']] <=> [$a['atraso'], $b['numero']]);
         }
         unset($grupo);
-        ksort($salieron);
 
-        return $quedo + ['salieron' => array_values($salieron)];
+        return $quedo;
     }
 
     /** Lo entregado y lo que no se pudo en el período, por zona; «Sin zona» al final. */

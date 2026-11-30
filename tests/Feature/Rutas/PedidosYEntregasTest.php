@@ -365,8 +365,8 @@ class PedidosYEntregasTest extends TestCase
         $jueves = $this->get(route('rutas.pedidos-entregas', ['dia' => '2026-11-26']))->assertOk()->assertSee('Jueves 26/11/2026');
         $this->assertSame(['‹ Día anterior' => '2026-11-25', 'Día siguiente ›' => '2026-11-27'], $this->flechas($jueves->getContent()));
         $this->assertDoesNotMatchRegularExpression('/\?periodo=\w+"\s+aria-current="page"/', $jueves->getContent());
-        // Un bloque sin nada nombra ese día: pedidos, entregas y ventas.
-        $this->assertSame(3, substr_count($this->texto($jueves->getContent()), 'Nada el jueves.'));
+        // Un bloque sin nada nombra ese día: lo que sacaron, lo que salió, lo entregado y lo vendido.
+        $this->assertSame(4, substr_count($this->texto($jueves->getContent()), 'Nada el jueves.'));
 
         // El domingo, si se pide, también se ve; › no pasa de hoy.
         $this->travelTo('2026-11-29 10:00:00');
@@ -426,9 +426,9 @@ class PedidosYEntregasTest extends TestCase
         $fila = collect($datos['pedidos']['lista'])->firstWhere('numero', $this->p['listo']->id);
         $this->assertSame(['Sala de prueba Norte', 'Vendedor de prueba', EstadoPedidoSala::Listo], [$fila['sala'], $fila['vendedor'], $fila['estado']]);
 
-        // La fábrica, de cualquier día; lo que salió, solo hoy.
+        // La fábrica, de cualquier día; lo que salió, solo hoy, y si se sacó otro día lo dice.
         $this->assertFabricaDeAhora($datos);
-        $this->assertSame([$this->p['parte']->id], $this->numeros($datos['fabrica']['salieron']));
+        $this->assertSame([['numero' => $this->p['parte']->id, 'sala' => 'Sala de prueba Norte', 'hora' => '11:00', 'del' => 'del miércoles']], $datos['salio']);
 
         // Lo entregado hoy, por zona.
         $this->assertSame([2, 1], [$datos['entregas']['entregadas'], $datos['entregas']['no_se_pudo']]);
@@ -457,7 +457,7 @@ class PedidosYEntregasTest extends TestCase
 
         // Lo que está en la fábrica es lo de ahora, con el atraso contado hasta hoy.
         $this->assertFabricaDeAhora($datos);
-        $this->assertSame([], $datos['fabrica']['salieron']);
+        $this->assertSame([], $datos['salio']);
 
         $this->assertSame([0, 1], [$datos['entregas']['entregadas'], $datos['entregas']['no_se_pudo']]);
         $this->assertSame([['Zona de prueba Sur', 0, 1]], array_map(fn ($z) => [$z['nombre'], $z['entregadas'], $z['no_se_pudo']], $datos['entregas']['zonas']));
@@ -478,7 +478,11 @@ class PedidosYEntregasTest extends TestCase
         $this->assertContains($this->p['viejo']->id, $this->numeros($datos['pedidos']['lista']));
 
         $this->assertFabricaDeAhora($datos);
-        $this->assertEqualsCanonicalizing([$this->p['martes']->id, $this->p['parte']->id], $this->numeros($datos['fabrica']['salieron']));
+        // El del martes salió el mismo día en que se sacó; el otro, al día siguiente.
+        $this->assertSame([
+            ['numero' => $this->p['martes']->id, 'sala' => 'Sala de prueba Sur', 'hora' => '24/11 16:00', 'del' => null],
+            ['numero' => $this->p['parte']->id, 'sala' => 'Sala de prueba Norte', 'hora' => '11:00', 'del' => 'del miércoles'],
+        ], $datos['salio']);
 
         $this->assertSame([4, 2], [$datos['entregas']['entregadas'], $datos['entregas']['no_se_pudo']]);
         $this->assertSame(
@@ -507,7 +511,9 @@ class PedidosYEntregasTest extends TestCase
 
     /**
      * Concisa (Melqui, 26/11/2026: «más concisa, cuál pedido es»): el total chico en el título
-     * y una línea corta por pedido o entrega, a la vista sin tocar nada.
+     * y una línea corta por pedido o entrega, a la vista sin tocar nada. Desde el 30/11/2026, sin
+     * el N.º de pedido («no tiene que tener correlativo cada pedido»): la sala y quién lo sacó.
+     * El CCF de lo entregado se queda: sirve para cobrar.
      */
     public function test_la_pantalla_dice_cual_pedido_es_en_una_linea(): void
     {
@@ -515,21 +521,24 @@ class PedidosYEntregasTest extends TestCase
         $jefatura = $this->usuario('jefatura');
 
         $respuesta = $this->actingAs($jefatura)->get(route('rutas.pedidos-entregas'))->assertOk()
-            ->assertSeeInOrder(['Pedidos de las salas', 'En la fábrica', 'Entregado', 'Vendido'])
-            ->assertSee('Vendedor de prueba')->assertSee('Terminado en la fábrica')->assertDontSee('Listo para salir')->assertSee('No se trae')
+            ->assertSeeInOrder(['Sacaron los vendedores', 'Salió de la fábrica', 'Sigue en la fábrica', 'Entregado', 'Vendido'])
+            ->assertSee('Vendedor de prueba')->assertDontSee('Listo para salir')
             ->assertDontSee('Cliente de prueba')
             // La lista ya está a la vista: nada que abrir con pocas líneas.
             ->assertDontSee('<details', false)->assertDontSee('restantes');
         $texto = $this->texto($respuesta->getContent());
         foreach ([
-            'Pedidos de las salas · 3', 'Sala de prueba Norte · N.º '.$this->p['listo']->id, 'Sala de prueba Sur · N.º '.$this->p['pendiente']->id,
-            'En la fábrica · 5', 'Terminados, esperan que los traigan · 1', 'Armando · 1', 'Sin empezar · 3',
-            'Sala de prueba Norte · N.º '.$this->p['viejo']->id.' hace 4 días', 'Salió hoy · 1', 'Sala de prueba Norte · N.º '.$this->p['parte']->id.' 11:00',
+            'Sacaron los vendedores · 3 Sala de prueba Norte Vendedor de prueba Sala de prueba Sur Vendedor de prueba Sala de prueba Sur Vendedor de prueba',
+            'Salió de la fábrica · 1 Sala de prueba Norte del miércoles 11:00',
+            'Sigue en la fábrica · 5', 'Terminados, esperan que los traigan · 1', 'Armando · 1',
+            'Sin empezar · 3 Sala de prueba Norte hace 4 días Sala de prueba Norte resto Sala de prueba Sur',
             'Entregado · 2 (1 no se pudo)', 'Zona de prueba Norte', 'Sala de prueba Norte · CCF …0004', 'No se pudo',
             '$100.50 sin IVA · 3 facturas',
         ] as $frase) {
             $this->assertStringContainsString($frase, $texto);
         }
+        // Ningún N.º de pedido.
+        $this->assertStringNotContainsString('N.º', $this->pagina($respuesta->getContent()));
         // Sin frases largas ni números gigantes.
         foreach (['entraron', 'están en la fábrica', 'entregadas hoy', 'El más viejo', 'Ver los 3 pedidos', 'Ver la lista'] as $frase) {
             $this->assertStringNotContainsString($frase, $texto);
@@ -554,15 +563,13 @@ class PedidosYEntregasTest extends TestCase
 
         $html = $this->actingAs($this->usuario('jefatura'))->get(route('rutas.pedidos-entregas'))->assertOk()->getContent();
 
-        // Ocho a la vista y los tres que siguen detrás de «Ver los 3 restantes»: en los pedidos
-        // de las salas y en «Sin empezar».
+        // Ocho a la vista y los tres que siguen detrás de «Ver los 3 restantes»: en lo que
+        // sacaron los vendedores y en «Sin empezar».
         $this->assertSame(2, substr_count($this->texto($html), 'Ver los 3 restantes'));
         $this->assertSame(2, substr_count($html, '<details'));
-        $pedidos = substr($html, strpos($html, 'Pedidos de las salas'), strpos($html, 'En la fábrica') - strpos($html, 'Pedidos de las salas'));
+        $pedidos = substr($html, strpos($html, 'Sacaron los vendedores'), strpos($html, 'Salió de la fábrica') - strpos($html, 'Sacaron los vendedores'));
         [$vista, $resto] = explode('<details', $pedidos);
-        foreach ($numeros as $i => $numero) {
-            $this->assertStringContainsString('N.º '.$numero.'<', $i < 8 ? $vista : $resto);
-        }
+        $this->assertSame([8, 3], [substr_count($vista, '<li'), substr_count($resto, '<li')]);
     }
 
     /** La página como la lee la persona: sin etiquetas y con los espacios juntos. */
@@ -571,14 +578,56 @@ class PedidosYEntregasTest extends TestCase
         return trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($html))));
     }
 
+    /** Lo propio de la pantalla, como se lee: del título al final del contenido, sin el menú. */
+    private function pagina(string $html): string
+    {
+        $inicio = strpos($html, '<h1');
+
+        return $this->texto(substr($html, $inicio, strpos($html, '</main>') - $inicio));
+    }
+
+    /**
+     * El caso de Melqui (30/11/2026): el lunes la pantalla decía «Pedidos de las salas · 1» y,
+     * dentro de «En la fábrica», «Salió hoy · 6», porque 5 se habían sacado el sábado. Ahora cada
+     * parte va aparte, en el orden en que pasa el día y con su número al lado, y lo que salió y
+     * se había sacado otro día lo dice en chico.
+     */
+    public function test_cada_parte_va_aparte_en_el_orden_del_dia_y_lo_de_otro_dia_lo_dice(): void
+    {
+        $this->travelTo('2026-11-28 10:00:00');
+        $sabado = array_map(fn (int $i) => $this->pedido($i % 2 ? $this->norte : $this->sur), range(1, 5));
+        $this->travelTo('2026-11-30 08:30:00');
+        $lunes = $this->pedido($this->sur);
+        $this->travelTo('2026-11-30 11:00:00');
+        foreach ([...$sabado, $lunes] as $pedido) {
+            $this->mandar($pedido, '12');
+        }
+        $this->travelTo('2026-11-30 15:00:00');
+
+        $datos = app(PedidosYEntregas::class)->calcular('hoy');
+        $this->assertSame([$lunes->id], $this->numeros($datos['pedidos']['lista']));
+        $this->assertSame([...array_map(fn ($p) => $p->id, $sabado), $lunes->id], $this->numeros($datos['salio']));
+        $this->assertSame([...array_fill(0, 5, 'del sábado'), null], array_column($datos['salio'], 'del'));
+
+        $respuesta = $this->actingAs($this->usuario('jefatura'))->get(route('rutas.pedidos-entregas'))->assertOk()
+            ->assertSeeInOrder(['Sacaron los vendedores', 'Salió de la fábrica', 'Sigue en la fábrica', 'Entregado', 'Vendido']);
+        $texto = $this->pagina($respuesta->getContent());
+        $this->assertStringContainsString('Sacaron los vendedores · 1 Sala de prueba Sur Vendedor de prueba Salió de la fábrica · 6 Sala de prueba Norte del sábado 11:00', $texto);
+        $this->assertSame(5, substr_count($texto, 'del sábado'));
+        $this->assertStringContainsString('Sala de prueba Sur 11:00 Sigue en la fábrica Nada en la fábrica.', $texto);
+        $this->assertStringNotContainsString('N.º', $texto);
+        // «Salió» ya no va adentro de la fábrica.
+        $this->assertStringNotContainsString('Salió hoy', $texto);
+    }
+
     public function test_un_periodo_sin_nada_lo_dice_en_una_linea(): void
     {
         $html = $this->actingAs($this->usuario('jefatura'))->get(route('rutas.pedidos-entregas', ['periodo' => 'anterior']))->assertOk()->getContent();
         $texto = $this->texto($html);
 
-        // Pedidos, entregas y ventas; la fábrica es la de ahora.
-        $this->assertSame(3, substr_count($texto, 'Nada ayer.'));
-        $this->assertStringContainsString('En la fábrica Nada ahora.', $texto);
+        // Lo que sacaron, lo que salió, lo entregado y lo vendido; la fábrica es la de ahora.
+        $this->assertSame(4, substr_count($texto, 'Nada ayer.'));
+        $this->assertStringContainsString('Sigue en la fábrica Nada en la fábrica.', $texto);
         $this->assertStringNotContainsString('· 0', $texto);
         $this->assertStringNotContainsString('<details', $html);
     }
@@ -591,7 +640,7 @@ class PedidosYEntregasTest extends TestCase
 
         $respuesta = $this->actingAs($this->usuario('jefatura'))->get(route('rutas.pedidos-entregas'))->assertOk()
             ->assertSee('No se pudo calcular lo vendido.');
-        $this->assertStringContainsString('Pedidos de las salas · 1', $this->texto($respuesta->getContent()));
+        $this->assertStringContainsString('Sacaron los vendedores · 1', $this->texto($respuesta->getContent()));
         Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'Falla simulada de ventas');
     }
 
