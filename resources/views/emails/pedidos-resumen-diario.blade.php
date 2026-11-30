@@ -1,4 +1,4 @@
-{{-- El correo de las 18:00, para la lista de Configuración › Rutas (Melqui, 25/11/2026: «que ella entienda
+{{-- El correo diario (de lunes a viernes a las 18:00 y el sábado a las 13:00), para la lista de Configuración › Rutas (Melqui, 25/11/2026: «que ella entienda
      de forma fácil todo»). Tres partes, en este orden y una línea por sala: lo que llegó de los
      vendedores, lo que salió de la fábrica (con lo que faltó y por qué) y lo que quedó allá
      (terminados que esperan que los traigan, armando y sin empezar, cada uno con su día); al final, lo vendido,
@@ -171,6 +171,6 @@ No se pudo calcular el día de {{ $literal($nombre) }}.
 El detalle de cada pedido, con sus productos, va en el PDF adjunto «Pedidos del {{ $contenido['fecha'] }}».
 
 @endif
-Este resumen llega cada día a {{ $hora }}. Los correos que lo reciben se cambian en **Configuración › Rutas**.
+Este resumen llega {{ $cuando }}. Los correos que lo reciben se cambian en **Configuración › Rutas**.
 </x-slot:subcopy>
 </x-mail::documento>

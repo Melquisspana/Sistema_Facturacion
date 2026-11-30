@@ -36,6 +36,38 @@ final class HoraNegocio
         return self::ahora()->format('Y-m-d');
     }
 
+    /**
+     * El último día de trabajo antes de `$dia`: el domingo no se trabaja, así que el del
+     * lunes (y el del domingo) es el sábado. No cambia el original.
+     *
+     * @template T of CarbonInterface
+     *
+     * @param  T  $dia
+     * @return T
+     */
+    public static function diaDeTrabajoAnterior(CarbonInterface $dia): CarbonInterface
+    {
+        $anterior = $dia->copy()->subDay();
+
+        return $anterior->isSunday() ? $anterior->subDay() : $anterior;
+    }
+
+    /**
+     * El primer día de trabajo después de `$dia`: el del sábado (y el del domingo) es el
+     * lunes. No cambia el original.
+     *
+     * @template T of CarbonInterface
+     *
+     * @param  T  $dia
+     * @return T
+     */
+    public static function diaDeTrabajoSiguiente(CarbonInterface $dia): CarbonInterface
+    {
+        $siguiente = $dia->copy()->addDay();
+
+        return $siguiente->isSunday() ? $siguiente->addDay() : $siguiente;
+    }
+
     public static function aLocal(CarbonInterface $instante): Carbon
     {
         return Carbon::instance($instante)->setTimezone(self::zona());

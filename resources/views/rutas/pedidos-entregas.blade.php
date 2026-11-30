@@ -3,7 +3,9 @@
      en el título de cada bloque y la lista a la vista, una línea corta por pedido o entrega
      (rutas/_pye-lista), sin tocar nada para verla. Solo mira: el único botón lleva a «Sacar
      pedido», que ya existe. Arriba el período en pastillas que son enlaces (?periodo=, «atrás»
-     funciona). Una columna en el celular; desde md, dos. Un bloque sin nada lo dice en una línea.
+     funciona) y, debajo, el día en grande con dos flechas que son enlaces (?dia=), de a un día de
+     trabajo (30/11/2026: el domingo no se trabaja). Una columna en el celular; desde md, dos. Un
+     bloque sin nada lo dice en una línea.
      Los datos vienen armados de App\Services\Rutas\PedidosYEntregas: acá no hay consultas. --}}
 <x-app-layout>
     <x-slot name="header">
@@ -22,8 +24,18 @@
         $grupo = 'mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500';
         $vacio = 'mt-1 text-sm text-gray-500';
         $pastilla = 'inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full px-4 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
+        // Las flechas: el secundario de la guía, como enlace.
+        $flecha = 'inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600';
         $plural = fn (int $n, string $uno, string $varios) => $n === 1 ? $uno : $varios;
-        $cuando = ['hoy' => 'hoy', 'ayer' => 'ayer', 'semana' => 'esta semana'][$periodo];
+        $unDia = $desde->isSameDay($hasta);
+        $diaDicho = fn ($dia) => ucfirst($dia->copy()->locale('es')->dayName).' '.$dia->format('d/m/Y');
+        // «Nada hoy.», «Nada ayer.», «Nada el sábado.» o «Nada en los últimos 7 días.»
+        $cuando = match (true) {
+            ! $unDia => 'en los últimos 7 días',
+            $desde->isSameDay($actualizado) => 'hoy',
+            $desde->isSameDay($actualizado->copy()->subDay()) => 'ayer',
+            default => 'el '.$desde->copy()->locale('es')->dayName,
+        };
         $dinero = fn (float $monto) => ($monto < 0 ? '−' : '').'$'.number_format(abs($monto), 2);
 
         $grupos = array_filter(['Terminados, esperan que los traigan' => $fabrica['listos'], 'Armando' => $fabrica['armando'], 'Sin empezar' => $fabrica['sin_empezar']]);
@@ -34,18 +46,28 @@
     <div class="py-6 sm:py-8">
         <div class="mx-auto max-w-5xl space-y-4 px-4 sm:px-6 lg:px-8">
 
-            {{-- El período: tres pastillas que son enlaces; la elegida en índigo. --}}
-            <div class="space-y-2">
-                <nav aria-label="Período" class="grid max-w-md grid-cols-3 gap-2">
-                    @foreach (['hoy' => 'Hoy', 'ayer' => 'Ayer', 'semana' => 'Semana'] as $clave => $texto)
+            {{-- El período: tres pastillas que son enlaces, del ancho de su texto para que entren
+                 en una fila a 375 px; la elegida en índigo (ninguna, si es otro día). Debajo, el día
+                 en grande y las flechas: «‹ Día anterior» y «Día siguiente ›», que no pasa de hoy. --}}
+            <div class="space-y-3">
+                <nav aria-label="Período" class="flex flex-wrap gap-2">
+                    @foreach (['hoy' => 'Hoy', 'anterior' => 'Día anterior', '7dias' => 'Últimos 7 días'] as $clave => $texto)
                         <a href="{{ route('rutas.pedidos-entregas', ['periodo' => $clave]) }}" @if ($periodo === $clave) aria-current="page" @endif
                            class="{{ $pastilla }} {{ $periodo === $clave ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 ring-1 ring-gray-300 hover:bg-gray-50' }}">{{ $texto }}</a>
                     @endforeach
                 </nav>
-                <p class="text-sm text-gray-600">
-                    <span class="font-medium text-gray-800">{{ $desde->format('d/m/Y') }}{{ $desde->isSameDay($hasta) ? '' : ' al '.$hasta->format('d/m/Y') }}</span>
-                    · Actualizado a las {{ $actualizado->format('H:i') }}
-                </p>
+                <p class="text-2xl font-semibold text-gray-900">{{ $unDia ? $diaDicho($desde) : $desde->format('d/m/Y').' al '.$hasta->format('d/m/Y') }}</p>
+                @if ($dia_anterior !== null || $dia_siguiente !== null)
+                    <nav aria-label="Cambiar de día" class="grid max-w-md grid-cols-2 gap-2">
+                        @if ($dia_anterior !== null)
+                            <a href="{{ route('rutas.pedidos-entregas', ['dia' => $dia_anterior->toDateString()]) }}" class="{{ $flecha }}"><span aria-hidden="true">‹</span> Día anterior</a>
+                        @endif
+                        @if ($dia_siguiente !== null)
+                            <a href="{{ route('rutas.pedidos-entregas', ['dia' => $dia_siguiente->toDateString()]) }}" class="{{ $flecha }} col-start-2">Día siguiente <span aria-hidden="true">›</span></a>
+                        @endif
+                    </nav>
+                @endif
+                <p class="text-sm text-gray-600">Actualizado a las {{ $actualizado->format('H:i') }}</p>
             </div>
 
             <div class="grid items-start gap-4 md:grid-cols-2">

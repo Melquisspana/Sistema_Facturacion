@@ -12,13 +12,16 @@ use Illuminate\Support\Carbon;
 use Throwable;
 
 /**
- * «Pedidos y entregas» (Melqui, 26/11/2026): lo que la dueña mira desde el celular, de hoy,
- * de ayer o de la semana (de lunes a hoy, en la hora del negocio). No calcula nada propio:
- * junta lo que ya sale en otros lados, para que los números coincidan.
+ * «Pedidos y entregas» (Melqui, 26/11/2026): lo que la dueña mira desde el celular, en la hora
+ * del negocio. Desde el 30/11/2026: hoy, el día anterior (el último de trabajo: el lunes, el
+ * sábado; el domingo no se trabaja), un día suelto al que se llega con las flechas, de a un
+ * día de trabajo y nunca después de hoy ni antes de `rutas.entregas_desde`, o los últimos 7
+ * días (de hace 6 días a hoy). No calcula nada propio: junta lo que ya sale en otros lados,
+ * para que los números coincidan.
  *
  *  - Pedidos de las salas, la fábrica y lo que salió de ella: {@see ResumenDiarioPedidos::contenido()},
- *    el del correo de las 18:00. La fábrica es lo de ahora, de cualquier día, con el atraso
- *    contado hasta hoy aunque se mire ayer.
+ *    el del correo diario. La fábrica es lo de ahora, de cualquier día, con el atraso contado
+ *    hasta hoy aunque se mire otro día.
  *  - Lo entregado: las mismas entregas del PDF del día ({@see DiaVendedor}: sin los
  *    facturados después de entregar), en la zona de la sala como la cuenta el tablero
  *    ({@see PropuestaRutas::zonaDe()}).
@@ -29,12 +32,16 @@ use Throwable;
  */
 class PedidosYEntregas
 {
-    public const PERIODOS = ['hoy', 'ayer', 'semana'];
+    public const PERIODOS = ['hoy', 'anterior', '7dias'];
+
+    /** Los de antes (los favoritos los guardan): «Ayer» pasó a ser el día anterior y «Semana», los últimos 7 días. */
+    public const PERIODOS_VIEJOS = ['ayer' => 'anterior', 'semana' => '7dias'];
 
     public function __construct(
         private readonly ResumenDiarioPedidos $resumen,
         private readonly VentasRutas $ventas,
         private readonly PropuestaRutas $propuesta,
+        private readonly EntregasCcf $entregasCcf,
     ) {}
 
     /**
@@ -48,15 +55,35 @@ class PedidosYEntregas
         $hoy = HoraNegocio::hoy();
 
         return match ($periodo) {
-            'ayer' => [$hoy->copy()->subDay(), $hoy->copy()->subDay()],
-            'semana' => [$hoy->copy()->startOfWeek(Carbon::MONDAY), $hoy],
+            'anterior' => [HoraNegocio::diaDeTrabajoAnterior($hoy), HoraNegocio::diaDeTrabajoAnterior($hoy)],
+            '7dias' => [$hoy->copy()->subDays(6), $hoy],
             default => [$hoy, $hoy->copy()],
         };
     }
 
     /**
+     * El día suelto de `?dia=` (AAAA-MM-DD), en la hora del negocio. Null si no es un día que
+     * existe, si es después de hoy o si es antes de `rutas.entregas_desde`: entonces se ignora.
+     */
+    public function diaSuelto(string $texto): ?Carbon
+    {
+        if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $texto, $m) || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return null;
+        }
+
+        return $texto >= $this->entregasCcf->desde()->toDateString() && $texto <= HoraNegocio::fechaHoy()
+            ? Carbon::parse($texto, HoraNegocio::zona())->startOfDay()
+            : null;
+    }
+
+    /**
+     * `periodo` es la pastilla elegida: la de hoy o la del día anterior si el día suelto es
+     * uno de esos; null si es otro. `dia_anterior` y `dia_siguiente`, las flechas: solo con
+     * un día, de a un día de trabajo, la de atrás no antes de `rutas.entregas_desde` y la de
+     * adelante nunca después de hoy; null si no van.
+     *
      * @return array{
-     *     periodo: string, desde: Carbon, hasta: Carbon,
+     *     periodo: ?string, desde: Carbon, hasta: Carbon, dia_anterior: ?Carbon, dia_siguiente: ?Carbon,
      *     pedidos: array{total: int, por_estado: array<string, int>, lista: list<array{numero: int, sala: string, vendedor: ?string, estado: EstadoPedidoSala}>},
      *     fabrica: array{
      *         sin_empezar: list<array{numero: int, sala: string, fecha: string, atraso: int, resto: bool}>,
@@ -68,10 +95,22 @@ class PedidosYEntregas
      *     vendido: array{nacional: array{monto: float, facturas: int}, exportacion: array{monto: float, facturas: int}}|null,
      * }
      */
-    public function calcular(string $periodo): array
+    public function calcular(string $periodo, ?string $dia = null): array
     {
         $periodo = in_array($periodo, self::PERIODOS, true) ? $periodo : 'hoy';
-        [$desde, $hasta] = self::dias($periodo);
+        $suelto = $dia !== null ? $this->diaSuelto($dia) : null;
+        [$desde, $hasta] = $suelto !== null ? [$suelto, $suelto->copy()] : self::dias($periodo);
+        $hoy = HoraNegocio::hoy();
+        $unDia = $desde->isSameDay($hasta);
+        if ($unDia) {
+            $periodo = match (true) {
+                $desde->isSameDay($hoy) => 'hoy',
+                $desde->isSameDay(HoraNegocio::diaDeTrabajoAnterior($hoy)) => 'anterior',
+                default => null,
+            };
+        }
+        $anterior = $unDia ? HoraNegocio::diaDeTrabajoAnterior($desde) : null;
+        $siguiente = $unDia && $desde->lt($hoy) ? HoraNegocio::diaDeTrabajoSiguiente($desde)->min($hoy) : null;
         // El correo lo pide en la hora de la base (app.timezone), de punta a punta de cada día.
         $contenido = $this->resumen->contenido(Carbon::parse($desde->toDateString())->startOfDay(), Carbon::parse($hasta->toDateString())->endOfDay());
 
@@ -79,6 +118,8 @@ class PedidosYEntregas
             'periodo' => $periodo,
             'desde' => $desde,
             'hasta' => $hasta,
+            'dia_anterior' => $anterior !== null && $anterior->toDateString() >= $this->entregasCcf->desde()->toDateString() ? $anterior : null,
+            'dia_siguiente' => $siguiente,
             'pedidos' => $this->pedidos($contenido['salas']),
             'fabrica' => $this->fabrica($contenido['salas']),
             'entregas' => $this->entregas($desde, $hasta),

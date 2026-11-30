@@ -38,7 +38,7 @@ use Tests\TestCase;
 /**
  * El correo de las 18:00 en un día como los de la fábrica (Melqui, 25/11/2026): pedidos que
  * llegan de mañana y de tarde, uno que sale entero, uno que sale en parte con lo que faltó,
- * uno listo que no salió, uno que se está armando desde ayer, uno que nadie tocó en tres días
+ * uno listo que no salió, uno que se está armando desde el sábado, uno que nadie tocó en tres días
  * y uno de la tienda web. Se mira el correo como se lee (HTML y texto), el PDF adjunto y el
  * mensaje tal como saldría: el logo dentro del correo y ningún enlace al sistema.
  *
@@ -256,18 +256,21 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->travelTo('2026-11-06 09:00:00');
         $abarrotes = $this->pedido($this->sala('Abarrotes Inventados'), [$this->canilla->id => '2']);
 
-        // Domingo 08/11: uno que empiezan a armar y el correo de las 18:00.
-        $this->travelTo('2026-11-08 10:00:00');
+        // Sábado 07/11: uno que empiezan a armar y el correo del sábado, a la 1 (el domingo no sale).
+        $this->travelTo('2026-11-07 10:00:00');
         $kiosco = $this->pedido($this->sala('Kiosco Inventado'), [$this->galleta->id => '8']);
-        $this->travelTo('2026-11-08 16:00:00');
+        $this->travelTo('2026-11-07 12:00:00');
         $fabrica->guardarBorrador($kiosco, ['cantidades' => [$this->linea($kiosco, $this->galleta) => '4']], $this->fabrica);
-        $this->travelTo('2026-11-08 18:00:00');
+        $this->travelTo('2026-11-07 13:00:00');
         $this->artisan('pedidos:correo-diario')->expectsOutput('Resumen enviado.')->assertSuccessful();
         $this->assertMatchesRegularExpression('/Armando\s*Kiosco Inventado: N\.º '.$kiosco->id.', de hoy/u', $this->leido($this->enviados()[0]->render()));
 
-        // Domingo 19:30, después del correo: un vendedor deja sacado el de mañana.
-        $this->travelTo('2026-11-08 19:30:00');
+        // Sábado 19:30, después del correo: un vendedor deja sacado el del lunes. El domingo no sale nada.
+        $this->travelTo('2026-11-07 19:30:00');
         $panaderia = $this->pedido($this->sala('Panadería Ficticia'), [$this->quesadilla->id => '3'], '2026-11-09');
+        $this->travelTo('2026-11-08 18:00:00');
+        $this->artisan('pedidos:correo-diario')->assertSuccessful();
+        $this->assertCount(1, $this->enviados());
 
         // Lunes 09/11, de mañana.
         $this->travelTo('2026-11-09 08:15:00');
@@ -309,7 +312,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         $texto = $this->leido($correo->render());
         $this->assertEnOrden($texto, self::PARTES, 'HTML');
 
-        // 1. Llegó: desde el correo de ayer a las 18:00, de mañana y de tarde, una línea por sala.
+        // 1. Llegó: desde el correo del sábado a la 1, de mañana y de tarde, una línea por sala.
         $this->assertSame(
             'Bodega Inventada Sur: N.º '.$listo->id.' · Carlos Inventado · 1 producto'
             .' Mini Súper Inventado: N.º '.$nuevo->id.' · Carlos Inventado · 1 producto'
@@ -332,7 +335,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         // 3. Quedó allá: listos, armando y sin empezar, cada uno con su día.
         $this->assertSame(
             'Terminados, esperan que los traigan Bodega Inventada Sur: N.º '.$listo->id.', de hoy'
-            .' Armando Kiosco Inventado: N.º '.$kiosco->id.', de ayer'
+            .' Armando Kiosco Inventado: N.º '.$kiosco->id.', del 07/11'
             .' Sin empezar Abarrotes Inventados: N.º '.$abarrotes->id.', del 06/11'
             .' Mini Súper Inventado: N.º '.$nuevo->id.', de hoy'
             .' Panadería Ficticia: N.º '.$panaderia->id.', de hoy'
@@ -369,7 +372,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         // Cada grupo con su columna («Va en la caja» o «Falta mandar») y la fecha de cada pedido.
         $this->assertEnOrden($quedoPdf, [
             'Terminados, esperan que los traigan', 'Va en la caja', 'Bodega Inventada Sur N.º '.$listo->id.' 09/11/2026 Galleta de prueba 6',
-            'Armando', 'Falta mandar', 'Kiosco Inventado N.º '.$kiosco->id.' 08/11/2026 Galleta de prueba 8',
+            'Armando', 'Falta mandar', 'Kiosco Inventado N.º '.$kiosco->id.' 07/11/2026 Galleta de prueba 8',
             'Sin empezar', 'Abarrotes Inventados N.º '.$abarrotes->id.' 06/11/2026 Canilla de prueba 2',
             'Súper Ficticio Centro N.º '.$enParte->id.' (el resto) 09/11/2026 Quesadilla de prueba 3',
         ], 'PDF, Quedó allá');
@@ -388,7 +391,7 @@ class CorreoDiarioDiaRealTest extends TestCase
             'Bodega Inventada Sur**: N.º '.$listo->id.' · Carlos Inventado · 1 producto',
             'Tienda Inventada Norte**: pedido N.º '.$norte->id.', 2 productos. Faltó Canilla de prueba 3 (Sin harina).',
             'Terminados, esperan que los traigan', 'Bodega Inventada Sur**: N.º '.$listo->id.', de hoy',
-            'Armando', 'Kiosco Inventado**: N.º '.$kiosco->id.', de ayer',
+            'Armando', 'Kiosco Inventado**: N.º '.$kiosco->id.', del 07/11',
             'Sin empezar', 'Abarrotes Inventados**: N.º '.$abarrotes->id.', del 06/11',
             'Súper Ficticio Centro**: el resto del N.º '.$enParte->id.', de hoy',
             'Hoy no se facturó nada.',

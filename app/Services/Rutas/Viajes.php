@@ -153,8 +153,7 @@ class Viajes
      */
     public function sigueSumando(SalidaRuta $viaje, ?string $hoy = null): bool
     {
-        $ayer = CarbonImmutable::parse($hoy ?? HoraNegocio::fechaHoy())->subDay();
-        $ayer = ($ayer->isSunday() ? $ayer->subDay() : $ayer)->toDateString();
+        $ayer = HoraNegocio::diaDeTrabajoAnterior(CarbonImmutable::parse($hoy ?? HoraNegocio::fechaHoy()))->toDateString();
         $ultimo = $viaje->pedidos()->max('fecha');
         $ultimo = $ultimo !== null ? CarbonImmutable::parse($ultimo)->toDateString() : $viaje->fecha_inicio->toDateString();
 
