@@ -344,11 +344,11 @@ class VolvioALaFabricaTest extends TestCase
         $contenido = app(ResumenDiarioPedidos::class)->contenido(Carbon::parse('2026-11-09'), now());
         $sala = $contenido['salas']['Sala de prueba Norte'];
         $this->assertSame([[], [], [], []], [$sala['salio'], $sala['deshecho'], $sala['listos'], $sala['por_mandar']]);
-        $this->assertSame([['numero' => $pedido->id, 'nada' => false, 'volvio' => true, 'motivo' => 'La sala no lo recibió', 'productos' => []]], $sala['cerrados']);
+        $this->assertSame([['numero' => $pedido->id, 'fecha' => '08/11/2026', 'nada' => false, 'volvio' => true, 'motivo' => 'La sala no lo recibió', 'productos' => []]], $sala['cerrados']);
 
         $html = (new ResumenDiarioPedidosCorreo($contenido + ['ventas' => null, 'vendedores' => null]))->render();
-        $this->assertStringContainsString('volvió a la fábrica el pedido N.º '.$pedido->id.' (La sala no lo recibió)', $html);
+        $this->assertStringContainsString('Sala de prueba Norte</strong>: volvió a la fábrica (La sala no lo recibió).', $html);
         $this->assertStringNotContainsString('se deshizo', $html);
-        $this->assertStringContainsString('Volvió a la fábrica el pedido N.º '.$pedido->id, app(PdfFabricaDiario::class)->html($contenido));
+        $this->assertStringContainsString('Volvió a la fábrica (La sala no lo recibió).', app(PdfFabricaDiario::class)->html($contenido));
     }
 }

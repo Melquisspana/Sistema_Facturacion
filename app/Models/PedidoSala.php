@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 
 /**
  * Pedido que un vendedor saca en una sala: lo que anota en el sugerido que
@@ -20,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  *
  * @property EstadoPedidoSala $estado
  * @property OrigenPedidoSala $origen
+ * @property Carbon $fecha
  */
 class PedidoSala extends Model
 {

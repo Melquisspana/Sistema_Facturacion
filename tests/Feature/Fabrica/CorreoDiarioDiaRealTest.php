@@ -263,7 +263,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         $fabrica->guardarBorrador($kiosco, ['cantidades' => [$this->linea($kiosco, $this->galleta) => '4']], $this->fabrica);
         $this->travelTo('2026-11-07 13:00:00');
         $this->artisan('pedidos:correo-diario')->expectsOutput('Resumen enviado.')->assertSuccessful();
-        $this->assertMatchesRegularExpression('/Armando\s*Kiosco Inventado: N\.º '.$kiosco->id.', de hoy/u', $this->leido($this->enviados()[0]->render()));
+        $this->assertMatchesRegularExpression('/Armando\s*Kiosco Inventado: de hoy/u', $this->leido($this->enviados()[0]->render()));
 
         // Sábado 19:30, después del correo: un vendedor deja sacado el del lunes. El domingo no sale nada.
         $this->travelTo('2026-11-07 19:30:00');
@@ -312,71 +312,80 @@ class CorreoDiarioDiaRealTest extends TestCase
         $texto = $this->leido($correo->render());
         $this->assertEnOrden($texto, self::PARTES, 'HTML');
 
-        // 1. Llegó: desde el correo del sábado a la 1, de mañana y de tarde, una línea por sala.
+        // Sin N.º de pedido ni productos (Melqui, 30/11/2026): un renglón por pedido.
+        // 1. Llegó: desde el correo del sábado a la 1, de mañana y de tarde: la sala y quién lo sacó.
+        // La sala con dos pedidos del mismo día sale dos veces, sin nada más: no hace falta distinguirlos.
         $this->assertSame(
-            'Bodega Inventada Sur: N.º '.$listo->id.' · Carlos Inventado · 1 producto'
-            .' Mini Súper Inventado: N.º '.$nuevo->id.' · Carlos Inventado · 1 producto'
-            .' Panadería Ficticia: N.º '.$panaderia->id.' · Carlos Inventado · 1 producto'
-            .' Pedido web · Compradora I.: N.º '.$web->id.' · 2 cajitas'
-            .' Súper Ficticio Centro: N.º '.$entero->id.' · Carlos Inventado · 2 productos; N.º '.$enParte->id.' · Carlos Inventado · 1 producto'
-            .' Tienda Inventada Norte: N.º '.$norte->id.' · Carlos Inventado · 2 productos',
+            'Bodega Inventada Sur: Carlos Inventado'
+            .' Mini Súper Inventado: Carlos Inventado'
+            .' Panadería Ficticia: Carlos Inventado'
+            .' Pedido web · Compradora I.'
+            .' Súper Ficticio Centro: Carlos Inventado'
+            .' Súper Ficticio Centro: Carlos Inventado'
+            .' Tienda Inventada Norte: Carlos Inventado',
             $this->parte($texto, 'Llegó de los vendedores'),
         );
 
-        // 2. Salió: el entero y el que va en parte, juntos en su sala; lo que faltó, con su motivo.
-        // El de la tienda, con su N.º y contado en cajitas, como en «Llegó».
+        // 2. Salió: la sala y la hora, un renglón por pedido; lo que faltó, en corto y con su motivo.
         $this->assertSame(
-            'Pedido web · Compradora I.: pedido N.º '.$web->id.', 2 cajitas.'
-            .' Súper Ficticio Centro: pedidos N.º '.$entero->id.' y '.$enParte->id.', 3 productos.'
-            .' Tienda Inventada Norte: pedido N.º '.$norte->id.', 2 productos. Faltó Canilla de prueba 3 (Sin harina).',
+            'Pedido web · Compradora I.: 12:00.'
+            .' Súper Ficticio Centro: 11:00.'
+            .' Súper Ficticio Centro: 16:30.'
+            .' Tienda Inventada Norte: 15:00. Faltó 1 producto: Sin harina.',
             $this->parte($texto, 'Salió de la fábrica'),
         );
 
         // 3. Quedó allá: listos, armando y sin empezar, cada uno con su día.
         $this->assertSame(
-            'Terminados, esperan que los traigan Bodega Inventada Sur: N.º '.$listo->id.', de hoy'
-            .' Armando Kiosco Inventado: N.º '.$kiosco->id.', del 07/11'
-            .' Sin empezar Abarrotes Inventados: N.º '.$abarrotes->id.', del 06/11'
-            .' Mini Súper Inventado: N.º '.$nuevo->id.', de hoy'
-            .' Panadería Ficticia: N.º '.$panaderia->id.', de hoy'
-            .' Súper Ficticio Centro: el resto del N.º '.$enParte->id.', de hoy',
+            'Terminados, esperan que los traigan Bodega Inventada Sur: de hoy'
+            .' Armando Kiosco Inventado: del 07/11'
+            .' Sin empezar Abarrotes Inventados: del 06/11'
+            .' Mini Súper Inventado: de hoy'
+            .' Panadería Ficticia: de hoy'
+            .' Súper Ficticio Centro: el resto del pedido de hoy',
             $this->parte($texto, 'Quedó allá'),
         );
+        $this->assertStringNotContainsString('N.º', $texto);
         $this->assertStringStartsWith('Hoy no se facturó nada.', $this->parte($texto, 'Ventas del día'));
         foreach (['Por mandar:', 'Faltaron cosas', 'Ver en el sistema', 'No llegaron', 'Hoy no salió', 'No quedó nada'] as $noVa) {
             $this->assertStringNotContainsString($noVa, $texto);
         }
         $this->assertDoesNotMatchRegularExpression('/\b0 (productos?|pedidos?|salas?|envíos?|cajitas?)\b/u', $texto);
 
-        // ── El PDF adjunto: las mismas partes, con los productos, y después cada envío.
+        // ── El PDF adjunto: el resumen con las mismas partes, igual de corto, y después cada envío.
         $this->assertStringStartsWith('%PDF', $correo->pdf['pedidos-del-2026-11-09.pdf'] ?? '');
         $pdf = $this->leido(app(PdfFabricaDiario::class)->html($correo->contenido));
         $this->assertEnOrden($pdf, ['RESUMEN DE PEDIDOS', 'Llegó de los vendedores', 'Salió de la fábrica', 'Quedó allá', 'Terminados, esperan que los traigan', 'Armando', 'Sin empezar', 'HOJA DE DESPACHO'], 'PDF');
         $this->assertSame(1, substr_count($pdf, 'RESUMEN DE PEDIDOS'));
         $this->assertSame(4, substr_count($pdf, 'HOJA DE DESPACHO'), 'una hoja por envío: el entero, el web, el de Norte y el que va en parte');
-        $llegoPdf = $this->parte($pdf, 'Llegó de los vendedores');
-        foreach ([
-            'Súper Ficticio Centro N.º '.$entero->id.' Carlos Inventado Galleta de prueba 24, Canilla de prueba 6',
-            'Súper Ficticio Centro N.º '.$enParte->id.' Carlos Inventado Quesadilla de prueba 4',
-            'Pedido web · Compradora I. N.º '.$web->id.' — Galleta de prueba 12',
-            'Panadería Ficticia N.º '.$panaderia->id.' Carlos Inventado Quesadilla de prueba 3',
-        ] as $fila) {
-            $this->assertStringContainsString($fila, $llegoPdf);
+        $resumenPdf = substr($pdf, 0, (int) strpos($pdf, 'HOJA DE DESPACHO'));
+        foreach (['N.º', 'Galleta de prueba', 'Canilla de prueba', 'Quesadilla de prueba', 'cajitas'] as $noVa) {
+            $this->assertStringNotContainsString($noVa, $resumenPdf);
         }
-        $this->assertStringNotContainsString('Kiosco', $llegoPdf);
-        $salioPdf = $this->parte($pdf, 'Salió de la fábrica');
-        $this->assertStringContainsString('N.º '.$entero->id.' · 11:00: Galleta de prueba 24, Canilla de prueba 6 N.º '.$enParte->id.' · 16:30: Quesadilla de prueba 1', $salioPdf);
-        $this->assertStringContainsString('Tienda Inventada Norte N.º '.$norte->id.' · 15:00: Galleta de prueba 10, Canilla de prueba 2 Canilla de prueba 3 — Sin harina', $salioPdf);
-        $this->assertStringContainsString('N.º '.$web->id.' · 12:00: Galleta de prueba 12', $salioPdf);
+        $llegoPdf = $this->parte($pdf, 'Llegó de los vendedores');
+        $this->assertSame(
+            'Sala Vendedor Bodega Inventada Sur Carlos Inventado Mini Súper Inventado Carlos Inventado Panadería Ficticia Carlos Inventado'
+            .' Pedido web · Compradora I. — Súper Ficticio Centro Carlos Inventado Súper Ficticio Centro Carlos Inventado Tienda Inventada Norte Carlos Inventado',
+            $llegoPdf,
+        );
+        $this->assertSame(
+            'Sala Hora Qué faltó y por qué Pedido web · Compradora I. 12:00 Súper Ficticio Centro 11:00 Súper Ficticio Centro 16:30'
+            .' Tienda Inventada Norte 15:00 Faltó 1 producto: Sin harina. La hoja de despacho de cada envío va después, una por página.',
+            $this->parte($pdf, 'Salió de la fábrica'),
+        );
         $quedoPdf = $this->parte($pdf, 'Quedó allá');
-        // Cada grupo con su columna («Va en la caja» o «Falta mandar») y la fecha de cada pedido.
-        $this->assertEnOrden($quedoPdf, [
-            'Terminados, esperan que los traigan', 'Va en la caja', 'Bodega Inventada Sur N.º '.$listo->id.' 09/11/2026 Galleta de prueba 6',
-            'Armando', 'Falta mandar', 'Kiosco Inventado N.º '.$kiosco->id.' 07/11/2026 Galleta de prueba 8',
-            'Sin empezar', 'Abarrotes Inventados N.º '.$abarrotes->id.' 06/11/2026 Canilla de prueba 2',
-            'Súper Ficticio Centro N.º '.$enParte->id.' (el resto) 09/11/2026 Quesadilla de prueba 3',
-        ], 'PDF, Quedó allá');
-        $this->assertSame(2, substr_count($quedoPdf, 'Falta mandar'));
+        // Cada grupo con la sala y el día de cada pedido.
+        $this->assertStringStartsWith(
+            'Terminados, esperan que los traigan Sala Del Bodega Inventada Sur 09/11/2026'
+            .' Armando Sala Del Kiosco Inventado 07/11/2026'
+            .' Sin empezar Sala Del Abarrotes Inventados 06/11/2026 Mini Súper Inventado 09/11/2026 Panadería Ficticia 09/11/2026 Súper Ficticio Centro 09/11/2026 (el resto)',
+            $quedoPdf,
+        );
+        // Las hojas de despacho siguen con todo el detalle.
+        $hojas = substr($pdf, (int) strpos($pdf, 'HOJA DE DESPACHO'));
+        foreach (['Galleta de prueba 24', 'Canilla de prueba 6', 'Cajita 1 · 2 cajitas', 'Quesadilla de prueba 1', 'Canilla de prueba 3 Sin harina'] as $detalle) {
+            $this->assertStringContainsString($detalle, $hojas);
+        }
         // Lo privado del cliente de la tienda no va ni en el correo ni en el PDF.
         foreach (['Compradora Inventada', 'compradora@example.test', 'telefono-secreto', 'direccion-secreta', '98765', '987.65'] as $privado) {
             $this->assertStringNotContainsString($privado, $texto);
@@ -388,19 +397,20 @@ class CorreoDiarioDiaRealTest extends TestCase
         $plano = (string) preg_replace('/\s+/u', ' ', (string) $mensaje->getTextBody());
         $this->assertEnOrden($plano, self::PARTES, 'texto plano');
         $this->assertEnOrden($plano, [
-            'Bodega Inventada Sur**: N.º '.$listo->id.' · Carlos Inventado · 1 producto',
-            'Tienda Inventada Norte**: pedido N.º '.$norte->id.', 2 productos. Faltó Canilla de prueba 3 (Sin harina).',
-            'Terminados, esperan que los traigan', 'Bodega Inventada Sur**: N.º '.$listo->id.', de hoy',
-            'Armando', 'Kiosco Inventado**: N.º '.$kiosco->id.', del 07/11',
-            'Sin empezar', 'Abarrotes Inventados**: N.º '.$abarrotes->id.', del 06/11',
-            'Súper Ficticio Centro**: el resto del N.º '.$enParte->id.', de hoy',
+            'Bodega Inventada Sur**: Carlos Inventado',
+            'Tienda Inventada Norte**: 15:00. Faltó 1 producto: Sin harina.',
+            'Terminados, esperan que los traigan', 'Bodega Inventada Sur**: de hoy',
+            'Armando', 'Kiosco Inventado**: del 07/11',
+            'Sin empezar', 'Abarrotes Inventados**: del 06/11',
+            'Súper Ficticio Centro**: el resto del pedido de hoy',
             'Hoy no se facturó nada.',
-            'El detalle de cada pedido, con sus productos, va en el PDF adjunto «Pedidos del 09/11/2026».',
+            'La hoja de despacho de cada envío, con sus productos, va en el PDF adjunto «Pedidos del 09/11/2026».',
         ], 'texto plano');
         // Se lee limpio: sin etiquetas, sin enlaces y sin las barras con que el HTML escapa el markdown.
         $this->assertDoesNotMatchRegularExpression('/<[a-z\/][^>]*>/i', $plano);
         $this->assertStringNotContainsString('http', $plano);
-        $this->assertStringContainsString('Pedido web · Compradora I.**: pedido N.º '.$web->id.', 2 cajitas.', $plano);
+        $this->assertStringContainsString('Pedido web · Compradora I.**: 12:00.', $plano);
+        $this->assertStringNotContainsString('N.º', $plano);
         $this->assertStringNotContainsString('\\', $plano);
 
         $html = (string) $mensaje->getHtmlBody();
@@ -411,9 +421,9 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->assertSame(['pedidos-del-2026-11-09.pdf'], collect($mensaje->getAttachments())->map(fn ($a) => $a->getFilename())->values()->all());
     }
 
-    public function test_un_pedido_que_sale_en_dos_envios_el_mismo_dia_cuenta_sus_productos_una_vez(): void
+    public function test_un_pedido_que_sale_en_dos_envios_el_mismo_dia_es_un_renglon_con_sus_dos_horas(): void
     {
-        // De mañana sale una parte y de tarde el resto: es un pedido de 2 productos, no de 4.
+        // De mañana sale una parte y de tarde el resto: es un pedido, no dos.
         $this->travelTo('2026-11-09 08:00:00');
         $pedido = $this->pedido($this->sala('Súper Ficticio Centro'), [$this->galleta->id => '24', $this->canilla->id => '6']);
         // Dos presentaciones con el mismo nombre (otro código) son dos productos, aunque se lean igual.
@@ -432,23 +442,25 @@ class CorreoDiarioDiaRealTest extends TestCase
 
         $texto = $this->leido($correo->render());
         $this->assertSame(
-            'Súper Ficticio Centro: N.º '.$pedido->id.' · Carlos Inventado · 2 productos'
-            .' Tienda Inventada Norte: N.º '.$norte->id.' · Carlos Inventado · 2 productos',
+            'Súper Ficticio Centro: Carlos Inventado Tienda Inventada Norte: Carlos Inventado',
             $this->parte($texto, 'Llegó de los vendedores'),
         );
         $this->assertSame(
-            'Súper Ficticio Centro: pedido N.º '.$pedido->id.', 2 productos.'
-            .' Tienda Inventada Norte: pedido N.º '.$norte->id.', 2 productos.',
+            'Súper Ficticio Centro: 10:00 y 16:00. Tienda Inventada Norte: 11:00.',
             $this->parte($texto, 'Salió de la fábrica'),
         );
         $this->assertSame('No quedó nada por mandar.', $this->parte($texto, 'Quedó allá'));
-        // El PDF sí lleva los dos envíos, cada uno con su hora y su hoja.
+        // El PDF: un renglón con las dos horas y una hoja por envío, con lo que llevó cada uno.
         $pdf = $this->leido(app(PdfFabricaDiario::class)->html($correo->contenido));
-        $this->assertStringContainsString('N.º '.$pedido->id.' · 10:00: Galleta de prueba 10, Canilla de prueba 2 N.º '.$pedido->id.' · 16:00: Galleta de prueba 14, Canilla de prueba 4', $pdf);
+        $this->assertStringContainsString('Súper Ficticio Centro 10:00 y 16:00 Tienda Inventada Norte 11:00', $pdf);
         $this->assertSame(3, substr_count($pdf, 'HOJA DE DESPACHO'), 'los dos envíos del pedido en parte y el de Norte');
+        $hojas = substr($pdf, (int) strpos($pdf, 'HOJA DE DESPACHO'));
+        foreach (['Galleta de prueba 10', 'Canilla de prueba 2', 'Galleta de prueba 14', 'Canilla de prueba 4'] as $detalle) {
+            $this->assertStringContainsString($detalle, $hojas);
+        }
     }
 
-    public function test_un_pedido_de_la_tienda_sin_el_detalle_de_cajitas_cuenta_sus_productos_y_nunca_cero_cajitas(): void
+    public function test_los_pedidos_de_la_tienda_salen_por_su_nombre_sin_numero_ni_cajitas(): void
     {
         $this->travelTo('2026-11-09 09:00:00');
         $web = $this->pedidoWeb();
@@ -462,14 +474,9 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->artisan('pedidos:correo-diario')->expectsOutput('Resumen enviado.')->assertSuccessful();
         $texto = $this->leido($this->enviados()[0]->render());
 
-        $this->assertSame(
-            'Pedido web · Compradora I.: N.º '.$web->id.' · 2 cajitas Pedido web · Otra I.: N.º '.$suelto->id.' · 1 producto',
-            $this->parte($texto, 'Llegó de los vendedores'),
-        );
-        $this->assertSame(
-            'Pedido web · Compradora I.: pedido N.º '.$web->id.', 2 cajitas. Pedido web · Otra I.: pedido N.º '.$suelto->id.', 1 producto.',
-            $this->parte($texto, 'Salió de la fábrica'),
-        );
+        $this->assertSame('Pedido web · Compradora I. Pedido web · Otra I.', $this->parte($texto, 'Llegó de los vendedores'));
+        $this->assertSame('Pedido web · Compradora I.: 10:00. Pedido web · Otra I.: 10:00.', $this->parte($texto, 'Salió de la fábrica'));
+        $this->assertDoesNotMatchRegularExpression('/cajita|producto|N\.º/u', $this->parte($texto, 'Llegó de los vendedores').$this->parte($texto, 'Quedó allá'));
     }
 
     public function test_el_texto_plano_lleva_lo_escrito_tal_cual_sin_las_barras_del_markdown(): void
@@ -486,12 +493,12 @@ class CorreoDiarioDiaRealTest extends TestCase
         $correo = $this->enviados()[0];
 
         $plano = $this->plano($correo);
-        $this->assertStringContainsString('Súper 2-B (Centro) S.A.**: N.º '.$pedido->id.' · Carlos Inventado · 2 productos', $plano);
-        $this->assertStringContainsString('Súper 2-B (Centro) S.A.**: pedido N.º '.$pedido->id.', 1 producto. Faltó Canilla de prueba 2 (No hubo masa (se acabó) - mañana).', $plano);
+        $this->assertStringContainsString('Súper 2-B (Centro) S.A.**: Carlos Inventado', $plano);
+        $this->assertStringContainsString('Súper 2-B (Centro) S.A.**: 15:00. Faltó 1 producto: No hubo masa (se acabó) - mañana.', $plano);
         $this->assertStringNotContainsString('\\', $plano);
         // El HTML sigue igual: se lee tal cual y sin barras.
         $texto = $this->leido($correo->render());
-        $this->assertStringContainsString('Súper 2-B (Centro) S.A.: pedido N.º '.$pedido->id.', 1 producto. Faltó Canilla de prueba 2 (No hubo masa (se acabó) - mañana).', $texto);
+        $this->assertStringContainsString('Súper 2-B (Centro) S.A.: 15:00. Faltó 1 producto: No hubo masa (se acabó) - mañana.', $texto);
         $this->assertStringNotContainsString('\\', $texto);
     }
 
@@ -549,7 +556,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->travelTo('2026-11-09 12:30:00');
         $this->artisan('pedidos:correo-diario', ['--forzar' => true])->expectsOutput('Resumen enviado.')->assertSuccessful();
         $aMano = $this->leido($this->enviados()[0]->render());
-        $this->assertSame('Súper Ficticio Centro: N.º '.$manana->id.' · Carlos Inventado · 1 producto', $this->parte($aMano, 'Llegó de los vendedores'));
+        $this->assertSame('Súper Ficticio Centro: Carlos Inventado', $this->parte($aMano, 'Llegó de los vendedores'));
         $this->assertStringContainsString('Vendido hoy hasta las 12:30 de la tarde: $10.00 en 1 factura.', $aMano);
 
         // De tarde llega otro; el de las 18:00 trae los dos.
@@ -559,7 +566,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->artisan('pedidos:correo-diario')->expectsOutput('Resumen enviado.')->assertSuccessful();
         $seis = $this->leido($this->enviados()[1]->render());
         $this->assertSame(
-            'Súper Ficticio Centro: N.º '.$manana->id.' · Carlos Inventado · 1 producto Tienda Inventada Norte: N.º '.$tarde->id.' · Carlos Inventado · 1 producto',
+            'Súper Ficticio Centro: Carlos Inventado Tienda Inventada Norte: Carlos Inventado',
             $this->parte($seis, 'Llegó de los vendedores'),
         );
         $this->assertStringContainsString('Vendido hoy hasta las 6 de la tarde: $10.00 en 1 factura.', $seis);
@@ -576,9 +583,9 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->artisan('pedidos:correo-diario', ['--forzar' => true])->expectsOutput('Resumen enviado.')->assertSuccessful();
         $this->assertCount(3, $this->enviados());
         $despues = $this->leido($this->enviados()[2]->render());
-        $this->assertSame('Bodega Inventada Sur: N.º '.$noche->id.' · Carlos Inventado · 1 producto', $this->parte($despues, 'Llegó de los vendedores'));
+        $this->assertSame('Bodega Inventada Sur: Carlos Inventado', $this->parte($despues, 'Llegó de los vendedores'));
         $this->assertSame(
-            'Sin empezar Bodega Inventada Sur: N.º '.$noche->id.', de hoy Súper Ficticio Centro: N.º '.$manana->id.', de hoy Tienda Inventada Norte: N.º '.$tarde->id.', de hoy',
+            'Sin empezar Bodega Inventada Sur: de hoy Súper Ficticio Centro: de hoy Tienda Inventada Norte: de hoy',
             $this->parte($despues, 'Quedó allá'),
         );
         $this->assertStringContainsString('Vendido hoy hasta las 7 de la noche: $10.00 en 1 factura.', $despues);

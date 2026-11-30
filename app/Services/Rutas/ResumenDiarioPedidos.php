@@ -23,12 +23,13 @@ use Throwable;
 
 /**
  * El correo diario de pedidos (a qué hora: ver CUÁNDO; a quién va: ver A QUIÉN; lleva dinero). En tres partes, en este orden
- * (Melqui, 25/11/2026), una línea por sala: «Llegó de los vendedores» (los pedidos que
- * entraron desde el correo anterior), «Salió de la fábrica» (lo que se mandó, con lo que
- * faltó y por qué) y «Quedó allá» (primero «Terminados, esperan que los traigan», lo que la
- * fábrica dejó en «Terminados» (28/11/2026) y todavía no salió; después «Armando» y al final
- * «Sin empezar», cada uno con su día); al final, lo vendido. El PDF adjunto («Pedidos del
- * día») lleva las mismas tres partes con los productos y después la hoja de cada envío.
+ * (Melqui, 25/11/2026): «Llegó de los vendedores» (los pedidos que entraron desde el correo
+ * anterior), «Salió de la fábrica» (lo que se mandó, con lo que faltó y por qué) y «Quedó
+ * allá» (primero «Terminados, esperan que los traigan», lo que la fábrica dejó en
+ * «Terminados» (28/11/2026) y todavía no salió; después «Armando» y al final «Sin empezar»,
+ * cada uno con su día); al final, lo vendido. Desde el 30/11/2026, un renglón corto por
+ * pedido, sin N.º ni productos ({@see renglones()}). El PDF adjunto («Pedidos del día») lleva
+ * el mismo resumen y después la hoja de cada envío, con todo su detalle.
  * Si no hubo nada en una parte, lo dice en una frase («Hoy no salió ningún pedido»).
  *
  * ES EL CIERRE DEL DÍA (11/11/2026): lleva además lo vendido HOY en una línea (el total y
@@ -214,11 +215,13 @@ class ResumenDiarioPedidos
      *  - `listos` (terminados en «Terminados», que esperan que los traigan) y `por_mandar` (con `armando` si la fábrica ya lo
      *    empezó): lo que quedó, de cualquier día, con su fecha y `resto` si ya salió una parte.
      *
+     * `fecha` es siempre el día del pedido (dd/mm/aaaa).
+     *
      * @return array{fecha: string, salio_algo: bool, envios_ids: list<int>, salas: array<string, array{
-     *     llego: list<array{numero: int, vendedor: ?string, cajitas: int, productos: list<array{nombre: string, cantidad: string}>}>,
-     *     salio: list<array{numero: int, pedido: int, cajitas: int, hora: string, productos: list<array{nombre: string, cantidad: string, linea: int}>}>,
-     *     deshecho: list<array{numero: int, pedido: int, cajitas: int, hora: string, productos: list<array{nombre: string, cantidad: string, linea: int}>}>,
-     *     cerrados: list<array{numero: int, nada: bool, volvio: bool, motivo: ?string, productos: list<array{nombre: string, cantidad: string, motivo: ?string}>}>,
+     *     llego: list<array{numero: int, fecha: string, vendedor: ?string, cajitas: int, productos: list<array{nombre: string, cantidad: string}>}>,
+     *     salio: list<array{numero: int, pedido: int, fecha: string, salio_el: string, cajitas: int, hora: string, productos: list<array{nombre: string, cantidad: string, linea: int}>}>,
+     *     deshecho: list<array{numero: int, pedido: int, fecha: string, salio_el: string, cajitas: int, hora: string, productos: list<array{nombre: string, cantidad: string, linea: int}>}>,
+     *     cerrados: list<array{numero: int, fecha: string, nada: bool, volvio: bool, motivo: ?string, productos: list<array{nombre: string, cantidad: string, motivo: ?string}>}>,
      *     listos: list<array{numero: int, fecha: string, atraso: int, resto: bool, productos: list<array{nombre: string, cantidad: string}>}>,
      *     por_mandar: list<array{numero: int, fecha: string, atraso: int, resto: bool, armando: bool, productos: list<array{nombre: string, cantidad: string}>}>,
      * }>}
@@ -239,12 +242,16 @@ class ResumenDiarioPedidos
         $cajitas = fn (PedidoSala $p) => $p->origen === OrigenPedidoSala::Web
             ? (int) collect($p->pedidoWeb?->cajitas_detalle ?? [])->sum(fn ($c) => $c['cantidad'] ?? 1) : 0;
         // La hora sola si es del día del correo; si no (después del correo anterior), con la fecha.
+        // `fecha`, el día del pedido, y `salio_el`, el del envío: si no son el mismo, el pedido
+        // se sacó otro día («Pedidos y entregas» lo dice, 30/11/2026).
         $envio = function (PedidoSalaEnvio $envio) use ($hoy, $cajitas): array {
             $local = HoraNegocio::aLocal($envio->created_at);
 
             return [
                 'numero' => $envio->numero,
                 'pedido' => $envio->pedido_sala_id,
+                'fecha' => $envio->pedido->fecha->format('d/m/Y'),
+                'salio_el' => $local->toDateString(),
                 'cajitas' => $cajitas($envio->pedido),
                 'hora' => $local->format($local->isSameDay($hoy) ? 'H:i' : 'd/m H:i'),
                 // `linea`: la línea del pedido, para contar cada producto una vez aunque salga en
@@ -266,6 +273,7 @@ class ResumenDiarioPedidos
         foreach ($llegaron as $pedido) {
             $salas[$sala($pedido)]['llego'][] = [
                 'numero' => $pedido->id,
+                'fecha' => $pedido->fecha->format('d/m/Y'),
                 'vendedor' => $pedido->sacadoPor?->nombre,
                 'cajitas' => $cajitas($pedido),
                 'productos' => $pedido->lineas->map(fn ($l) => $producto($l, (string) $l->cantidad))->values()->all(),
@@ -322,6 +330,7 @@ class ResumenDiarioPedidos
             }
             $salas[$sala($pedido)]['cerrados'][] = [
                 'numero' => $pedido->id,
+                'fecha' => $pedido->fecha->format('d/m/Y'),
                 'nada' => $nada,
                 'volvio' => $volvio,
                 'motivo' => $motivos[$pedido->id] ?? null,
@@ -360,6 +369,118 @@ class ResumenDiarioPedidos
             'envios_ids' => $envios->modelKeys(),
             'salas' => $salas,
         ];
+    }
+
+    /**
+     * Las tres partes de {@see contenido()} como se leen en el correo y en el resumen del PDF
+     * (Melqui, 30/11/2026: «no tiene que tener correlativo cada pedido»): un renglón por pedido,
+     * en el orden de las salas, sin N.º ni productos.
+     *  - `llego`: la sala y quién lo sacó.
+     *  - `salio`: la sala, la hora (las dos, si salió en dos envíos) y `avisos`, en frases cortas
+     *    que empiezan en minúscula: lo que faltó y por qué («faltaron 2 productos: no había»), lo
+     *    que no se mandó, lo que volvió a la fábrica y el envío deshecho.
+     *  - `quedo`: por grupo («Terminados, esperan que los traigan», «Armando», «Sin empezar»), la
+     *    sala y su día; `resto` si ya salió una parte.
+     * `dia` es «de hoy», «de ayer» o «del 06/11». En «Quedó allá» va siempre; en las otras dos,
+     * solo si la sala tiene ahí pedidos de días distintos, que es lo único que los distingue.
+     * Sin escapar: lo escrito por alguien (sala, vendedor, motivo) lo escapa cada vista.
+     *
+     * @param  array{fecha: string, salas: array<string, array<string, list<array<string, mixed>>>>}  $contenido
+     * @return array{
+     *     llego: list<array{sala: string, fecha: string, dia: ?string, vendedor: ?string}>,
+     *     salio: list<array{sala: string, fecha: string, dia: ?string, hora: ?string, avisos: list<string>}>,
+     *     quedo: array<string, list<array{sala: string, fecha: string, dia: string, resto: bool}>>,
+     * }
+     */
+    public static function renglones(array $contenido): array
+    {
+        $hoy = Carbon::createFromFormat('!d/m/Y', $contenido['fecha']);
+        $dia = function (string $fecha) use ($hoy): string {
+            $atraso = (int) Carbon::createFromFormat('!d/m/Y', $fecha)->diffInDays($hoy);
+
+            return match ($atraso) {
+                0 => 'de hoy',
+                1 => 'de ayer',
+                default => 'del '.substr($fecha, 0, 5),
+            };
+        };
+        $distinguir = fn (array $filas): array => array_map(
+            fn (array $f) => ['dia' => count(array_unique(array_column($filas, 'fecha'))) > 1 ? $dia($f['fecha']) : null] + $f,
+            $filas,
+        );
+        $motivo = fn (?string $texto): string => rtrim((string) $texto, '. ');
+        $conMotivo = fn (string $frase, ?string $texto): string => $frase.(filled($texto) ? ' ('.$motivo($texto).')' : '');
+
+        $renglones = ['llego' => [], 'salio' => [], 'quedo' => ['Terminados, esperan que los traigan' => [], 'Armando' => [], 'Sin empezar' => []]];
+        foreach ($contenido['salas'] as $nombre => $d) {
+            $sala = (string) preg_replace('/ \(web\)$/u', '', $nombre);
+
+            foreach ($distinguir(array_map(fn (array $p) => ['sala' => $sala, 'fecha' => $p['fecha'], 'vendedor' => $p['vendedor']], $d['llego'])) as $fila) {
+                $renglones['llego'][] = $fila;
+            }
+
+            // Lo que salió, lo que se cerró y lo que se deshizo, juntos por pedido.
+            $pedidos = [];
+            $pedido = function (int $id, string $fecha) use (&$pedidos, $sala): void {
+                $pedidos[$id] ??= ['sala' => $sala, 'fecha' => $fecha, 'horas' => [], 'avisos' => [], 'deshechos' => 0];
+            };
+            foreach ($d['salio'] as $envio) {
+                $pedido($envio['pedido'], $envio['fecha']);
+                $pedidos[$envio['pedido']]['horas'][] = $envio['hora'];
+            }
+            foreach ($d['cerrados'] as $c) {
+                $pedido($c['numero'], $c['fecha']);
+                if ($c['volvio'] ?? false) {
+                    $pedidos[$c['numero']]['avisos'][] = $conMotivo('volvió a la fábrica', $c['motivo']);
+
+                    continue;
+                }
+                if ($c['nada']) {
+                    $pedidos[$c['numero']]['avisos'][] = $conMotivo('no se mandó', $c['motivo']);
+
+                    continue;
+                }
+                $cuantos = count($c['productos']);
+                $porque = collect($c['productos'])->pluck('motivo')->filter(fn ($m) => filled($m))->map($motivo)->unique()->values();
+                $pedidos[$c['numero']]['avisos'][] = ($cuantos === 1 ? 'faltó 1 producto' : 'faltaron '.$cuantos.' productos')
+                    .($porque->isNotEmpty() ? ': '.$porque->join(', ', ' y ') : '');
+                if (filled($c['motivo'])) {
+                    $pedidos[$c['numero']]['avisos'][] = 'lo que faltó ya no va: '.$motivo($c['motivo']);
+                }
+            }
+            foreach ($d['deshecho'] as $envio) {
+                $pedido($envio['pedido'], $envio['fecha']);
+                $pedidos[$envio['pedido']]['deshechos']++;
+            }
+            foreach ($distinguir(array_values($pedidos)) as $p) {
+                $renglones['salio'][] = [
+                    'sala' => $p['sala'], 'fecha' => $p['fecha'], 'dia' => $p['dia'],
+                    'hora' => $p['horas'] !== [] ? collect($p['horas'])->join(', ', ' y ') : null,
+                    'avisos' => [...$p['avisos'], ...match ($p['deshechos']) {
+                        0 => [],
+                        1 => ['se deshizo el envío que había salido en el correo anterior'],
+                        default => ['se deshicieron '.$p['deshechos'].' envíos que habían salido en el correo anterior'],
+                    }],
+                ];
+            }
+
+            // Lo que quedó: primero lo terminado, que está allá esperando que lo traigan
+            // («Terminados», 28/11/2026: no salió), después lo que están armando y al final lo
+            // que nadie tocó.
+            $quedaron = [
+                'Terminados, esperan que los traigan' => $d['listos'],
+                'Armando' => array_filter($d['por_mandar'], fn (array $p) => $p['armando']),
+                'Sin empezar' => array_filter($d['por_mandar'], fn (array $p) => ! $p['armando']),
+            ];
+            foreach ($quedaron as $grupo => $filas) {
+                foreach ($filas as $p) {
+                    $renglones['quedo'][$grupo][] = ['sala' => $sala, 'fecha' => $p['fecha'], 'dia' => $dia($p['fecha']), 'resto' => $p['resto']];
+                }
+            }
+        }
+        $renglones['quedo'] = array_filter($renglones['quedo']);
+
+        return $renglones;
     }
 
     /**

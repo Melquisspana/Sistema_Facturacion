@@ -281,12 +281,13 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->actingAs($this->vendedor)->get(route('rutas.sacar-pedido.index'))->assertOk()
             ->assertSee('Terminado en la fábrica, espera que lo traigan')->assertDontSee('Ya está en despacho')->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
 
-        // El correo de las 18:00: terminados, esperan que los traigan, con lo que va en cada caja.
+        // El correo de las 18:00: terminados, esperan que los traigan, con su día (sin N.º ni
+        // productos desde el 30/11/2026: lo que va en la caja lo dice la orden de la caja).
         [$cuerpo, $pdf] = $this->correo();
-        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro: N\.º '.$pedido->id.', de hoy/s', $cuerpo);
-        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Tienda Inventada Norte: el resto del N\.º '.$resto->id.', de hoy/s', $cuerpo);
-        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro N\.º '.$pedido->id.' 09\/11\/2026 Galleta de prueba 10, Canilla de prueba 5/s', $pdf);
-        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Tienda Inventada Norte N\.º '.$resto->id.' \(el resto\) 09\/11\/2026 Canilla de prueba 6/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro: de hoy/s', $cuerpo);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Tienda Inventada Norte: el resto del pedido de hoy/s', $cuerpo);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro 09\/11\/2026/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Tienda Inventada Norte 09\/11\/2026 \(el resto\)/s', $pdf);
         foreach (['Listo en fábrica', 'Armados', 'esperando salir'] as $viejo) {
             $this->assertStringNotContainsString($viejo, $cuerpo);
             $this->assertStringNotContainsString($viejo, $pdf);
@@ -335,7 +336,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->assertSame('10.0000', $this->vaBorrador($pedido, $this->galleta));
         $this->assertSame(1, $this->cuantas($pedido, 'empezó a armar el pedido'));
         [, $pdf] = $this->correo();
-        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro N\.º '.$pedido->id.' 09\/11\/2026 Galleta de prueba 10, Canilla de prueba 5/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro 09\/11\/2026/s', $pdf);
     }
 
     public function test_si_la_oficina_baja_una_cantidad_la_caja_baja_con_ella_y_sale_de_listos(): void
@@ -438,6 +439,6 @@ class ListoParaSalirRecorridoTest extends TestCase
         [$cuerpo, $pdf] = $this->correo();
         $this->assertStringNotContainsString('Terminados, esperan que los traigan', $cuerpo);
         $this->assertStringNotContainsString('Terminados, esperan que los traigan', $pdf);
-        $this->assertMatchesRegularExpression('/Quedó allá Armando Súper Ficticio Centro: N\.º '.$pedido->id.', de hoy Tienda Inventada Norte: el resto del N\.º '.$resto->id.', de hoy Ventas del día/', $cuerpo);
+        $this->assertStringContainsString('Quedó allá Armando Súper Ficticio Centro: de hoy Tienda Inventada Norte: el resto del pedido de hoy Ventas del día', $cuerpo);
     }
 }

@@ -290,7 +290,9 @@ class FabricaPedidoWebTest extends TestCase
         $contenido = app(ResumenDiarioPedidos::class)->contenido(now()->startOfDay(), now()->endOfDay());
         $this->assertArrayHasKey('Pedido web · Compradora I. (web)', $contenido['salas']);
         $correo = new ResumenDiarioPedidosCorreo($contenido);
-        $this->assertStringContainsString('Pedido web · Compradora I.: pedido N.º '.$pedido->id.', 2 cajitas', html_entity_decode(strip_tags($correo->render())));
+        $leido = html_entity_decode(strip_tags($correo->render()));
+        $this->assertMatchesRegularExpression('/Salió de la fábrica\s*Pedido web · Compradora I\.: \d{2}:\d{2}\./u', $leido);
+        $this->assertStringNotContainsString('N.º '.$pedido->id, $leido);
         $pdfHtml = app(PdfFabricaDiario::class)->html($contenido);
         $this->assertStringContainsString('Pepiayote inventado', $pdfHtml);
         $this->assertStringContainsString('Cajita 1', $pdfHtml);
