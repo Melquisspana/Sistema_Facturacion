@@ -47,7 +47,7 @@ class PedidoFabricaController extends Controller
             'cuantosParaMandar' => $pendientes ? $listos->count() : $this->fabrica->porMandar()->where('estado', $listo)->count(),
             'listos' => $listos->values(),
             // Los que ya tienen su papel no llevan «Imprimir y mandar», solo «Mandar».
-            'conPapel' => $ver === 'para-mandar' ? $this->fabrica->conPapel($listos->modelKeys()) : [],
+            'conPapel' => $ver === 'para-mandar' ? $this->fabrica->conPapel($listos->map(fn (PedidoSala $p) => $p->id)->all()) : [],
             'atrasados' => $armando->filter(fn (PedidoSala $p) => $p->fecha->toDateString() < $hoy)->values(),
             'deHoy' => $armando->filter(fn (PedidoSala $p) => $p->fecha->toDateString() >= $hoy)->values(),
             'hechos' => $ver === 'hechos' ? $this->fabrica->hechos() : null,
