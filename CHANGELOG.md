@@ -8,6 +8,50 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.11.29] - 2026-11-29
+
+La fábrica separa las cajas terminadas que esperan que alguien se las lleve de las que ya salieron (#470). Sin migraciones ni cambios de permisos.
+
+### Agregado
+
+- Fábrica: apartado «Terminados» al lado de «Por mandar», con las cajas terminadas que solo esperan que las lleven de la fábrica a la casa. Llegan ahí con «Imprimir sin mandar» o «Listo para salir». Cada una tiene «Mandar», que registra el mismo envío que «Imprimir y mandar», con las mismas validaciones, pero sin volver a imprimir: la caja ya tiene su papel. La caja que nunca sacó su papel también ofrece «Imprimir y mandar» (#470).
+
+### Cambiado
+
+- Correo de pedidos de las 18:00 y su PDF: «Salió de la fábrica» lista solo lo que de verdad salió. En «Quedó allá», «Terminados, esperan que los traigan» va aparte de «Armando» y «Sin empezar» (#470).
+- Sacar pedido: en «Tus pedidos de hoy», un pedido terminado en la fábrica dice «Terminado en la fábrica, espera que lo traigan» (#470).
+
+## [2026.11.28.4] - 2026-11-28
+
+El aviso «Sin internet» del teléfono (#468) y tres arreglos de Rutas (#469). Sin migraciones ni cambios de permisos.
+
+### Corregido
+
+- Contingencia: al volver al sistema desde el segundo plano, el teléfono prueba la conexión 3 veces antes de mostrar «Sin internet». El aviso dice «No se pudo abrir el sistema», vuelve a probar solo cada 15 segundos y tiene «Volver a intentar». Sigue sin scripts (#468).
+- Rutas › Personal: un filtro armado a mano se ignora en vez de dar error 500 (#469).
+- Sacar pedido: una sala desactivada avisa que lo está, en vez de un 404 sin explicación (#469).
+- Rutas: «Volver» del detalle de un pedido abierto desde Clientes vuelve a la historia de la sala (#469).
+
+## [2026.11.28.3] - 2026-11-28
+
+«Clientes» también para los vendedores (#467). Sin migraciones. El rol vendedor suma un permiso.
+
+### Cambiado
+
+- Rutas: el vendedor tiene «Clientes» en el menú de su teléfono, con las salas, su historia y el PDF del CCF para compartir. No ve el Tablero, Ventas ni montos, ni corrige o anula pedidos. El rol vendedor recibe `rutas.pedidos.ver` (#467).
+
+## [2026.11.28.2] - 2026-11-28
+
+El panel «Clientes» de Rutas en lugar de «Pedidos» (#466). Sin migraciones ni cambios de permisos.
+
+### Agregado
+
+- Rutas › Clientes: todas las salas con lo último que se les sacó (fecha, quién y cajas por producto), su último CCF y cuántos tienen por cobrar, sin montos. Cada sala abre su historia de pedidos y CCF. El PDF del CCF se ve, se descarga, se imprime y se comparte por WhatsApp desde el teléfono. La lista de siempre queda como la pestaña «Todos los pedidos» (#466).
+
+### Cambiado
+
+- Rutas: «Ventas» pasa a ser una pestaña del Tablero y «Zonas» sale del menú; se abre desde el Tablero (#466).
+
 ## [2026.11.28] - 2026-11-28
 
 Antes del primer día de los vendedores con el sistema: lo que encontró el probador del día del vendedor (#464), el importador de salas con distrito (#462) y la limpieza de huellas sueltas del lector (#463). Sin migraciones ni cambios de permisos. La contingencia sigue apagada.
