@@ -160,7 +160,7 @@ class ParaMandarTest extends TestCase
 
         // La hoja: termina de guardar lo marcado y manda su formulario, con la versión de la hoja.
         $html = $this->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent();
-        $this->assertSame(2, preg_match_all('/<button type="button" @click="salir\(\(\) => \$refs\.caja\.submit\(\)\)"[^>]*>\s*Imprimir sin mandar\s*<\/button>/', $html), 'en la barra y, en el celular, arriba de ella');
+        $this->assertSame(1, preg_match_all('/<button type="button" @click="salir\(\(\) => \$refs\.caja\.submit\(\)\)"[^>]*>\s*Imprimir sin mandar\s*<\/button>/', $html), 'una sola vez, en la barra, también en el celular');
         $this->assertMatchesRegularExpression('/<form method="POST" action="'.preg_quote(route('fabrica.pedidos.listo', $pedido), '/').'" x-ref="caja"[^>]*>'
             .'(?:(?!<\/form>).)*name="listo" value="1"(?:(?!<\/form>).)*name="papel" value="1"(?:(?!<\/form>).)*name="version" value="'.$this->version($pedido).'"/s', $html);
 

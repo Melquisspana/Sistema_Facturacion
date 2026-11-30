@@ -287,8 +287,8 @@ class LlegoDeFabricaTest extends TestCase
         $this->envio($listo, [$this->galleta->id => '6']);
 
         $respuesta = $this->get(route('facturacion.llego-de-fabrica'))->assertOk()
-            ->assertSeeInOrder(['Sala de prueba Norte', 'Listo para salir', 'Galleta de prueba', '10', '6', 'Va en otro envío', '4'])
-            ->assertDontSee('Listo en fábrica');
+            ->assertSeeInOrder(['Sala de prueba Norte', 'Terminado en la fábrica', 'Galleta de prueba', '10', '6', 'Va en otro envío', '4'])
+            ->assertDontSee('Listo en fábrica')->assertDontSee('Listo para salir');
         $this->assertSame(0, substr_count($respuesta->getContent(), 'aria-label="Faltó"'));
     }
 

@@ -18,11 +18,11 @@
 
      «Terminados» (28/11/2026; antes, el grupo «Listos para salir» de arriba): su propio
      apartado con las cajas terminadas que solo esperan que alguien se las lleve a la casa
-     («Imprimir sin mandar» o «Listo para salir»), con la misma tarjeta y sin colores
-     llamativos. Debajo de cada una, «Mandar» (principal): registra el envío como «Imprimir y
-     mandar», sin imprimir, porque la caja ya tiene su papel; vuelve acá con el aviso y
-     «Deshacer». La que nunca sacó su papel lleva además «Imprimir y mandar» (secundario). En
-     «Por mandar», lo demás («Armando» y pendientes) por día, como antes. --}}
+     («Imprimir sin mandar»; hasta el 30/11/2026, también «Listo para salir»), con la misma
+     tarjeta y sin colores llamativos. Debajo de cada una, «Mandar» (principal): registra el
+     envío como «Imprimir y mandar», sin imprimir, porque la caja ya tiene su papel; vuelve acá
+     con el aviso y «Deshacer». La que nunca sacó su papel lleva además «Imprimir y mandar»
+     (secundario). En «Por mandar», lo demás («Armando» y pendientes) por día, como antes. --}}
 <x-app-layout :pantalla-completa="true">
     @php($hoy = \App\Support\HoraNegocio::fechaHoy())
 
