@@ -337,13 +337,21 @@ Schedule::command('rutas:finalizar-automaticas')
     ->withoutOverlapping(10);
 
 /*
-| Pedidos: el resumen de las 6 de la tarde a quien esté en Configuración › Rutas (qué salió
-| de la fábrica, qué faltó, qué no se trae y qué sigue por mandar, lo vendido en el día y el
-| PDF del día de cada vendedor). Hora de El Salvador aunque el servidor tenga otra zona.
+| Pedidos: el resumen del día a quien esté en Configuración › Rutas (qué salió de la fábrica,
+| qué faltó, qué no se trae y qué sigue por mandar, lo vendido en el día y el PDF del día de
+| cada vendedor). De lunes a viernes a las 18:00 y el sábado a las 13:00; el domingo no se
+| trabaja y no sale (30/11/2026). Hora de El Salvador aunque el servidor tenga otra zona.
 | Solo lee; sin correo cargado no manda nada y lo deja en el log. Una vez por día: la auditoría marca el envío.
 */
 Schedule::command('pedidos:correo-diario')
-    ->dailyAt(ResumenDiarioPedidos::HORA)
+    ->weekdays()
+    ->at(ResumenDiarioPedidos::HORA)
+    ->timezone(HoraNegocio::zona())
+    ->withoutOverlapping(10)
+    ->appendOutputTo(storage_path('logs/pedidos-correo-diario.log'));
+Schedule::command('pedidos:correo-diario')
+    ->saturdays()
+    ->at(ResumenDiarioPedidos::HORA_SABADO)
     ->timezone(HoraNegocio::zona())
     ->withoutOverlapping(10)
     ->appendOutputTo(storage_path('logs/pedidos-correo-diario.log'));

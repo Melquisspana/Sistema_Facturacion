@@ -12,6 +12,7 @@ use App\Models\PedidoSalaEnvio;
 use App\Models\PedidoSalaLinea;
 use App\Support\Correo\CandadoCorreoReal;
 use App\Support\HoraNegocio;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -21,7 +22,7 @@ use Spatie\Activitylog\Models\Activity;
 use Throwable;
 
 /**
- * El correo de las 18:00 (a quién va: ver A QUIÉN; lleva dinero). En tres partes, en este orden
+ * El correo diario de pedidos (a qué hora: ver CUÁNDO; a quién va: ver A QUIÉN; lleva dinero). En tres partes, en este orden
  * (Melqui, 25/11/2026), una línea por sala: «Llegó de los vendedores» (los pedidos que
  * entraron desde el correo anterior), «Salió de la fábrica» (lo que se mandó, con lo que
  * faltó y por qué) y «Quedó allá» (primero «Terminados, esperan que los traigan», lo que la
@@ -40,21 +41,24 @@ use Throwable;
  *
  * LO DE LA FÁBRICA, DESDE EL CORREO ANTERIOR. Cubre desde el instante hasta el que llegó
  * el último resumen (`hasta` en su auditoría) hasta ahora, no solo el día: lo que la fábrica hace después
- * de las 18:00 sale en el correo siguiente. Sin un resumen anterior, desde el inicio del
+ * del correo sale en el siguiente (lo del sábado de tarde, en el del lunes). Sin un resumen anterior, desde el inicio del
  * día. Los dos extremos entran: algo del mismo segundo del corte puede salir en los dos
  * correos, pero nunca en ninguno.
  *
  * A QUIÉN. El ajuste `pedidos.correo_resumen_diario` (Configuración › Rutas, dato
  * personal). Vacío: no se manda y queda en el log.
  *
- * UNA VEZ POR DÍA, DESDE LAS 18:00. Antes de esa hora no sale: una corrida a mano de la
- * mañana no le quita el día al de las 18:00. La auditoría («mandó el resumen diario de
+ * CUÁNDO (Melqui, 30/11/2026): de lunes a viernes a las 18:00 ({@see HORA}), el sábado a las
+ * 13:00 ({@see HORA_SABADO}) y el domingo no sale: no se trabaja ({@see horaDel()}).
+ *
+ * UNA VEZ POR DÍA, DESDE SU HORA. Antes de la hora de ese día no sale, y el domingo tampoco:
+ * una corrida a mano de la mañana no le quita el día al de la tarde. La auditoría («mandó el resumen diario de
  * pedidos», con la fecha) es la marca que dura: sobrevive a un `cache:clear` del despliegue.
  * `Cache::add` con la fecha en la clave cubre dos corridas a la vez. Si el envío falla, la
  * marca de la caché se suelta y no se audita, así que se puede volver a correr a mano.
  *
  * A MANO (`--forzar`). Sale ya, a cualquier hora y aunque el del día ya haya salido, con lo
- * mismo que traería el siguiente. Queda auditado aparte y no cuenta como el de las 18:00:
+ * mismo que traería el siguiente, también el domingo. Queda auditado aparte y no cuenta como el del día:
  * ni lo frena ni corre el período del siguiente.
  *
  * FUERA DE PRODUCCIÓN NO SALE: pasa por {@see CandadoCorreoReal}, como los demás correos,
@@ -68,8 +72,11 @@ class ResumenDiarioPedidos
 
     public const AUDITORIA_A_MANO = 'mandó a mano el resumen de pedidos';
 
-    /** La hora del día (de El Salvador) a la que sale; la usa también el planificador. */
+    /** La hora (de El Salvador) a la que sale de lunes a viernes; la usa también el planificador. */
     public const HORA = '18:00';
+
+    /** La del sábado (Melqui, 30/11/2026). El domingo no se trabaja y no sale. */
+    public const HORA_SABADO = '13:00';
 
     public function __construct(
         private PedidosFabrica $fabrica,
@@ -91,6 +98,22 @@ class ResumenDiarioPedidos
             .' de la '.($h < 12 ? 'mañana' : ($h < 19 ? 'tarde' : 'noche'));
     }
 
+    /** La hora «HH:MM» a la que sale ese día ({@see HORA} o {@see HORA_SABADO}); null el domingo, que no sale. */
+    public static function horaDel(CarbonInterface $dia): ?string
+    {
+        return match (true) {
+            $dia->isSunday() => null,
+            $dia->isSaturday() => self::HORA_SABADO,
+            default => self::HORA,
+        };
+    }
+
+    /** Cuándo llega, como se dice: «de lunes a viernes a las 6 de la tarde y el sábado a la 1». */
+    public static function cuandoSale(): string
+    {
+        return 'de lunes a viernes a '.self::horaDicha().' y el sábado a '.Str::replaceLast(' de la tarde', '', self::horaDicha(self::HORA_SABADO));
+    }
+
     /** @return list<string> */
     public function destinatarios(): array
     {
@@ -104,11 +127,12 @@ class ResumenDiarioPedidos
      * Manda el resumen del día de negocio de hoy. Con `$forzar` (a mano) sale aunque sea
      * temprano o ya haya salido, sin contar como el del día.
      *
-     * @return 'sin_destinatarios'|'temprano'|'ya_enviado'|'enviado'|'simulado'|'fallido'
+     * @return 'sin_destinatarios'|'domingo'|'temprano'|'ya_enviado'|'enviado'|'simulado'|'fallido'
      */
     public function enviar(bool $forzar = false): string
     {
         $fecha = HoraNegocio::fechaHoy();
+        $hora = self::horaDel(HoraNegocio::ahora());
         $destinatarios = $this->destinatarios();
 
         if ($destinatarios === []) {
@@ -117,7 +141,11 @@ class ResumenDiarioPedidos
             return 'sin_destinatarios';
         }
 
-        if (! $forzar && HoraNegocio::ahora()->format('H:i') < self::HORA) {
+        if (! $forzar && $hora === null) {
+            return 'domingo';
+        }
+
+        if (! $forzar && HoraNegocio::ahora()->format('H:i') < $hora) {
             return 'temprano';
         }
 
@@ -142,7 +170,7 @@ class ResumenDiarioPedidos
         }
         // Es una foto: lo vendido y lo marcado después no entra. El de todos los días es de
         // su hora; el que se manda a mano, de la hora en que sale.
-        $contenido['hasta_las'] = self::horaDicha($forzar ? HoraNegocio::ahora()->format('H:i') : self::HORA);
+        $contenido['hasta_las'] = self::horaDicha($forzar ? HoraNegocio::ahora()->format('H:i') : $hora);
 
         $clave = 'pedidos.correo_resumen_diario.'.$fecha;
         if (! $forzar && ! Cache::add($clave, true, now()->addDays(2))) {
@@ -210,7 +238,7 @@ class ResumenDiarioPedidos
         // de la tienda o no trae el detalle (entonces se cuentan sus productos).
         $cajitas = fn (PedidoSala $p) => $p->origen === OrigenPedidoSala::Web
             ? (int) collect($p->pedidoWeb?->cajitas_detalle ?? [])->sum(fn ($c) => $c['cantidad'] ?? 1) : 0;
-        // La hora sola si es del día del correo; si no (después de las 18:00 de ayer), con la fecha.
+        // La hora sola si es del día del correo; si no (después del correo anterior), con la fecha.
         $envio = function (PedidoSalaEnvio $envio) use ($hoy, $cajitas): array {
             $local = HoraNegocio::aLocal($envio->created_at);
 

@@ -373,7 +373,7 @@ class CorreoDiarioCierreDelDiaTest extends TestCase
         $texto = $this->texto(Mail::sent(ResumenDiarioPedidosCorreo::class)->sole());
         $this->assertStringContainsString('Vendido hoy hasta las 10:15 de la mañana: $142.00 en 1 factura.', $texto);
         $this->assertStringContainsString('PDF del día adjuntos, con lo marcado hasta las 10:15 de la mañana.', $texto);
-        $this->assertStringContainsString('Este resumen llega cada día a las 6 de la tarde.', $texto);
+        $this->assertStringContainsString('Este resumen llega de lunes a viernes a las 6 de la tarde y el sábado a la 1.', $texto);
     }
 
     // ══════════════════════════════ quién tuvo movimiento, sin una consulta por ficha
