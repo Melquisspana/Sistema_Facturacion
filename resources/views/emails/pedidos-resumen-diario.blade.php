@@ -1,7 +1,7 @@
 {{-- El correo de las 18:00, para la lista de Configuración › Rutas (Melqui, 25/11/2026: «que ella entienda
      de forma fácil todo»). Tres partes, en este orden y una línea por sala: lo que llegó de los
      vendedores, lo que salió de la fábrica (con lo que faltó y por qué) y lo que quedó allá
-     (listos para salir, armando y sin empezar, cada uno con su día); al final, lo vendido,
+     (terminados que esperan que los traigan, armando y sin empezar, cada uno con su día); al final, lo vendido,
      como antes. Sin botón al sistema: el detalle con los productos va en el PDF adjunto. Los
      ceros no se dicen; si una parte no tuvo nada, lo dice en una frase. Lo escrito por alguien
      (sala, producto, motivo, vendedor) se escapa también para Markdown mediante $literal. --}}
@@ -70,9 +70,11 @@
         return collect($partes)->map(fn ($p, $i) => $i === 0 ? $p : ucfirst($p))->join('. ').'.';
     };
 
-    // 3. Lo que quedó: primero lo listo, después lo que están armando y al final lo que nadie tocó.
+    // 3. Lo que quedó: primero lo terminado, que está allá esperando que lo traigan (el apartado
+    // «Terminados» de la fábrica, 28/11/2026: no salió), después lo que están armando y al final
+    // lo que nadie tocó. Lo que vino está arriba, en «Salió de la fábrica».
     $quedo = [
-        'Listos para salir' => $salas->map(fn ($d) => $d['listos'])->filter(),
+        'Terminados, esperan que los traigan' => $salas->map(fn ($d) => $d['listos'])->filter(),
         'Armando' => $salas->map(fn ($d) => array_values(array_filter($d['por_mandar'], fn ($p) => $p['armando'])))->filter(),
         'Sin empezar' => $salas->map(fn ($d) => array_values(array_filter($d['por_mandar'], fn ($p) => ! $p['armando'])))->filter(),
     ];

@@ -418,7 +418,7 @@ class PedidosYEntregasTest extends TestCase
         $texto = $this->texto($respuesta->getContent());
         foreach ([
             'Pedidos de las salas · 3', 'Sala de prueba Norte · N.º '.$this->p['listo']->id, 'Sala de prueba Sur · N.º '.$this->p['pendiente']->id,
-            'En la fábrica · 5', 'Listos para salir · 1', 'Armando · 1', 'Sin empezar · 3',
+            'En la fábrica · 5', 'Terminados, esperan que los traigan · 1', 'Armando · 1', 'Sin empezar · 3',
             'Sala de prueba Norte · N.º '.$this->p['viejo']->id.' hace 4 días', 'Salió hoy · 1', 'Sala de prueba Norte · N.º '.$this->p['parte']->id.' 11:00',
             'Entregado · 2 (1 no se pudo)', 'Zona de prueba Norte', 'Sala de prueba Norte · CCF …0004', 'No se pudo',
             '$100.50 sin IVA · 3 facturas',

@@ -132,7 +132,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         return $this->actingAs($this->fabrica)->patch(route('fabrica.pedidos.listo', $pedido), ['listo' => '1', 'version' => $version]);
     }
 
-    /** «Quitar de listos» desde la hoja (sin versión, como el formulario). */
+    /** «Quitar de «Terminados»» desde la hoja (sin versión, como el formulario). */
     private function quitarDeListos(PedidoSala $pedido): TestResponse
     {
         $this->abrirHoja($pedido);
@@ -175,9 +175,10 @@ class ListoParaSalirRecorridoTest extends TestCase
         return preg_match('/<section aria-label="'.preg_quote($titulo, '/').'"[^>]*>(.*?)<\/section>/s', $html, $m) ? $m[1] : null;
     }
 
-    private function listaFabrica(): string
+    /** La lista de la fábrica: «Por mandar» o, con `para-mandar`, las cajas terminadas (28/11/2026). */
+    private function listaFabrica(?string $ver = null): string
     {
-        return $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.index'))->assertOk()->getContent();
+        return $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.index', $ver ? ['ver' => $ver] : []))->assertOk()->getContent();
     }
 
     /** «Viajes», tal como lo ve el jefe de vendedores. */
@@ -232,7 +233,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         foreach ([$pedido, $resto] as $p) {
             $this->tocarListo($p, $this->abrirHoja($p))->assertSessionHasNoErrors()
                 ->assertRedirect(route('fabrica.pedidos.index'))
-                ->assertSessionHas('status', 'El pedido de '.$p->nombreSala().' quedó en «Listos para salir».');
+                ->assertSessionHas('status', 'El pedido de '.$p->nombreSala().' quedó en «Terminados».');
             $this->assertSame(EstadoPedidoSala::Listo, $p->refresh()->estado);
             // Queda «Armando», con quién: el vendedor ya no lo corrige.
             $this->assertNotNull($p->armando_desde);
@@ -247,8 +248,8 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->assertNull($this->vaBorrador($resto, $this->galleta));
         $this->assertSame('6.0000', $this->vaBorrador($resto, $this->canilla));
 
-        // La fábrica: los dos arriba, en «Listos para salir»; la orden para la caja lleva todo.
-        $listos = $this->seccion($this->listaFabrica(), 'Listos para salir');
+        // La fábrica: los dos en «Terminados»; la orden para la caja lleva todo.
+        $listos = $this->seccion($this->listaFabrica('para-mandar'), 'Terminados');
         $this->assertNotNull($listos);
         $this->assertStringContainsString('pedido-'.$pedido->id, $listos);
         $this->assertStringContainsString('pedido-'.$resto->id, $listos);
@@ -276,16 +277,16 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'Listo para salir'])
             ->assertSeeInOrder(['Tienda Inventada Norte', 'Listo para salir'])->assertDontSee('Listo en fábrica');
 
-        // El vendedor: ya está en despacho.
+        // El vendedor: terminado en la fábrica, todavía no salió (28/11/2026).
         $this->actingAs($this->vendedor)->get(route('rutas.sacar-pedido.index'))->assertOk()
-            ->assertSee('Ya está en despacho')->assertDontSee('Listo en fábrica');
+            ->assertSee('Terminado en la fábrica, espera que lo traigan')->assertDontSee('Ya está en despacho')->assertDontSee('Listo en fábrica');
 
-        // El correo de las 18:00: «Listos para salir», con lo que va en cada caja.
+        // El correo de las 18:00: terminados, esperan que los traigan, con lo que va en cada caja.
         [$cuerpo, $pdf] = $this->correo();
-        $this->assertMatchesRegularExpression('/Listos para salir.*Súper Ficticio Centro: N\.º '.$pedido->id.', de hoy/s', $cuerpo);
-        $this->assertMatchesRegularExpression('/Listos para salir.*Tienda Inventada Norte: el resto del N\.º '.$resto->id.', de hoy/s', $cuerpo);
-        $this->assertMatchesRegularExpression('/Listos para salir.*Súper Ficticio Centro N\.º '.$pedido->id.' 09\/11\/2026 Galleta de prueba 10, Canilla de prueba 5/s', $pdf);
-        $this->assertMatchesRegularExpression('/Listos para salir.*Tienda Inventada Norte N\.º '.$resto->id.' \(el resto\) 09\/11\/2026 Canilla de prueba 6/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro: N\.º '.$pedido->id.', de hoy/s', $cuerpo);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Tienda Inventada Norte: el resto del N\.º '.$resto->id.', de hoy/s', $cuerpo);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro N\.º '.$pedido->id.' 09\/11\/2026 Galleta de prueba 10, Canilla de prueba 5/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Tienda Inventada Norte N\.º '.$resto->id.' \(el resto\) 09\/11\/2026 Canilla de prueba 6/s', $pdf);
         foreach (['Listo en fábrica', 'Armados', 'esperando salir'] as $viejo) {
             $this->assertStringNotContainsString($viejo, $cuerpo);
             $this->assertStringNotContainsString($viejo, $pdf);
@@ -318,10 +319,10 @@ class ListoParaSalirRecorridoTest extends TestCase
             ->assertSee('Pendiente')->assertDontSee('Listo para salir');
         $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'En armado'])->assertDontSee('Listo para salir');
 
-        // La fábrica: fuera de «Listos para salir», en «De hoy» como «Armando»; la orden para la
+        // La fábrica: fuera de «Terminados», en «De hoy» como «Armando»; la orden para la
         // caja muestra lo que hay (10) y lo que falta (2).
         $html = $this->listaFabrica();
-        $this->assertStringNotContainsString('pedido-'.$pedido->id, (string) $this->seccion($html, 'Listos para salir'));
+        $this->assertStringNotContainsString('pedido-'.$pedido->id, (string) $this->seccion($this->listaFabrica('para-mandar'), 'Terminados'));
         $hoy = (string) $this->seccion($html, 'De hoy');
         $this->assertStringContainsString('pedido-'.$pedido->id, $hoy);
         $this->assertStringContainsString('Armando', $hoy);
@@ -334,7 +335,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->assertSame('10.0000', $this->vaBorrador($pedido, $this->galleta));
         $this->assertSame(1, $this->cuantas($pedido, 'empezó a armar el pedido'));
         [, $pdf] = $this->correo();
-        $this->assertMatchesRegularExpression('/Listos para salir.*Súper Ficticio Centro N\.º '.$pedido->id.' 09\/11\/2026 Galleta de prueba 10, Canilla de prueba 5/s', $pdf);
+        $this->assertMatchesRegularExpression('/Terminados, esperan que los traigan.*Súper Ficticio Centro N\.º '.$pedido->id.' 09\/11\/2026 Galleta de prueba 10, Canilla de prueba 5/s', $pdf);
     }
 
     public function test_si_la_oficina_baja_una_cantidad_la_caja_baja_con_ella_y_sale_de_listos(): void
@@ -376,7 +377,7 @@ class ListoParaSalirRecorridoTest extends TestCase
         // El mismo formulario dos veces seguidas.
         $this->tocarListo($pedido, $version)->assertSessionHasNoErrors()->assertSessionHas('deshacer', ['tipo' => 'listo', 'pedido' => $pedido->id]);
         $this->tocarListo($pedido, $version)->assertSessionHasNoErrors()
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya estaba en «Listos para salir».')
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya estaba en «Terminados».')
             ->assertSessionMissing('deshacer');
 
         $this->assertSame(EstadoPedidoSala::Listo, $pedido->refresh()->estado);
@@ -387,7 +388,7 @@ class ListoParaSalirRecorridoTest extends TestCase
 
         $this->quitarDeListos($pedido)->assertSessionHasNoErrors();
         $this->quitarDeListos($pedido)->assertSessionHasNoErrors()
-            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no estaba en «Listos para salir».');
+            ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro ya no estaba en «Terminados».');
         $this->assertSame(EstadoPedidoSala::Registrado, $pedido->refresh()->estado);
         $this->assertSame(1, $this->cuantas($pedido, PedidosFabrica::AUDITORIA_NO_LISTO));
         $this->assertSame('10.0000', $this->vaBorrador($pedido, $this->galleta));
@@ -417,9 +418,9 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->assertSame('6.0000', $this->vaBorrador($resto, $this->canilla));
         $this->assertFalse($this->vendedor->can('corregir', $pedido));
 
-        // La fábrica: sin grupo de listos; el que no salió nada, abajo como «Armando».
+        // La fábrica: nada en «Terminados»; el que no salió nada, en «Por mandar» como «Armando».
         $html = $this->listaFabrica();
-        $this->assertNull($this->seccion($html, 'Listos para salir'));
+        $this->assertNull($this->seccion($this->listaFabrica('para-mandar'), 'Terminados'));
         $hoy = (string) $this->seccion($html, 'De hoy');
         $this->assertStringContainsString('pedido-'.$pedido->id, $hoy);
         $this->assertStringContainsString('Armando', $hoy);
@@ -433,10 +434,10 @@ class ListoParaSalirRecorridoTest extends TestCase
         $this->viajes()->assertSeeInOrder(['Súper Ficticio Centro', 'En armado'])
             ->assertSeeInOrder(['Tienda Inventada Norte', 'Mandado en parte'])->assertDontSee('Listo para salir');
 
-        // El correo: los dos siguen allá, «Armando», ninguno en «Listos para salir».
+        // El correo: los dos siguen allá, «Armando», ninguno terminado.
         [$cuerpo, $pdf] = $this->correo();
-        $this->assertStringNotContainsString('Listos para salir', $cuerpo);
-        $this->assertStringNotContainsString('Listos para salir', $pdf);
+        $this->assertStringNotContainsString('Terminados, esperan que los traigan', $cuerpo);
+        $this->assertStringNotContainsString('Terminados, esperan que los traigan', $pdf);
         $this->assertMatchesRegularExpression('/Quedó allá Armando Súper Ficticio Centro: N\.º '.$pedido->id.', de hoy Tienda Inventada Norte: el resto del N\.º '.$resto->id.', de hoy Ventas del día/', $cuerpo);
     }
 }

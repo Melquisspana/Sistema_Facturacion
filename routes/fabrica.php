@@ -34,6 +34,8 @@ Route::middleware(['auth', 'permission:fabrica.pedidos.mandar', 'cache.headers:n
         // que hay en la caja queda guardado aunque no se haya tocado nada.
         Route::patch('{pedido}/listo', [PedidoFabricaController::class, 'listo'])->name('listo');
         Route::post('{pedido}/envios', [PedidoFabricaController::class, 'mandar'])->name('mandar');
+        // «Mandar» desde «Terminados»: el mismo envío, de lo que hay en la caja, sin imprimir.
+        Route::post('{pedido}/caja/envios', [PedidoFabricaController::class, 'mandarCaja'])->name('mandar-caja');
         // La hoja para imprimir de un envío de ese pedido (solo lectura).
         Route::get('{pedido}/envios/{envio}/imprimir', [PedidoFabricaController::class, 'imprimir'])->name('imprimir')
             ->scopeBindings();
