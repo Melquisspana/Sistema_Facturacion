@@ -80,7 +80,7 @@
     ];
     $quedoNada = collect($quedo)->every(fn ($grupo) => $grupo->isEmpty());
 @endphp
-<x-mail::documento titulo="Resumen diario" :message="$message ?? null">
+<x-mail::documento titulo="Resumen diario">
 # Pedidos del {{ $contenido['fecha'] }}
 
 ## Llegó de los vendedores

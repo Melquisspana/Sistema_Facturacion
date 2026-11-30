@@ -1,14 +1,11 @@
-@props(['titulo', 'message' => null])
-{{-- Como mail::message, pero con el encabezado de la empresa: el logo como un sello (un
-     círculo blanco que se ve igual en el modo oscuro de Gmail), el nombre de la empresa y,
-     debajo, el nombre del correo en el rojo de la marca. Va con el tema «documento»
-     (themes/documento.css). El logo va incrustado en el correo (cid:, App\Support\Correo\LogoCorreo):
-     los correos no cargan imágenes en data-URI ni de un servidor interno. Sin $message (vista
-     previa sin mensaje), sin el archivo o si no se puede pasar a sello, sale solo el nombre. Hoy lo usa solo el resumen
-     diario de pedidos. --}}
+@props(['titulo'])
+{{-- Como mail::message, pero con el encabezado de la empresa: el nombre de la empresa y, debajo,
+     el nombre del correo en el rojo de la marca. Va con el tema «documento»
+     (themes/documento.css). Hoy lo usa solo el resumen diario de pedidos.
+     Sin logo (Melqui, 30/11/2026): incrustado, el correo lo mostraba como una imagen adjunta
+     más; lo único adjunto es el PDF del día, que sí lleva el logo. --}}
 @php
     $empresa = \App\Support\NombreEmpresa::actual();
-    $logo = $message !== null ? \App\Support\Correo\LogoCorreo::incrustar($message) : null;
 @endphp
 <x-mail::layout>
 {{-- En el celular, menos margen alrededor. --}}
@@ -28,10 +25,6 @@
 <td class="doc-header">
 <table class="doc-head" align="center" width="600" cellpadding="0" cellspacing="0" role="presentation">
 <tr>
-@if ($logo)
-{{-- 72 px, no menos de 65: a 64 o menos, el modo oscuro de Gmail para Android lo toma por ícono y lo invierte (LogoCorreo). --}}
-<td class="doc-logo-cell" width="72"><img src="{{ $logo }}" class="doc-logo" width="72" height="72" alt="Logo de {{ $empresa }}"></td>
-@endif
 <td class="doc-emisor">
 <span class="doc-razon">{{ $empresa }}</span><br>
 <span class="doc-ttl">{{ $titulo }}</span>
