@@ -30,8 +30,9 @@ use Tests\TestCase;
 /**
  * «Pedidos y entregas» (Melqui, 26/11/2026): la pantalla de solo mirar de la dueña (Jefatura),
  * pensada para el celular. Qué pidieron las salas, qué está en la fábrica, qué se entregó y
- * cuánto se vendió, de hoy, de ayer o de la semana. Los números salen de lo mismo que el
- * correo de las 18:00 y la pantalla de Ventas. Datos inventados.
+ * cuánto se vendió: hoy, el día anterior (el lunes, el sábado: el domingo no se trabaja), un
+ * día suelto con las flechas o los últimos 7 días (30/11/2026). Los números salen de lo mismo
+ * que el correo diario y la pantalla de Ventas. Datos inventados.
  */
 class PedidosYEntregasTest extends TestCase
 {
@@ -57,7 +58,7 @@ class PedidosYEntregasTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        // Jueves: la semana va del lunes 23 a hoy.
+        // Jueves 26: el día anterior es el miércoles 25 y los últimos 7 días van del viernes 20 a hoy.
         $this->travelTo('2026-11-26 15:00:00');
         config(['dte.ambiente' => '01', 'rutas.entregas_desde' => '2026-09-28', 'rutas.ambiente_ccf' => null]);
 
@@ -289,21 +290,125 @@ class PedidosYEntregasTest extends TestCase
             $respuesta->assertSee('26/11/2026');
         }
 
-        $ayer = $this->get(route('rutas.pedidos-entregas', ['periodo' => 'ayer']))->assertOk()
-            ->assertSee('25/11/2026')->assertDontSee('26/11/2026');
-        $this->assertSame('ayer', $this->elegida($ayer->getContent()));
-        $semana = $this->get(route('rutas.pedidos-entregas', ['periodo' => 'semana']))->assertOk()
-            ->assertSee('23/11/2026 al 26/11/2026');
-        $this->assertSame('semana', $this->elegida($semana->getContent()));
+        $anterior = $this->get(route('rutas.pedidos-entregas', ['periodo' => 'anterior']))->assertOk()
+            ->assertSee('Miércoles 25/11/2026')->assertDontSee('26/11/2026');
+        $this->assertSame('anterior', $this->elegida($anterior->getContent()));
+        $siete = $this->get(route('rutas.pedidos-entregas', ['periodo' => '7dias']))->assertOk()
+            ->assertSee('20/11/2026 al 26/11/2026');
+        $this->assertSame('7dias', $this->elegida($siete->getContent()));
+        // Las tres pastillas, con su nombre de ahora.
+        $this->assertStringContainsString('Hoy Día anterior Últimos 7 días', $this->texto($siete->getContent()));
     }
 
-    public function test_el_lunes_la_semana_es_solo_ese_dia(): void
+    /** El día anterior es el último día de trabajo antes de hoy: el domingo no se trabaja. */
+    public function test_el_dia_anterior_se_salta_el_domingo(): void
     {
-        $this->travelTo('2026-11-23 08:00:00');
+        foreach ([
+            '2026-11-30 08:00:00' => '2026-11-28', // lunes: el sábado
+            '2026-11-29 10:00:00' => '2026-11-28', // domingo: también el sábado
+            '2026-11-25 08:00:00' => '2026-11-24', // miércoles: el martes
+        ] as $ahora => $esperado) {
+            $this->travelTo($ahora);
 
-        $datos = app(PedidosYEntregas::class)->calcular('semana');
+            $datos = app(PedidosYEntregas::class)->calcular('anterior');
 
-        $this->assertSame(['2026-11-23', '2026-11-23'], [$datos['desde']->toDateString(), $datos['hasta']->toDateString()]);
+            $this->assertSame([$esperado, $esperado], [$datos['desde']->toDateString(), $datos['hasta']->toDateString()], $ahora);
+        }
+
+        // El lunes, lo del sábado se ve, con su día en grande.
+        $this->travelTo('2026-11-28 10:00:00');
+        $sabado = $this->pedido($this->norte);
+        $this->travelTo('2026-11-30 08:00:00');
+        $respuesta = $this->actingAs($this->usuario('jefatura'))->get(route('rutas.pedidos-entregas', ['periodo' => 'anterior']))->assertOk()
+            ->assertSee('Sábado 28/11/2026');
+        $this->assertSame('anterior', $this->elegida($respuesta->getContent()));
+        $this->assertSame([$sabado->id], $this->numeros($respuesta->viewData('pedidos')['lista']));
+    }
+
+    public function test_los_ultimos_7_dias_el_lunes_cubren_el_sabado(): void
+    {
+        $this->travelTo('2026-11-28 10:00:00');
+        $sabado = $this->pedido($this->norte);
+        $this->travelTo('2026-11-30 08:00:00');
+        $lunes = $this->pedido($this->sur);
+
+        $datos = app(PedidosYEntregas::class)->calcular('7dias');
+
+        $this->assertSame(['2026-11-24', '2026-11-30'], [$datos['desde']->toDateString(), $datos['hasta']->toDateString()]);
+        $this->assertEqualsCanonicalizing([$sabado->id, $lunes->id], $this->numeros($datos['pedidos']['lista']));
+    }
+
+    /** Las flechas de la página: texto visible => el día al que lleva (`?dia=`). */
+    private function flechas(string $html): array
+    {
+        preg_match_all('/<a href="[^"]*\?dia=([0-9-]+)"[^>]*>(.*?)<\/a>/s', $html, $m, PREG_SET_ORDER);
+
+        return collect($m)->mapWithKeys(fn (array $a) => [$this->texto($a[2]) => $a[1]])->all();
+    }
+
+    public function test_las_flechas_van_de_a_un_dia_sin_domingos_y_no_pasan_de_hoy(): void
+    {
+        $this->travelTo('2026-11-30 08:00:00');
+        $jefatura = $this->usuario('jefatura');
+
+        // Hoy, lunes: ‹ va al sábado y no hay ›.
+        $hoy = $this->actingAs($jefatura)->get(route('rutas.pedidos-entregas'))->assertOk()->assertSee('Lunes 30/11/2026');
+        $this->assertSame(['‹ Día anterior' => '2026-11-28'], $this->flechas($hoy->getContent()));
+
+        // El sábado: › vuelve al lunes y ‹ va al viernes. Es el día anterior: esa pastilla va elegida.
+        $sabado = $this->get(route('rutas.pedidos-entregas', ['dia' => '2026-11-28']))->assertOk()->assertSee('Sábado 28/11/2026');
+        $this->assertSame(['‹ Día anterior' => '2026-11-27', 'Día siguiente ›' => '2026-11-30'], $this->flechas($sabado->getContent()));
+        $this->assertSame('anterior', $this->elegida($sabado->getContent()));
+        $this->assertSame(['2026-11-28', '2026-11-28'], [$sabado->viewData('desde')->toDateString(), $sabado->viewData('hasta')->toDateString()]);
+
+        // Un día más atrás: ninguna pastilla elegida, y las flechas siguen de a un día.
+        $jueves = $this->get(route('rutas.pedidos-entregas', ['dia' => '2026-11-26']))->assertOk()->assertSee('Jueves 26/11/2026');
+        $this->assertSame(['‹ Día anterior' => '2026-11-25', 'Día siguiente ›' => '2026-11-27'], $this->flechas($jueves->getContent()));
+        $this->assertDoesNotMatchRegularExpression('/\?periodo=\w+"\s+aria-current="page"/', $jueves->getContent());
+        // Un bloque sin nada nombra ese día: pedidos, entregas y ventas.
+        $this->assertSame(3, substr_count($this->texto($jueves->getContent()), 'Nada el jueves.'));
+
+        // El domingo, si se pide, también se ve; › no pasa de hoy.
+        $this->travelTo('2026-11-29 10:00:00');
+        $domingo = $this->get(route('rutas.pedidos-entregas', ['dia' => '2026-11-28']))->assertOk();
+        $this->assertSame(['‹ Día anterior' => '2026-11-27', 'Día siguiente ›' => '2026-11-29'], $this->flechas($domingo->getContent()));
+
+        // En los últimos 7 días no hay flechas: son de un día.
+        $this->assertSame([], $this->flechas($this->get(route('rutas.pedidos-entregas', ['periodo' => '7dias']))->assertOk()->getContent()));
+    }
+
+    public function test_un_dia_raro_futuro_o_en_lista_muestra_hoy(): void
+    {
+        $jefatura = $this->usuario('jefatura');
+
+        foreach ([['dia' => '2026-02-30'], ['dia' => 'ayer'], ['dia' => '26/11/2026'], ['dia' => '2026-11-27'],
+            ['dia' => '2026-11-26 00:00:00'], ['dia' => ['2026-11-25']], ['dia' => ''], ['dia' => '2026-09-27']] as $consulta) {
+            $respuesta = $this->actingAs($jefatura)->get(route('rutas.pedidos-entregas', $consulta))->assertOk();
+            $this->assertSame('hoy', $respuesta->viewData('periodo'), json_encode($consulta));
+            $this->assertSame(['2026-11-26', '2026-11-26'], [$respuesta->viewData('desde')->toDateString(), $respuesta->viewData('hasta')->toDateString()], json_encode($consulta));
+            $respuesta->assertSee('Jueves 26/11/2026');
+        }
+    }
+
+    /** No se va más atrás de `rutas.entregas_desde`: lo de antes Rutas no lo controla. */
+    public function test_no_va_mas_atras_del_limite_de_rutas(): void
+    {
+        $respuesta = $this->actingAs($this->usuario('jefatura'))->get(route('rutas.pedidos-entregas', ['dia' => '2026-09-28']))->assertOk()
+            ->assertSee('Lunes 28/09/2026');
+        $this->assertSame(['Día siguiente ›' => '2026-09-29'], $this->flechas($respuesta->getContent()));
+    }
+
+    /** Los favoritos de antes («Ayer» y «Semana») llevan a lo que los reemplazó. */
+    public function test_las_direcciones_viejas_siguen_andando(): void
+    {
+        $this->actingAs($this->usuario('jefatura'));
+
+        $this->get(route('rutas.pedidos-entregas', ['periodo' => 'ayer']))
+            ->assertRedirect(route('rutas.pedidos-entregas', ['periodo' => 'anterior']));
+        $this->get(route('rutas.pedidos-entregas', ['periodo' => 'semana']))
+            ->assertRedirect(route('rutas.pedidos-entregas', ['periodo' => '7dias']));
+
+        $this->followingRedirects()->get(route('rutas.pedidos-entregas', ['periodo' => 'ayer']))->assertOk()->assertSee('Miércoles 25/11/2026');
     }
 
     // ══════════════════════════════ lo que cuenta cada bloque
@@ -339,11 +444,11 @@ class PedidosYEntregasTest extends TestCase
         $this->assertSame(['monto' => 100.5, 'facturas' => 3], $datos['vendido']['nacional']);
     }
 
-    public function test_ayer_cuenta_solo_lo_de_ayer(): void
+    public function test_el_dia_anterior_cuenta_solo_ese_dia(): void
     {
         $this->semana();
 
-        $datos = app(PedidosYEntregas::class)->calcular('ayer');
+        $datos = app(PedidosYEntregas::class)->calcular('anterior');
 
         // El anulado no se cuenta.
         $this->assertSame(2, $datos['pedidos']['total']);
@@ -360,31 +465,31 @@ class PedidosYEntregasTest extends TestCase
         $this->assertSame(['monto' => 300.0, 'facturas' => 1], $datos['vendido']['nacional']);
     }
 
-    public function test_la_semana_va_de_lunes_a_hoy(): void
+    public function test_los_ultimos_7_dias_van_de_hace_6_dias_a_hoy(): void
     {
         $this->semana();
 
-        $datos = app(PedidosYEntregas::class)->calcular('semana');
+        $datos = app(PedidosYEntregas::class)->calcular('7dias');
 
-        $this->assertSame(['2026-11-23', '2026-11-26'], [$datos['desde']->toDateString(), $datos['hasta']->toDateString()]);
-        // Sin el del domingo 22 ni el anulado.
-        $this->assertSame(6, $datos['pedidos']['total']);
-        $this->assertSame(['registrado' => 2, 'parcial' => 1, 'listo' => 1, 'enviado' => 1, 'no_se_trae' => 1, 'volvio' => 0], $datos['pedidos']['por_estado']);
-        $this->assertNotContains($this->p['viejo']->id, $this->numeros($datos['pedidos']['lista']));
+        $this->assertSame(['2026-11-20', '2026-11-26'], [$datos['desde']->toDateString(), $datos['hasta']->toDateString()]);
+        // Con el del domingo 22 y sin el anulado.
+        $this->assertSame(7, $datos['pedidos']['total']);
+        $this->assertSame(['registrado' => 3, 'parcial' => 1, 'listo' => 1, 'enviado' => 1, 'no_se_trae' => 1, 'volvio' => 0], $datos['pedidos']['por_estado']);
+        $this->assertContains($this->p['viejo']->id, $this->numeros($datos['pedidos']['lista']));
 
         $this->assertFabricaDeAhora($datos);
         $this->assertEqualsCanonicalizing([$this->p['martes']->id, $this->p['parte']->id], $this->numeros($datos['fabrica']['salieron']));
 
-        $this->assertSame([3, 2], [$datos['entregas']['entregadas'], $datos['entregas']['no_se_pudo']]);
+        $this->assertSame([4, 2], [$datos['entregas']['entregadas'], $datos['entregas']['no_se_pudo']]);
         $this->assertSame(
-            [['Zona de prueba Norte', 2, 1], ['Zona de prueba Sur', 1, 1]],
+            [['Zona de prueba Norte', 3, 1], ['Zona de prueba Sur', 1, 1]],
             array_map(fn ($z) => [$z['nombre'], $z['entregadas'], $z['no_se_pudo']], $datos['entregas']['zonas']),
         );
         // Con varios días, la hora lleva el día.
-        $this->assertSame('24/11 10:00', $datos['entregas']['zonas'][0]['lista'][0]['hora']);
+        $this->assertSame('22/11 10:00', $datos['entregas']['zonas'][0]['lista'][0]['hora']);
 
-        // La suma de cada día de la semana, como «Ventas del día» del correo.
-        $this->assertSame(['monto' => 600.5, 'facturas' => 5], $datos['vendido']['nacional']);
+        // La suma de cada uno de los 7 días, como «Ventas del día» del correo.
+        $this->assertSame(['monto' => 700.5, 'facturas' => 6], $datos['vendido']['nacional']);
     }
 
     private function assertFabricaDeAhora(array $datos): void
@@ -433,7 +538,7 @@ class PedidosYEntregasTest extends TestCase
         $this->assertStringNotContainsString('hace 1 día', $texto);
 
         // Ayer no hubo entregas, pero sí un «No se pudo».
-        $ayer = $this->texto($this->get(route('rutas.pedidos-entregas', ['periodo' => 'ayer']))->assertOk()->getContent());
+        $ayer = $this->texto($this->get(route('rutas.pedidos-entregas', ['periodo' => 'anterior']))->assertOk()->getContent());
         $this->assertStringContainsString('Entregado · 0 (1 no se pudo)', $ayer);
         $this->assertStringContainsString('$300.00 sin IVA · 1 factura', $ayer);
     }
@@ -468,7 +573,7 @@ class PedidosYEntregasTest extends TestCase
 
     public function test_un_periodo_sin_nada_lo_dice_en_una_linea(): void
     {
-        $html = $this->actingAs($this->usuario('jefatura'))->get(route('rutas.pedidos-entregas', ['periodo' => 'ayer']))->assertOk()->getContent();
+        $html = $this->actingAs($this->usuario('jefatura'))->get(route('rutas.pedidos-entregas', ['periodo' => 'anterior']))->assertOk()->getContent();
         $texto = $this->texto($html);
 
         // Pedidos, entregas y ventas; la fábrica es la de ahora.
@@ -496,7 +601,7 @@ class PedidosYEntregasTest extends TestCase
     {
         $this->semana();
         $pagina = function (User $usuario): string {
-            $html = $this->actingAs($usuario)->get(route('rutas.pedidos-entregas', ['periodo' => 'semana']))->assertOk()->getContent();
+            $html = $this->actingAs($usuario)->get(route('rutas.pedidos-entregas', ['periodo' => '7dias']))->assertOk()->getContent();
             $inicio = strpos($html, '<h1');
 
             return substr($html, $inicio, strpos($html, '</main>') - $inicio);
