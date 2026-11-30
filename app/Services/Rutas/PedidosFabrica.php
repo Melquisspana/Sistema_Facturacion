@@ -468,7 +468,9 @@ class PedidosFabrica
                 throw ValidationException::withMessages(['pedido' => self::NO_ESTA_PARA_MANDAR]);
             }
             $this->cargarBloqueado($pedido);
-            $caja = $pedido->lineas->filter(fn (PedidoSalaLinea $l) => $l->tienePendiente());
+            /** @var Collection<int, PedidoSalaLinea> $lineas */
+            $lineas = $pedido->lineas;
+            $caja = $lineas->filter(fn (PedidoSalaLinea $l) => $l->tienePendiente());
 
             return $this->mandar($pedido, [
                 'clave' => $clave,
