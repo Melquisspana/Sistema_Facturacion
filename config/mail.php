@@ -115,4 +115,19 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Logo de los correos con la marca
+    |--------------------------------------------------------------------------
+    |
+    | La dirección https del sello (PNG de 216x216 con su círculo blanco) que
+    | muestra el encabezado de mail::documento (Melqui, 30/11/2026). Lo publica
+    | la página web; el correo lo enlaza y nunca lo adjunta ni lo incrusta.
+    | Sin valor por defecto: el repositorio es público. Vacío o sin https, el
+    | correo sale sin logo.
+    |
+    */
+
+    'logo_url' => env('MAIL_LOGO_URL'),
+
 ];

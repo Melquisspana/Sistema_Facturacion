@@ -591,23 +591,81 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->assertStringContainsString('Vendido hoy hasta las 7 de la noche: $10.00 en 1 factura.', $despues);
     }
 
-    // ══════════════════════════════ sin logo (30/11/2026)
+    // ══════════════════════════════ el logo, por su dirección (30/11/2026)
 
-    public function test_el_correo_no_lleva_el_logo_ni_otra_imagen_solo_el_pdf_adjunto(): void
+    /** El correo del día tal como sale, con `mail.logo_url` en `$logo`: el HTML y lo adjunto. */
+    private function conLogo(mixed $logo): Email
     {
-        // Melqui: incrustado, el logo le llegaba como una imagen adjunta más. El correo va con el
-        // nombre de la empresa y lo único adjunto es el PDF del día, que sí lleva el logo.
-        $this->assertFileExists((string) config('dte.pdf.logo_path'), 'hay logo, y aun así no va');
+        config(['mail.logo_url' => $logo]);
         $this->travelTo('2026-11-09 18:00:00');
-        $this->artisan('pedidos:correo-diario')->expectsOutput('Resumen enviado.')->assertSuccessful();
+        $this->artisan('pedidos:correo-diario', ['--forzar' => true])->expectsOutput('Resumen enviado.')->assertSuccessful();
 
-        $mensaje = $this->mensaje($this->enviados()[0]);
-        $html = (string) $mensaje->getHtmlBody();
-        $this->assertDoesNotMatchRegularExpression('/<img\b/i', $html);
-        $this->assertStringContainsString('Confitería de prueba', $html);
-        // Ninguna imagen adjunta ni incrustada (con pedidos, lo único adjunto es el PDF: ver el día real).
+        return $this->mensaje(collect($this->enviados())->last());
+    }
+
+    /** Ninguna imagen adjunta ni incrustada (con pedidos, lo único adjunto es el PDF: ver el día real). */
+    private function assertSinImagenesAdjuntas(Email $mensaje): void
+    {
         $this->assertSame([], collect($mensaje->getAttachments())
             ->filter(fn ($a) => $a->getDisposition() === 'inline' || str_starts_with((string) $a->getContentType(), 'image/'))->all());
+    }
+
+    /** @return list<\DOMElement> las imágenes del HTML, leído como lo lee el programa de correo */
+    private function imagenes(string $html): array
+    {
+        $dom = new \DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8"?>'.$html);
+        $this->assertSame(0, $dom->getElementsByTagName('script')->length, 'nada de lo escrito en la dirección se vuelve una etiqueta');
+
+        return iterator_to_array($dom->getElementsByTagName('img'), false);
+    }
+
+    public function test_con_la_direccion_del_logo_el_sello_se_ve_y_no_va_adjunto(): void
+    {
+        // Melqui: el logo se tiene que ver, pero incrustado le llegaba como una imagen adjunta
+        // más. Va por su dirección (la publica la página web), nunca adjunto.
+        $mensaje = $this->conLogo('https://example.com/marca/sello-correo.png');
+
+        $imagenes = $this->imagenes((string) $mensaje->getHtmlBody());
+        $this->assertCount(1, $imagenes);
+        $this->assertSame(
+            ['https://example.com/marca/sello-correo.png', '72', '72', 'doc-logo', 'Logo de Confitería de prueba'],
+            [$imagenes[0]->getAttribute('src'), $imagenes[0]->getAttribute('width'), $imagenes[0]->getAttribute('height'), $imagenes[0]->getAttribute('class'), $imagenes[0]->getAttribute('alt')],
+        );
+        // En su celda de 72 px, con las reglas del tema (a 64 o menos, Gmail oscuro lo invierte).
+        $this->assertMatchesRegularExpression('/<td class="doc-logo-cell" width="72"[^>]*>\s*<img src="https:\/\/example\.com\/marca\/sello-correo\.png" class="doc-logo" width="72" height="72"[^>]*style="[^"]*width: 72px/', (string) $mensaje->getHtmlBody());
+        $this->assertSinImagenesAdjuntas($mensaje);
+        $this->assertSame([], $mensaje->getAttachments());
+    }
+
+    public function test_sin_direccion_o_si_no_es_https_el_correo_sale_sin_logo(): void
+    {
+        $this->assertFileExists((string) config('dte.pdf.logo_path'), 'hay logo en el sistema, y aun así no va');
+        foreach ([null, '', 'sello.png', 'http://example.com/marca/sello-correo.png', 'javascript:alert(1)', 'https://', ['https://example.com/x.png']] as $logo) {
+            $mensaje = $this->conLogo($logo);
+            $html = (string) $mensaje->getHtmlBody();
+
+            $this->assertSame([], $this->imagenes($html), json_encode($logo));
+            $this->assertStringNotContainsString('doc-logo-cell', $html, json_encode($logo));
+            $this->assertStringContainsString('Confitería de prueba', $html);
+            $this->assertSinImagenesAdjuntas($mensaje);
+        }
+    }
+
+    public function test_la_direccion_del_logo_sale_escapada(): void
+    {
+        $url = 'https://example.com/marca/sello.png?v=1&t="><script>alert(1)</script>';
+        $mensaje = $this->conLogo($url);
+        $html = (string) $mensaje->getHtmlBody();
+
+        // Se lee entera como la dirección de la imagen: no corta el atributo ni agrega etiquetas
+        // (al pasar los estilos a línea, la comilla puede quedar como %22, que es lo mismo).
+        $imagenes = $this->imagenes($html);
+        $this->assertCount(1, $imagenes);
+        $this->assertContains($imagenes[0]->getAttribute('src'), [$url, str_replace('"', '%22', $url)]);
+        $this->assertSame('72', $imagenes[0]->getAttribute('width'));
+        $this->assertStringNotContainsString('"><script>', $html);
+        $this->assertStringNotContainsString('?v=1&t=', $html);
     }
 
     // ══════════════════════════════ los demás correos no cambian
