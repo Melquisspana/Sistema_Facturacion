@@ -50,9 +50,8 @@ use Illuminate\Support\Collection;
  * Facturación), y es lo que frena a la fábrica al deshacer ese envío; cómo va la facturación
  * del pedido, {@see FacturarPedido::estado()}. Los nombres de siempre del modelo
  * (`PedidoSala::estaPorMandar()`, `enParte()`, `fabricaEmpezo()` y el scope `porMandar()`)
- * quedan y llaman acá.
- * Los textos que ya tenían su constante la conservan donde estaba (`PedidosSala::EN_FABRICA`,
- * `PedidosOficina::FACTURADO`…): los nombran las pruebas.
+ * quedan y llaman acá. Los textos que ya tenían su constante la conservan donde estaba
+ * (`PedidosSala::EN_FABRICA`, `PedidosOficina::FACTURADO`…): los nombran las pruebas.
  *
  * VARIANTES. Donde hoy dos lugares no dicen lo mismo, se conserva así y cada una lleva su
  * nombre; la parte 3 las une:
