@@ -15,17 +15,18 @@ use App\Models\Producto;
 use App\Models\SalidaRuta;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
+use App\Services\Rutas\ResumenDiarioPedidos;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 /**
- * Parte 1 del 30/11/2026: pruebas que fijan las reglas de HOY del pedido de sala, antes de
- * juntarlas en un solo módulo (partes 2 y 3). No cambian nada de la aplicación. Lo marcado
- * «cambia en la parte 3 (P#)» es una diferencia que Melqui ya decidió dar vuelta; lo marcado
- * «posible error» se dejó como funciona hoy para que alguien lo decida.
+ * Parte 1 del 30/11/2026: pruebas que fijan las reglas del pedido de sala, antes de juntarlas
+ * en un solo módulo (partes 2 y 3). Lo marcado «parte 3 (P#)» es lo que Melqui dio vuelta el
+ * 30/11/2026 y ya pide lo nuevo; lo que en la parte 1 era «posible error», también.
  *
  * Acá, la oficina: corregir (la sala y las cantidades) y anular, en cada estado. Quién puede
  * (Facturación, el jefe de vendedores y el administrador; no Jefatura, ni el vendedor, ni la PC
@@ -197,14 +198,14 @@ class ReglasOficinaTest extends TestCase
     }
 
     /**
-     * Lo que falta y no va: la PC de pedidos lo cierra con «No mandar lo que falta» y el faltante
-     * queda (la «F» en la hoja, «Mandar lo que faltó» en «Hechos»); la oficina bajando lo pedido a
-     * lo mandado lo hace desaparecer (sin «F» y sin nada que reabrir). El correo diario no se mira
-     * acá: lo está cambiando otro trabajo.
+     * Lo que falta y no va (P4, 30/11/2026): «No mandar lo que falta» de la oficina queda igual
+     * que el de la PC de pedidos. Lo pedido no baja: el faltante queda a la vista («pidió 10,
+     * llegó 6, faltó 4», con su «F»), sale en «Cerrados con faltantes» y en el correo del día con
+     * su motivo, y la fábrica lo reabre con «Mandar lo que faltó».
      */
-    public function test_p4_no_mandar_lo_que_falta_deja_el_faltante_y_la_oficina_lo_borra(): void
+    public function test_p4_no_mandar_lo_que_falta_desde_la_oficina_deja_el_faltante_como_la_fabrica(): void
     {
-        // cambia en la parte 3 (P4)
+        // parte 3 (P4): la oficina tiene su propio «No mandar lo que falta», con la regla de la fábrica.
         $fabrica = $this->pedido();
         $oficina = $this->pedido(sala: $this->otraSala);
         foreach ([$fabrica, $oficina] as $pedido) {
@@ -213,27 +214,68 @@ class ReglasOficinaTest extends TestCase
 
         $this->actingAs($this->fabrica)->patch(route('fabrica.pedidos.cerrar', $fabrica), ['version' => $this->version($fabrica), 'motivo' => 'No hay galletas'])
             ->assertSessionHas('status', 'Lo que falta del pedido de Súper Ficticio Centro no se manda.');
-        $this->actingAs($this->oficina)->corregir($oficina, [$this->galleta->id => '6'])->assertSessionHasNoErrors();
+        $this->actingAs($this->oficina)->get(route('rutas.pedidos.show', $oficina))->assertOk()
+            ->assertSee(route('rutas.pedidos.no-mandar', $oficina), false);
+        $this->get(route('rutas.pedidos.no-mandar', $oficina))->assertOk()->assertSee('Pidió 10 · llegó 6 · falta 4');
+        $this->patch(route('rutas.pedidos.no-mandar.guardar', $oficina), ['version' => $this->version($oficina), 'motivo' => 'No hay galletas'])
+            ->assertSessionHasNoErrors()->assertRedirect(route('rutas.pedidos.show', $oficina))
+            ->assertSessionHas('status', 'Lo que falta del pedido de «Tienda Inventada Norte» no se manda.');
 
-        $fabrica->refresh();
-        $oficina->refresh();
-        $this->assertSame([EstadoPedidoSala::Enviado, EstadoPedidoSala::Enviado], [$fabrica->estado, $oficina->estado]);
-        $this->assertSame(['10.0000', '6.0000'], [$this->cantidad($fabrica, $this->galleta), $this->cantidad($oficina, $this->galleta)]);
         $cargar = fn (PedidoSala $p) => PedidoSala::with('lineas.envioLineasVigentes')->findOrFail($p->id);
-        $this->assertTrue($cargar($fabrica)->faltaAlgo());
-        $this->assertFalse($cargar($oficina)->faltaAlgo());
+        foreach (['Súper Ficticio Centro' => $fabrica, 'Tienda Inventada Norte' => $oficina] as $sala => $pedido) {
+            $this->assertSame([EstadoPedidoSala::Enviado, '10.0000'], [$pedido->refresh()->estado, $this->cantidad($pedido, $this->galleta)], $sala);
+            $this->assertTrue($cargar($pedido)->faltaAlgo(), $sala);
+            $this->assertTrue($this->fabrica->can('reabrir', $cargar($pedido)), $sala);
+            $this->get(route('rutas.pedidos.hoja', $pedido))->assertOk()
+                ->assertSeeInOrder(['Galleta de prueba', '10', '6', 'aria-label="Faltó"', '4'], false);
+        }
+        $this->assertSame([$fabrica->id => 'No hay galletas', $oficina->id => 'No hay galletas'], app(PedidosFabrica::class)->motivosDeCierre([$fabrica->id, $oficina->id]));
+        $correo = app(ResumenDiarioPedidos::class)->contenido(Carbon::parse(self::HOY), now()->addMinute())['salas'];
+        foreach (['Súper Ficticio Centro', 'Tienda Inventada Norte'] as $sala) {
+            $this->assertSame('No hay galletas', $correo[$sala]['cerrados'][0]['motivo'], $sala);
+            $this->assertSame([['Galleta de prueba', '4']], array_map(fn (array $p) => [$p['nombre'], $p['cantidad']], $correo[$sala]['cerrados'][0]['productos']), $sala);
+        }
 
-        $this->get(route('rutas.pedidos.hoja', $fabrica))->assertOk()->assertSee('aria-label="Faltó"', false);
-        $this->get(route('rutas.pedidos.hoja', $oficina))->assertOk()->assertDontSee('aria-label="Faltó"', false);
-
-        $this->assertTrue($this->fabrica->can('reabrir', $cargar($fabrica)));
-        $this->assertFalse($this->fabrica->can('reabrir', $cargar($oficina)));
         $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.index', ['ver' => 'hechos']))->assertOk()
             ->assertSee(route('fabrica.pedidos.reabrir', $fabrica), false)
-            ->assertDontSee(route('fabrica.pedidos.reabrir', $oficina), false);
-        $this->patch(route('fabrica.pedidos.reabrir', $oficina))->assertForbidden();
-        $this->patch(route('fabrica.pedidos.reabrir', $fabrica))->assertSessionHasNoErrors();
-        $this->assertSame(EstadoPedidoSala::Parcial, $fabrica->refresh()->estado);
+            ->assertSee(route('fabrica.pedidos.reabrir', $oficina), false);
+        $this->patch(route('fabrica.pedidos.reabrir', $oficina))->assertSessionHasNoErrors();
+        $this->assertSame(EstadoPedidoSala::Parcial, $oficina->refresh()->estado);
+    }
+
+    /**
+     * P4: el «No mandar lo que falta» de la oficina tiene los permisos de «Corregir» y la regla de
+     * la fábrica. Solo con algo ya mandado y lo demás por mandar (el resto en «Terminados»
+     * también); sin nada mandado es «Anular»; cerrado, ya está. El motivo es obligatorio.
+     */
+    public function test_p4_quien_y_cuando_no_manda_lo_que_falta_la_oficina(): void
+    {
+        $pedido = $this->llevarA($this->pedido(), EstadoPedidoSala::Parcial);
+        $cerrar = fn (PedidoSala $p, string $motivo = 'No hay canillas') => $this->patch(route('rutas.pedidos.no-mandar.guardar', $p), ['version' => $this->version($p), 'motivo' => $motivo]);
+
+        foreach (['vendedor', 'jefatura', 'fabrica'] as $rol) {
+            $this->actingAs($this->usuario($rol, ficha: $rol !== 'fabrica'));
+            $this->get(route('rutas.pedidos.no-mandar', $pedido))->assertForbidden();
+            $cerrar($pedido)->assertForbidden();
+        }
+        $this->actingAs($this->oficina);
+        $cerrar($pedido, '')->assertSessionHasErrors(['motivo' => 'Escribí por qué no se manda lo que falta.']);
+        $this->assertSame(EstadoPedidoSala::Parcial, $pedido->refresh()->estado);
+
+        $pendiente = $this->pedido(sala: $this->nuevaSala('Sala Pendiente'));
+        $this->get(route('rutas.pedidos.show', $pendiente))->assertOk()->assertDontSee(route('rutas.pedidos.no-mandar', $pendiente), false);
+        $this->get(route('rutas.pedidos.no-mandar', $pendiente))->assertRedirect(route('rutas.pedidos.show', $pendiente))
+            ->assertSessionHas('error', PedidosOficina::NADA_SALIO);
+        $cerrar($pendiente)->assertSessionHasErrors(['pedido' => PedidosOficina::NADA_SALIO]);
+        $mandado = $this->llevarA($this->pedido(sala: $this->nuevaSala('Sala Mandada')), EstadoPedidoSala::Enviado);
+        $cerrar($mandado)->assertSessionHasErrors(['pedido' => PedidosFabrica::CERRADO]);
+
+        $resto = $this->listoResto($this->pedido(sala: $this->nuevaSala('Sala Resto')));
+        $cerrar($resto)->assertSessionHasNoErrors();
+        $cerrar($pedido)->assertSessionHasNoErrors();
+        $this->assertSame([EstadoPedidoSala::Enviado, EstadoPedidoSala::Enviado, EstadoPedidoSala::Registrado, EstadoPedidoSala::Enviado],
+            [$resto->refresh()->estado, $pedido->refresh()->estado, $pendiente->refresh()->estado, $mandado->refresh()->estado]);
+        $this->assertSame(2, Activity::where('description', PedidosFabrica::AUDITORIA_LO_QUE_FALTA)->where('causer_id', $this->oficina->id)->count());
     }
 
     /**

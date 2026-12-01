@@ -88,7 +88,7 @@
                     <h2 id="productos-titulo" class="text-base font-semibold text-gray-800">Productos</h2>
                     <p class="mt-1 text-xs text-gray-500">
                         {{ $porMandar
-                            ? 'Cambiá lo que pide la sala. No puede quedar en menos de lo que ya se mandó. Para que no se traiga lo que falta, dejalo en lo mandado. Para quitar un producto que no se mandó, poné 0.'
+                            ? 'Cambiá lo que pide la sala. No puede quedar en menos de lo que ya se mandó. Para quitar un producto que no se mandó, poné 0. Si lo que falta no se va a mandar, usá «No mandar lo que falta» en el pedido.'
                             : 'El pedido ya está cerrado: las cantidades ya no se corrigen. Sí se puede cambiar la sala.' }}
                     </p>
                     <ul class="mt-2 divide-y divide-gray-100">

@@ -55,8 +55,6 @@ use Illuminate\Support\Collection;
  *
  * VARIANTES. Donde hoy dos lugares no dicen lo mismo, se conserva así y cada una lleva su
  * nombre; la parte 3 las une:
- *  - P4: «No mandar lo que falta» de la fábrica cierra con el faltante ({@see estadoSegunEnvios()}
- *    con `cerrar`); la oficina, bajando cada producto a lo mandado, lo borra ({@see PedidosOficina}).
  *  - P5: la oficina que cambia solo la sala de una caja en «Terminados» la deja ahí ({@see PedidosOficina}).
  *  - P6: con un envío facturado, la oficina no toca nada ({@see porQueNoCorrigeLaOficina()});
  *    la fábrica solo deja de tocar ese envío ({@see PedidoSalaEnvio::estaFacturado()}).
@@ -424,5 +422,20 @@ final class ReglasPedidoSala
     {
         return self::porQueNoCorrigeLaOficina($pedido)
             ?? ($pedido->envios->whereNull('anulado_en')->isNotEmpty() ? PedidosOficina::CON_ENVIO : null);
+    }
+
+    /**
+     * Por qué la oficina no cierra lo que falta («No mandar lo que falta», P4), o null: lo de
+     * {@see porQueNoCorrigeLaOficina()}, que no salió nada (eso es «Anular») o que ya está
+     * cerrado. Se cierra lo mandado en parte, también el resto que espera en «Terminados»,
+     * como en la fábrica. Con `envios.dte` cargados.
+     */
+    public static function porQueNoCierraLaOficina(PedidoSala $pedido): ?string
+    {
+        return self::porQueNoCorrigeLaOficina($pedido) ?? match (true) {
+            self::enParte($pedido) => null,
+            self::porMandar($pedido) => PedidosOficina::NADA_SALIO,
+            default => PedidosFabrica::CERRADO,
+        };
     }
 }

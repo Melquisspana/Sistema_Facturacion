@@ -14,6 +14,7 @@ use App\Services\Rutas\FacturarPedido;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\PedidosSala;
+use App\Services\Rutas\ReglasPedidoSala;
 use App\Support\OrdenCompra;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -217,6 +218,38 @@ class PedidoSalaController extends Controller
         $oficina->anular($pedido, $datos['version'], $datos['motivo'], $request->user());
 
         return redirect()->route('rutas.pedidos.show', $pedido)->with('status', 'Pedido de «'.$pedido->nombreSala().'» anulado.');
+    }
+
+    /**
+     * «No mandar lo que falta» (30/11/2026, P4): el motivo, con lo que falta a la vista. Si no
+     * se puede, de vuelta al pedido con el porqué.
+     */
+    public function confirmarNoMandar(PedidoSala $pedido, PedidosFabrica $fabrica): View|RedirectResponse
+    {
+        Gate::authorize('corregirEnOficina', $pedido);
+        $pedido = $this->paraFormulario($pedido, $fabrica);
+        if (($porQue = ReglasPedidoSala::porQueNoCierraLaOficina($pedido)) !== null) {
+            return redirect()->route('rutas.pedidos.show', $pedido)->with('error', $porQue);
+        }
+
+        return view('rutas.pedidos.no-mandar', ['pedido' => $pedido]);
+    }
+
+    public function noMandar(Request $request, PedidoSala $pedido, PedidosOficina $oficina): RedirectResponse
+    {
+        Gate::authorize('corregirEnOficina', $pedido);
+        $datos = $request->validate([
+            'version' => ['required', 'string', 'size:64'],
+            'motivo' => ['required', 'string', 'max:200'],
+        ], [
+            'version.*' => 'Volvé a abrir el pedido y probá de nuevo.',
+            'motivo.required' => 'Escribí por qué no se manda lo que falta.',
+            'motivo.string' => 'Escribí por qué no se manda lo que falta.',
+            'motivo.max' => PedidosFabrica::MOTIVO_LARGO,
+        ]);
+        $oficina->noMandarLoQueFalta($pedido, $datos['version'], $datos['motivo'], $request->user());
+
+        return redirect()->route('rutas.pedidos.show', $pedido)->with('status', 'Lo que falta del pedido de «'.$pedido->nombreSala().'» no se manda.');
     }
 
     /** Con lo que piden los formularios: las líneas con lo mandado, los envíos con su CCF y la versión. */

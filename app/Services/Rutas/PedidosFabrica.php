@@ -637,29 +637,39 @@ class PedidosFabrica
             $this->cargarBloqueado($pedido);
             $this->exigirVersion($pedido, $version);
 
-            $anterior = $pedido->estado;
-            // Lo marcado y no mandado se descarta; el motivo oficial (el del último envío) queda.
-            foreach ($pedido->lineas as $linea) {
-                $linea->update(['va_borrador' => null, 'motivo_borrador' => null]);
-            }
-            // Con envíos queda mandado y con su faltante; la oficina, bajando a lo mandado, lo
-            // borra (PedidosOficina): la parte 3 las une (P4).
-            $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido, cerrar: true), 'armando_desde' => null, 'armando_por' => null, 'armando_sigue' => false]);
-
-            $propiedades = ['estado_anterior' => $anterior->value, 'estado_nuevo' => $pedido->estado->value, 'motivo' => $motivo];
-            if ($pedido->estado === EstadoPedidoSala::NoSeTrae) {
-                activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)->withProperties($propiedades)
-                    ->log(self::AUDITORIA_NO_SE_TRAE);
-            } else {
-                activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
-                    ->withProperties($propiedades + ['faltantes' => $pedido->lineas->filter->tienePendiente()->map(fn ($l) => [
-                        'producto_id' => $l->producto_id, 'pendiente' => $l->pendiente(),
-                    ])->values()->all()])
-                    ->log(self::AUDITORIA_LO_QUE_FALTA);
-            }
-
-            return $pedido->estado;
+            return $this->cerrarBloqueado($pedido, $usuario, $motivo);
         }, 3);
+    }
+
+    /**
+     * El cierre, con el pedido ya bloqueado y cargado (pedido → líneas → envíos) y revisado por
+     * quien llama: lo marcado y no mandado se descarta (el motivo oficial, el del último envío,
+     * queda) y el pedido queda «No se trae» sin envíos o mandado con su faltante a la vista, con
+     * la auditoría que leen «Hechos», el correo diario y reabrir. Es el de {@see cerrar()} y el de
+     * «No mandar lo que falta» de la oficina ({@see PedidosOficina::noMandarLoQueFalta()}, P4):
+     * la misma regla desde los dos lados.
+     */
+    public function cerrarBloqueado(PedidoSala $pedido, User $usuario, string $motivo): EstadoPedidoSala
+    {
+        $anterior = $pedido->estado;
+        foreach ($pedido->lineas as $linea) {
+            $linea->update(['va_borrador' => null, 'motivo_borrador' => null]);
+        }
+        $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido, cerrar: true), 'armando_desde' => null, 'armando_por' => null, 'armando_sigue' => false]);
+
+        $propiedades = ['estado_anterior' => $anterior->value, 'estado_nuevo' => $pedido->estado->value, 'motivo' => $motivo];
+        if ($pedido->estado === EstadoPedidoSala::NoSeTrae) {
+            activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)->withProperties($propiedades)
+                ->log(self::AUDITORIA_NO_SE_TRAE);
+        } else {
+            activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
+                ->withProperties($propiedades + ['faltantes' => $pedido->lineas->filter->tienePendiente()->map(fn ($l) => [
+                    'producto_id' => $l->producto_id, 'pendiente' => $l->pendiente(),
+                ])->values()->all()])
+                ->log(self::AUDITORIA_LO_QUE_FALTA);
+        }
+
+        return $pedido->estado;
     }
 
     /**
