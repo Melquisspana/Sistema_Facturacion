@@ -72,10 +72,32 @@ class PlanillaAnticipo extends Model
             ->sum(fn ($v) => Dinero::centavos((string) $v));
     }
 
-    /** Lo que todavía queda por recuperar, en centavos. Nunca negativo. */
+    /**
+     * Lo que todavía queda por recuperar, en centavos. Nunca negativo.
+     *
+     * LA ÚNICA REGLA de «cuánto le queda por devolver»: la usan el comprobante, la lista
+     * de anticipos y la planilla. Un anticipo cuyo pago se revirtió no es dinero
+     * entregado y no deja nada por devolver.
+     */
     public function pendiente(bool $bloquear = false): int
     {
+        if ($this->pagoRevertido($bloquear)) {
+            return 0;
+        }
+
         return max(Dinero::centavos((string) $this->importe) - $this->recuperado($bloquear), 0);
+    }
+
+    /**
+     * ¿Salió por un pago de Gastos que después se revirtió? Se lee de la base, no de la
+     * relación cargada: el pago pudo revertirse mientras tanto.
+     */
+    public function pagoRevertido(bool $bloquear = false): bool
+    {
+        return $this->pago_id !== null && ! Pago::whereKey($this->pago_id)
+            ->whereNull('revertido_at')
+            ->when($bloquear, fn ($q) => $q->lockForUpdate())
+            ->exists();
     }
 
     /** ¿De dónde salió el dinero? Solo para mostrarlo. */

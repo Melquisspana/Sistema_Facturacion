@@ -6,6 +6,7 @@ use App\Models\Gastos\Gasto;
 use App\Models\Gastos\Pago;
 use App\Models\Planilla\Planilla;
 use App\Models\Planilla\PlanillaAnticipo;
+use App\Models\Planilla\PlanillaConcepto;
 use App\Models\Planilla\PlanillaDetalle;
 use App\Models\Planilla\PlanillaObligacionTercero;
 use App\Models\User;
@@ -68,7 +69,93 @@ final class ConfirmarPlanilla
         private VacacionesAnuales $vacaciones,
     ) {}
 
-    public function confirmar(User $usuario, Planilla $planilla): Planilla
+    /**
+     * Lo que va a quedar al confirmar, sin dejar nada hecho: la misma puesta al día de
+     * ISSS, AFP y renta que hace {@see confirmar()}, con los mismos candados y deshecha al
+     * final. Es lo que se le muestra a la persona antes de «Sí, generar», con la huella de
+     * esos importes: confirmar con otra huella no genera ({@see huella()}).
+     *
+     * @return array{planilla: Planilla, personas: array<int, array{nombre: string, a_pagar: int, nota: ?string}>, resumen: array<string, int>, avisos: array<int, string>, reparos: array<int, string>, huella: string}
+     */
+    public function revisar(User $usuario, Planilla $planilla): array
+    {
+        abort_unless($usuario->activo && $usuario->can('planilla.gestionar'), 403);
+        abort_unless($usuario->can('planilla.salarios'), 403);
+
+        $personas = PlanillaDetalle::where('planilla_id', $planilla->id)->pluck('planilla_empleado_id')->map(fn ($id) => (int) $id)->all();
+
+        DB::beginTransaction();
+
+        try {
+            // El orden de {@see confirmar()}: las fichas, después la planilla.
+            if ($planilla->clase === 'aguinaldo') {
+                $this->preparar->bloquearPersonasDelAguinaldo();
+            } else {
+                $this->preparar->bloquearFichas($personas);
+            }
+
+            $planilla = Planilla::whereKey($planilla->id)->lockForUpdate()->firstOrFail();
+            $planilla->load('detalles.conceptos', 'detalles.empleado', 'individual');
+
+            if ($planilla->clase !== 'aguinaldo' && array_diff($planilla->detalles->pluck('planilla_empleado_id')->all(), $personas) !== []) {
+                throw ValidationException::withMessages(['planilla' => 'Cambiaron las personas de la planilla mientras se revisaba. Intentá de nuevo.']);
+            }
+
+            if ($planilla->borrador()) {
+                $this->preparar->actualizarDescuentosDeLey($usuario, $planilla);
+                $planilla->load('detalles.conceptos', 'detalles.empleado', 'individual');
+            }
+
+            $personas = [];
+            foreach ($planilla->detalles as $detalle) {
+                /** @var PlanillaDetalle $detalle */
+                $personas[] = ['nombre' => $detalle->nombre_snapshot, 'a_pagar' => $this->totales->deDetalle($detalle)['a_pagar'], 'nota' => $detalle->observaciones];
+            }
+
+            return [
+                'planilla' => $planilla,
+                'personas' => $personas,
+                'resumen' => $this->totales->dePlanilla($planilla),
+                'avisos' => $this->preparar->avisosParaConfirmar($planilla, true),
+                'reparos' => $this->preparar->reparosParaConfirmar($planilla),
+                'huella' => $this->huella($planilla),
+            ];
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    /**
+     * Los importes que se confirman, resumidos: quién, cuánto y cada ingreso y descuento con
+     * su destino. Si algo de eso cambia entre que se muestra y se confirma (otro pago del
+     * mes, otra pestaña), la huella cambia y no se genera.
+     */
+    public function huella(Planilla $planilla): string
+    {
+        $c = fn ($valor) => Dinero::centavos((string) $valor);
+        $lineas = [];
+
+        foreach ($planilla->detalles as $detalle) {
+            /** @var PlanillaDetalle $detalle */
+            $conceptos = [];
+            foreach ($detalle->conceptos as $x) {
+                /** @var PlanillaConcepto $x */
+                $conceptos[] = [$x->tipo, $x->ley, $c($x->importe), $x->destino, $x->tercero, $x->planilla_anticipo_id === null ? null : (int) $x->planilla_anticipo_id];
+            }
+
+            $lineas[(int) $detalle->planilla_empleado_id] = [$c($detalle->salario), $c($detalle->total_ingresos), $c($detalle->descuentos), $c($detalle->a_pagar), $conceptos];
+        }
+
+        ksort($lineas);
+
+        return hash('sha256', json_encode([$planilla->id, $planilla->moneda, $lineas], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * `$huella`, si viene, es la de lo que se le mostró a la persona ({@see revisar()}): si lo
+     * que se va a confirmar ya no es eso, no se genera nada y se avisa.
+     */
+    public function confirmar(User $usuario, Planilla $planilla, ?string $huella = null): Planilla
     {
         abort_unless($usuario->activo && $usuario->can('planilla.gestionar'), 403);
         abort_unless($usuario->can('planilla.salarios'), 403);
@@ -78,7 +165,7 @@ final class ConfirmarPlanilla
         $quienes = fn (): array => PlanillaDetalle::where('planilla_id', $planilla->id)->pluck('planilla_empleado_id')->map(fn ($id) => (int) $id)->all();
 
         try {
-            return $this->preparar->conCandados(function (array $personas) use ($usuario, $planilla) {
+            return $this->preparar->conCandados(function (array $personas) use ($usuario, $planilla, $huella) {
                 // Un aguinaldo se confirma con las fichas bloqueadas, y antes de leer nada:
                 // así la revisión de «ya cobró el aguinaldo del año» ve el que otra pantalla
                 // acaba de confirmar. Primero las fichas y después la planilla, el mismo
@@ -122,6 +209,13 @@ final class ConfirmarPlanilla
 
                 if ($reparos = $this->preparar->reparosParaConfirmar($planilla)) {
                     throw ValidationException::withMessages(['reparos' => $reparos]);
+                }
+
+                // Lo que se confirma es lo que se mostró. La transacción se deshace: no queda nada.
+                if ($huella !== null && ! hash_equals($this->huella($planilla), $huella)) {
+                    throw ValidationException::withMessages(['huella' => 'Los importes cambiaron desde que los viste'
+                        .' (otro pago del mes o un cambio guardado en otra pantalla): ahora el total a pagar es '
+                        .$planilla->moneda.' '.Dinero::mostrar($this->totales->dePlanilla($planilla)['a_pagar']).'. Revisalo y generá de nuevo.']);
                 }
 
                 $this->comprobarAnticipos($planilla);

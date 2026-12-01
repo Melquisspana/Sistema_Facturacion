@@ -35,6 +35,7 @@ use Tests\TestCase;
  */
 class VacacionesPlanillaTest extends TestCase
 {
+    use GeneraDesdePreparar;
     use RefreshDatabase;
 
     private User $actor;
@@ -657,7 +658,7 @@ class VacacionesPlanillaTest extends TestCase
 
         // Un borrador viejo que ya tenía fechas: al confirmar se escribe el calculado.
         $this->linea($borrador, $ana)->update(['periodo_desde' => '2019-01-01', 'periodo_hasta' => '2019-12-31']);
-        $this->actingAs($this->actor)->post(route('planilla.confirmar', $borrador))->assertSessionHasNoErrors();
+        $this->confirmarLoRevisado($this->actor, $borrador)->assertSessionHasNoErrors();
 
         $linea = $this->linea($borrador, $ana);
         $this->assertSame('confirmada', $borrador->fresh()->estado);

@@ -32,9 +32,6 @@
     $deEsto = $vacaciones ? 'de este pago' : 'de esta quincena';
     // En un pago individual el monto es su ingreso («Vacaciones», «Indemnización»): esa columna lo dice.
     $extras = $vacaciones ? Planilla::CLASES[$planilla->clase] : 'Extras';
-    $pregunta = $vacaciones
-        ? '¿Generar '.(str_starts_with($planilla->nombreDelPago(), 'Prestación') ? 'la ' : 'el ').lcfirst($planilla->nombreDelPago()).'? '
-        : '¿Generar la planilla '.$planilla->periodo.'? ';
 
     $disponiblesJs = $disponibles->map(fn ($e) => [
         'id' => $e->id, 'nombre' => $e->nombre, 'cargo' => $e->cargo,
@@ -80,10 +77,10 @@
                 Al generar queda lo que se le debe a cada persona, y sale la hoja para firmar.
             </p>
 
-            {{-- Generar es la única salida: guarda lo escrito y confirma. La pregunta lleva
-                 las personas y el total que se ven en la pantalla en ese momento. --}}
+            {{-- Generar es la única salida: guarda lo escrito y lleva a la confirmación, con las
+                 personas y el total que calcula el servidor. Ese total es el que se confirma: la
+                 suma de esta pantalla no recalcula ISSS, AFP ni renta. --}}
             <form method="POST" action="{{ route('planilla.guardar', $planilla) }}"
-                  x-on:submit="if (! confirm(@js($pregunta) + 'Son ' + (@js($vacaciones) ? '' : lineas.length + ' personas y ') + @js($planilla->moneda) + ' ' + m(suma('aPagar')) + ' a pagar. Después ya no se edita.')) $event.preventDefault()"
                   x-data="{
                       lineas: @js($lineasIniciales),
                       disponibles: @js($disponiblesJs),
@@ -231,7 +228,8 @@
 
                     <p class="mt-2 text-xs text-gray-500">
                         El <strong>total de ingresos</strong> es lo que cuesta la planilla; lo que se entrega a
-                        terceros ya está dentro de los descuentos.
+                        terceros ya está dentro de los descuentos. Mientras escribís, ISSS, AFP y renta quedan
+                        como estaban: se recalculan al generar, y antes de confirmar ves el total que queda.
                     </p>
                 </section>
 

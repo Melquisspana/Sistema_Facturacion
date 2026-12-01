@@ -348,6 +348,41 @@ class QuincenaSimplificadaTest extends TestCase
         $this->assertSame(0, $resta['vigentes']->count());
     }
 
+    /**
+     * Un adelanto cuyo pago se revirtió no es dinero entregado: no queda nada por
+     * devolver. El comprobante, la lista de anticipos y la planilla lo dicen igual. Antes,
+     * el papel firmado decía 40 + 30 = 70 por descontar y la quincena solo dejaba 30.
+     */
+    public function test_un_adelanto_con_el_pago_revertido_no_queda_por_devolver_en_ningun_lado(): void
+    {
+        $u = $this->gestor();
+        $nubia = $this->persona($u, 'Nubia Ficción', '10123456-4', '165.00', '2026-01-01');
+
+        $revertido = $this->adelanto($u, $nubia, '40.00', '2026-09-05');
+        app(RegistrarPago::class)->revertir($u, $revertido->pago, 'Se registró en la caja equivocada.');
+        $nuevo = $this->adelanto($u, $nubia, '30.00', '2026-09-12');
+
+        $this->assertSame(0, $revertido->fresh()->pendiente(), 'Ese dinero no se entregó.');
+
+        // El comprobante del nuevo: 0 anterior + 30 de hoy = 30, no 70.
+        $resta = app(ComprobanteAdelanto::class)->resta($nubia, $nuevo);
+        $this->assertSame(0, $resta['pendiente_anterior']);
+        $this->assertSame(3000, $resta['nuevo_saldo']);
+        $this->assertSame(0, $resta['vigentes']->count());
+        $this->assertSame(3000, app(ComprobanteAdelanto::class)->saldoPendiente($nubia));
+
+        $this->actingAs($u)->get(route('planilla.anticipos.comprobante', $nuevo))
+            ->assertOk()->assertDontSee('70.00');
+
+        // La planilla ofrece descontar lo mismo que dice el papel.
+        $this->assertSame(3000, app(RegistrarAnticipo::class)->disponibles($nubia)->sum(fn ($a) => $a->pendiente()));
+
+        // La lista: el revertido dice que no queda nada y por qué.
+        $this->actingAs($u)->get(route('planilla.anticipos'))
+            ->assertOk()
+            ->assertSeeInOrder(['USD 30.00', '0.00', '30.00', 'Pago revertido', 'USD 40.00', '0.00', '0.00']);
+    }
+
     public function test_entregar_un_adelanto_registra_el_dinero_una_sola_vez(): void
     {
         $u = $this->gestor();

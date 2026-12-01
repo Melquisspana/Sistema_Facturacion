@@ -12,7 +12,6 @@ use App\Services\Gastos\Dinero;
 use App\Services\Planilla\AnularPlanilla;
 use App\Services\Planilla\BorrarPlanilla;
 use App\Services\Planilla\ComprobanteAdelanto;
-use App\Services\Planilla\ConfirmarPlanilla;
 use App\Services\Planilla\EstadoPlanilla;
 use App\Services\Planilla\IdentidadNegocio;
 use App\Services\Planilla\IndemnizacionBaja;
@@ -85,15 +84,6 @@ class PlanillaFlujoController extends Controller
 
         return redirect()->route('planilla.index')->with('planilla.aviso', $nombre
             .' con todo lo que había creado. Los anticipos que descontaba volvieron a tener su saldo.');
-    }
-
-    public function confirmar(Request $request, Planilla $planilla, ConfirmarPlanilla $confirmar)
-    {
-        $confirmar->confirmar($request->user(), $planilla);
-
-        return redirect()
-            ->route('planilla.show', $planilla)
-            ->with('planilla.aviso', 'Planilla confirmada. Se crearon las obligaciones con cada persona y con los terceros, una sola vez.');
     }
 
     public function anular(Request $request, Planilla $planilla, AnularPlanilla $anular)

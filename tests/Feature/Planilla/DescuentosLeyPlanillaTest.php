@@ -3,6 +3,7 @@
 namespace Tests\Feature\Planilla;
 
 use App\Enums\PermisoSistema;
+use App\Models\Gastos\Gasto;
 use App\Models\Planilla\Planilla;
 use App\Models\Planilla\PlanillaDetalle;
 use App\Models\Planilla\PlanillaEmpleado;
@@ -143,6 +144,96 @@ class DescuentosLeyPlanillaTest extends TestCase
         $this->assertSame('7.77', (string) $isss->importe);
         $this->assertSame('9.00', (string) $isss->importe_calculado);
         $this->assertSame(1, Activity::where('description', 'corrigió a mano un descuento de ley')->count());
+    }
+
+    /** La línea guardada con el ISSS corregido a mano y lo demás como lo propuso el sistema. */
+    private function conIsssCorregido(Planilla $planilla, PlanillaEmpleado $e, string $isss): void
+    {
+        $linea = $this->linea($this->detalleDe($planilla, $e));
+        $i = array_search('isss', array_column($linea['conceptos'], 'ley'), true);
+        $linea['conceptos'][$i]['importe'] = $isss;
+
+        app(PrepararPlanilla::class)->guardarLineas($this->actor, $planilla, [$linea]);
+    }
+
+    public function test_la_renta_de_la_quincena_sale_del_isss_corregido_a_mano(): void
+    {
+        $ana = $this->persona('Ana', true, 'FICTICIO-1', '800.00');
+        $planilla = $this->abrir();
+
+        // Quincena de 400.00: ISSS 12.00, AFP 29.00; gravado 359.00 → 8.83 + 10 % × 84.00 = 17.23.
+        $this->assertSame(['isss' => '12.00', 'afp' => '29.00', 'renta' => '17.23'], $this->importes($this->detalleDe($planilla, $ana)));
+
+        $this->conIsssCorregido($planilla, $ana, '6.00');
+
+        // Se descuentan 6.00 de ISSS: gravado 400 − 6 − 29 = 365.00 → 8.83 + 10 % × 90.00 = 17.83.
+        $this->assertSame(['isss' => '6.00', 'afp' => '29.00', 'renta' => '17.83'], $this->importes($this->detalleDe($planilla, $ana)));
+        $this->assertSame([], app(PrepararPlanilla::class)->reparosParaConfirmar($planilla->fresh()));
+
+        // Confirmar no la vuelve a la cuenta con el ISSS propuesto.
+        app(ConfirmarPlanilla::class)->confirmar($this->actor, $planilla->fresh());
+
+        $this->assertSame(['isss' => '6.00', 'afp' => '29.00', 'renta' => '17.83'], $this->importes($this->detalleDe($planilla, $ana)));
+        $this->assertSame('347.17', (string) $this->detalleDe($planilla, $ana)->a_pagar);
+        $this->assertDatabaseHas('planilla_obligaciones_terceros', ['planilla_id' => $planilla->id, 'tercero' => 'Ministerio de Hacienda', 'importe' => '17.83']);
+    }
+
+    public function test_la_renta_de_la_mensual_sale_del_isss_corregido_a_mano(): void
+    {
+        $ana = $this->persona('Ana', true, 'FICTICIO-1', '800.00');
+        $mes = $this->abrir('mensual');
+
+        // Mensual de 800.00: ISSS 24.00, AFP 58.00; gravado 718.00 → tabla mensual 17.67 + 10 % × 168.00 = 34.47.
+        $this->assertSame(['isss' => '24.00', 'afp' => '58.00', 'renta' => '34.47'], $this->importes($this->detalleDe($mes, $ana)));
+
+        $this->conIsssCorregido($mes, $ana, '12.00');
+
+        // Gravado 800 − 12 − 58 = 730.00 → 17.67 + 10 % × 180.00 = 35.67.
+        $this->assertSame(['isss' => '12.00', 'afp' => '58.00', 'renta' => '35.67'], $this->importes($this->detalleDe($mes, $ana)));
+
+        app(ConfirmarPlanilla::class)->confirmar($this->actor, $mes->fresh());
+
+        $this->assertSame(['isss' => '12.00', 'afp' => '58.00', 'renta' => '35.67'], $this->importes($this->detalleDe($mes, $ana)));
+    }
+
+    /**
+     * Lo confirmado antes de estos arreglos queda como se firmó: ni la renta nueva, ni la
+     * confirmación con huella, ni la quincena que sigue lo recalculan.
+     */
+    public function test_una_planilla_ya_confirmada_no_se_recalcula_ni_se_toca(): void
+    {
+        $ana = $this->persona('Ana', true, 'FICTICIO-1', '800.00');
+        $primera = $this->abrir();
+        $this->conIsssCorregido($primera, $ana, '6.00');
+        app(ConfirmarPlanilla::class)->confirmar($this->actor, $primera->fresh());
+
+        // Como quedó confirmada con la regla de antes: la renta con el ISSS propuesto, 17.23.
+        $detalle = $this->detalleDe($primera, $ana);
+        $detalle->conceptos()->where('ley', 'renta')->update(['importe' => '17.23', 'importe_calculado' => '17.23']);
+        $detalle->update(['descuentos' => '52.23', 'a_pagar' => '347.77']);
+
+        $foto = function () use ($primera, $ana) {
+            $d = $this->detalleDe($primera, $ana);
+            $gastos = PlanillaDetalle::where('planilla_id', $primera->id)->pluck('gasto_id')
+                ->merge(PlanillaObligacionTercero::where('planilla_id', $primera->id)->pluck('gasto_id'));
+
+            return [$this->importes($d), (string) $d->a_pagar, (string) $d->descuentos, $primera->fresh()->estado,
+                Gasto::whereIn('id', $gastos)->orderBy('id')->pluck('importe')->map(fn ($v) => (string) $v)->all()];
+        };
+        $antes = $foto();
+        $this->assertSame(['isss' => '6.00', 'afp' => '29.00', 'renta' => '17.23'], $antes[0]);
+
+        // Verla, imprimirla, un «Sí, generar» repetido con una huella vieja, guardar encima y
+        // generar la quincena siguiente del mismo mes.
+        $this->actingAs($this->actor)->get(route('planilla.show', $primera))->assertOk();
+        $this->actingAs($this->actor)->get(route('planilla.impresos', $primera))->assertOk();
+        $this->actingAs($this->actor)->get(route('planilla.confirmar.revisar', $primera))->assertRedirect(route('planilla.show', $primera));
+        $this->actingAs($this->actor)->post(route('planilla.confirmar', $primera), ['huella' => str_repeat('0', 64)])->assertSessionHasNoErrors();
+        $this->actingAs($this->actor)->put(route('planilla.guardar', $primera), ['lineas' => [$this->linea($this->detalleDe($primera, $ana))]])
+            ->assertSessionHasErrors('estado');
+        app(ConfirmarPlanilla::class)->confirmar($this->actor, $this->abrir('quincenal', 'regular', '2026-11-16')->fresh());
+
+        $this->assertSame($antes, $foto());
     }
 
     public function test_viaticos_no_suman_a_la_base_y_comision_si(): void

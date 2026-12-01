@@ -110,9 +110,9 @@ final class DescuentosLey
         $isss = $this->cotizacion($base, $version['isss'], 'isss', $mes);
         $afp = $this->cotizacion($base, $version['afp'], 'afp', $mes);
 
-        // Un solo pago en el mes (la planilla mensual): la tabla mensual.
-        $tramos = ($mes['pagos'] ?? null) === 1 ? $version['renta']['tramos_mensuales'] : $version['renta']['tramos'];
-        [$renta, $aviso] = $this->renta($base - $isss - $afp, $tramos);
+        // La renta con el ISSS y la AFP propuestos. Si alguien corrige uno a mano, la línea
+        // la vuelve a pedir con lo corregido ({@see rentaDelPago()}).
+        [$renta, $aviso] = $this->renta($base - $isss - $afp, $this->tramosDelPago($version, $mes['pagos'] ?? null));
 
         $avisos = $aviso !== null ? [$aviso] : [];
 
@@ -124,6 +124,38 @@ final class DescuentosLey
             ],
             'avisos' => $avisos,
         ];
+    }
+
+    /**
+     * La renta de un pago sobre lo gravado: lo que cotiza menos el ISSS y la AFP que DE
+     * VERDAD se descuentan, corregidos a mano o no. Es la misma tabla que usa
+     * {@see calcular()}; esta recibe lo gravado ya restado.
+     *
+     * @param  int  $pagosDelMes  {@see pagosDelMes()}: con uno solo (la planilla mensual), la tabla mensual
+     * @return array{centavos: int, avisos: array<int, string>}|null null si no hay parámetros para esa fecha
+     */
+    public function rentaDelPago(int $gravada, string $fecha, int $pagosDelMes): ?array
+    {
+        $version = $this->versionEn($fecha);
+
+        if ($version === null) {
+            return null;
+        }
+
+        [$renta, $aviso] = $this->renta($gravada, $this->tramosDelPago($version, $pagosDelMes));
+
+        return ['centavos' => $renta, 'avisos' => $aviso !== null ? [$aviso] : []];
+    }
+
+    /**
+     * Un solo pago en el mes (la planilla mensual): la tabla mensual. Si no, la quincenal.
+     *
+     * @param  array<string, mixed>  $version
+     * @return array<int, array<string, string>>
+     */
+    private function tramosDelPago(array $version, ?int $pagosDelMes): array
+    {
+        return $pagosDelMes === 1 ? $version['renta']['tramos_mensuales'] : $version['renta']['tramos'];
     }
 
     /**

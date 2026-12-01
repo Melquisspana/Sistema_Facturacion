@@ -52,6 +52,9 @@
                                         {{ $a->origen() }}
                                         @if ($a->pago_id === null)
                                             <span class="block text-amber-700">Sin pago enlazado</span>
+                                        @elseif ($a->pagoRevertido())
+                                            {{-- Sin esto, «queda 0.00» se leería como devuelto. --}}
+                                            <span class="block text-amber-700">Pago revertido: no hay nada que descontar</span>
                                         @endif
                                     </td>
                                     <td class="px-4 py-2.5 text-right tabular-nums">{{ $a->moneda }} {{ Dinero::mostrar($a->importe) }}</td>

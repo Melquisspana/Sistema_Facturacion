@@ -27,6 +27,7 @@ use Tests\TestCase;
  */
 class AnticipoPorDescontarAlGenerarTest extends TestCase
 {
+    use GeneraDesdePreparar;
     use RefreshDatabase;
 
     private User $actor;
@@ -108,12 +109,12 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
             ->assertSee('tiene un anticipo por descontar de USD 50.00')
             ->assertSee('quedan 50.00');
 
-        $this->actingAs($this->actor)->put(route('planilla.guardar', $planilla), ['lineas' => [[
+        $this->generarDesdePreparar($this->actor, $planilla, [[
             'planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => [[
                 'tipo' => 'descuento', 'concepto' => 'Anticipo', 'importe' => '50.00',
                 'destino' => 'anticipo', 'planilla_anticipo_id' => $anticipo->id,
             ]],
-        ]]])->assertSessionHasNoErrors()->assertRedirect(route('planilla.impresos', $planilla));
+        ]])->assertSessionHasNoErrors()->assertRedirect(route('planilla.impresos', $planilla));
 
         $this->assertSame('confirmada', $planilla->fresh()->estado);
         // 225.00 de la quincena menos los 50.00 que ya se le habían entregado.
@@ -126,12 +127,12 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         $anticipo = $this->anticipo();
         $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-10-01'));
         $primera = Planilla::sole();
-        $this->actingAs($this->actor)->put(route('planilla.guardar', $primera), ['lineas' => [[
+        $this->generarDesdePreparar($this->actor, $primera, [[
             'planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => [[
                 'tipo' => 'descuento', 'concepto' => 'Anticipo', 'importe' => '50.00',
                 'destino' => 'anticipo', 'planilla_anticipo_id' => $anticipo->id,
             ]],
-        ]]])->assertSessionHasNoErrors();
+        ]])->assertSessionHasNoErrors();
 
         $this->actingAs($this->actor)->get(route('planilla.revisar', $this->periodo('2026-10-16')))
             ->assertOk()->assertSee('Sí, generar la planilla')->assertDontSee('anticipo por descontar');

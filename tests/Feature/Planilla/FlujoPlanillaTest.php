@@ -47,6 +47,7 @@ use Tests\TestCase;
  */
 class FlujoPlanillaTest extends TestCase
 {
+    use GeneraDesdePreparar;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -649,7 +650,8 @@ class FlujoPlanillaTest extends TestCase
         $this->actingAs($u)->get(route('planilla.show', $planilla))->assertOk()
             ->assertSee('Terminar y generar');
 
-        $this->actingAs($u)->post(route('planilla.confirmar', $planilla))->assertRedirect();
+        $this->actingAs($u)->get(route('planilla.confirmar.revisar', $planilla))->assertOk()->assertSee('Sí, generar la planilla');
+        $this->confirmarLoRevisado($u, $planilla)->assertSessionHasNoErrors()->assertRedirect(route('planilla.impresos', $planilla));
 
         $this->actingAs($u)->get(route('planilla.show', $planilla))->assertOk()
             ->assertSee('Terceros')->assertSee('Cooperativa La Esperanza');
