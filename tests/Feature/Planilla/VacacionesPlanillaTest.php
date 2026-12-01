@@ -20,6 +20,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
@@ -1005,8 +1006,10 @@ class VacacionesPlanillaTest extends TestCase
         $html = $this->actingAs($this->actor)->get(route('planilla.index'))->assertOk()
             ->assertSee('Vacaciones por pagar (3)</a>', false)
             ->assertSee('href="'.route('planilla.vacaciones').'"', false)
-            ->assertDontSee('bg-amber-50')
             ->getContent();
+        // En el contenido: el aviso de versión nueva del layout (layouts/partials/version-nueva)
+        // trae ámbar en un <template>, fuera de <main>.
+        $this->assertStringNotContainsString('bg-amber-50', Str::between($html, '<main>', '</main>'));
         $this->assertDoesNotMatchRegularExpression('/<strong>\s*3\s*<\/strong>/', $html);
 
         $this->generar('2026-11-06', $ana);

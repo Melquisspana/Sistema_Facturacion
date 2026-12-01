@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\VersionSistema;
+
 return [
 
     /*
@@ -14,6 +16,13 @@ return [
     */
 
     'name' => env('APP_NAME', 'Laravel'),
+
+    /*
+    | Versión del sistema que ve la app del teléfono (ver App\Support\VersionSistema): el
+    | manifiesto de Vite más la etiqueta de la imagen que pasa compose.yaml. Con config:cache
+    | queda fija al arrancar el contenedor.
+    */
+    'version' => VersionSistema::calcular(public_path('build/manifest.json'), (string) env('APP_IMAGE_TAG', '')),
 
     /*
     |--------------------------------------------------------------------------

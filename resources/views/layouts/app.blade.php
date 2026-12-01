@@ -4,6 +4,8 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
+        {{-- Con qué versión se dibujó la página (layouts/partials/version-nueva). Sin consultas: sale de la configuración. --}}
+        <meta name="app-version" content="{{ config('app.version') }}">
 
         {{-- Anti-flash: decide el tema ANTES de pintar (localStorage; oscuro por
              defecto). Sin esto se ve un parpadeo claro→oscuro en cada carga. --}}
@@ -66,5 +68,6 @@
             </div>
         </div>
         @include('layouts.partials.sw-contingencia')
+        @include('layouts.partials.version-nueva')
     </body>
 </html>

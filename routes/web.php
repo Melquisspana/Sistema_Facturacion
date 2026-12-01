@@ -55,6 +55,7 @@ use App\Http\Controllers\Productos\ProductoController;
 use App\Http\Controllers\Productos\ProductoPrecioController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SinInternetController;
+use App\Http\Controllers\VersionSistemaController;
 use App\Http\Middleware\ContingenciaHabilitada;
 use App\Models\Exportacion;
 use App\Models\ExportacionCliente;
@@ -71,6 +72,9 @@ Route::get('/', function () {
 
 // Instalar como app en el celular: el navegador lo pide sin sesión (antes de entrar).
 Route::get('/manifest.webmanifest', ManifiestoWebController::class)->name('manifiesto-web');
+
+// La app del teléfono pregunta si hay una versión nueva al volver a ella (layouts/partials/version-nueva).
+Route::get('/version', VersionSistemaController::class)->middleware('auth')->name('version');
 
 Route::get('/sin-internet', SinInternetController::class)
     ->middleware(['auth', ContingenciaHabilitada::class])->name('sin-internet');
