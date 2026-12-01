@@ -353,7 +353,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\b0 (productos?|pedidos?|salas?|envíos?|cajitas?)\b/u', $texto);
 
         // ── El PDF adjunto: el resumen con las mismas partes, igual de corto, y después cada envío.
-        $this->assertStringStartsWith('%PDF', $correo->pdf['pedidos-del-2026-11-09.pdf'] ?? '');
+        $this->assertStringStartsWith('%PDF', $correo->pdf['Pedidos del 09-11-2026.pdf'] ?? '');
         $pdf = $this->leido(app(PdfFabricaDiario::class)->html($correo->contenido));
         $this->assertEnOrden($pdf, ['RESUMEN DE PEDIDOS', 'Llegó de los vendedores', 'Salió de la fábrica', 'Quedó allá', 'Terminados, esperan que los traigan', 'Armando', 'Sin empezar', 'HOJA DE DESPACHO'], 'PDF');
         $this->assertSame(1, substr_count($pdf, 'RESUMEN DE PEDIDOS'));
@@ -404,7 +404,7 @@ class CorreoDiarioDiaRealTest extends TestCase
             'Sin empezar', 'Abarrotes Inventados**: del 06/11',
             'Súper Ficticio Centro**: el resto del pedido de hoy',
             'Hoy no se facturó nada.',
-            'La hoja de despacho de cada envío, con sus productos, va en el PDF adjunto «Pedidos del 09/11/2026».',
+            'La hoja de despacho de cada envío, con sus productos, va en el PDF adjunto «Pedidos del 09-11-2026.pdf».',
         ], 'texto plano');
         // Se lee limpio: sin etiquetas, sin enlaces y sin las barras con que el HTML escapa el markdown.
         $this->assertDoesNotMatchRegularExpression('/<[a-z\/][^>]*>/i', $plano);
@@ -418,7 +418,7 @@ class CorreoDiarioDiaRealTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/<img\b/i', $html);
         $this->assertDoesNotMatchRegularExpression('/<a\b/i', $html);
         $this->assertStringNotContainsString((string) config('app.url'), $html);
-        $this->assertSame(['pedidos-del-2026-11-09.pdf'], collect($mensaje->getAttachments())->map(fn ($a) => $a->getFilename())->values()->all());
+        $this->assertSame(['Pedidos del 09-11-2026.pdf'], collect($mensaje->getAttachments())->map(fn ($a) => $a->getFilename())->values()->all());
     }
 
     public function test_un_pedido_que_sale_en_dos_envios_el_mismo_dia_es_un_renglon_con_sus_dos_horas(): void

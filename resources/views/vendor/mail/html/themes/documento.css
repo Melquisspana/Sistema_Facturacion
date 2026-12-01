@@ -1,8 +1,15 @@
 /*
  * Tema de correo «documento»: copia del tema de Laravel (default.css) con los colores, la
- * letra y el ancho (600 px) cambiados, más el encabezado .doc-* de mail::documento. Laravel lo
+ * letra y el ancho cambiados, más el encabezado .doc-* de mail::documento. Laravel lo
  * pasa a estilos en línea. Hoy lo usa solo el correo del resumen diario de pedidos
  * ($theme = 'documento'); los demás correos van con el tema de Laravel y no cambian.
+ *
+ * FLUIDO (Melqui, 30/11/2026: en el celular de la dueña, con la letra grande, se veía
+ * chiquito y raro). La tarjeta, el encabezado y el pie van a todo el ancho de la pantalla
+ * hasta 600 px (`width: 100%; max-width: 600px`), sin ningún ancho fijo: con 600 px fijos,
+ * Gmail achicaba todo para que entrara. Va en los estilos en línea y no solo en el @media,
+ * que algunos Gmail no leen. Letra de 16 px en el texto y en las listas, y el teléfono la
+ * puede agrandar (`-webkit-text-size-adjust: 100%`, no `none`).
  *
  * Colores de la marca (Melqui, 25/11/2026: «los colores del correo no me gustan»; antes era
  * el azul pizarra del PDF del día). Sobrios y cálidos, para leer de un vistazo:
@@ -28,9 +35,10 @@ body *:not(html):not(style):not(br):not(tr):not(code) {
 }
 
 body {
-    -webkit-text-size-adjust: none;
+    -webkit-text-size-adjust: 100%;
     background-color: #F6F1EE;
     color: #2B2421;
+    font-size: 16px;
     height: 100%;
     line-height: 1.5;
     margin: 0;
@@ -187,14 +195,14 @@ img {
 .inner-body {
     -premailer-cellpadding: 0;
     -premailer-cellspacing: 0;
-    -premailer-width: 600px;
     background-color: #ffffff;
     border: 1px solid #EADFD9;
     border-top: 4px solid #C23B26;
     border-radius: 8px;
     margin: 0 auto;
+    max-width: 600px;
     padding: 0;
-    width: 600px;
+    width: 100%;
 }
 
 .inner-body a {
@@ -219,11 +227,11 @@ img {
 .footer {
     -premailer-cellpadding: 0;
     -premailer-cellspacing: 0;
-    -premailer-width: 600px;
     margin: 0 auto;
+    max-width: 600px;
     padding: 0;
     text-align: center;
-    width: 600px;
+    width: 100%;
 }
 
 .footer p {
@@ -350,18 +358,20 @@ img {
 /* Encabezado (mail::documento): el sello del logo y, a su lado, la empresa y el nombre del
    correo. La celda del logo va sin relleno y del ancho de la imagen: con relleno, el
    box-sizing de arriba la achicaba y el logo salía aplastado. El logo va a 72 px: a 64 o
-   menos, el modo oscuro de Gmail para Android lo toma por ícono y lo invierte. */
+   menos, el modo oscuro de Gmail para Android lo toma por ícono y lo invierte. En 320 px
+   caben el sello y, al lado, el nombre, que baja de renglón si no entra (nunca se corta ni
+   se sale); el relleno de los costados lo separa del borde de la pantalla. */
 
 .doc-header {
-    padding: 28px 0 14px;
+    padding: 28px 16px 14px;
 }
 
 .doc-head {
     -premailer-cellpadding: 0;
     -premailer-cellspacing: 0;
-    -premailer-width: 600px;
     margin: 0 auto;
-    width: 600px;
+    max-width: 600px;
+    width: 100%;
 }
 
 .doc-logo-cell {
@@ -378,9 +388,11 @@ img {
 }
 
 .doc-emisor {
+    overflow-wrap: break-word;
     padding-left: 14px;
     text-align: left;
     vertical-align: middle;
+    word-break: break-word;
 }
 
 .doc-razon {

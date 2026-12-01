@@ -159,7 +159,7 @@ class CorregirQuienEntregoTest extends TestCase
         $this->assertSame(0, $dia->resumen($this->personaAna, $this->ana, '2026-11-09')['efectivo']);
         $this->assertSame(8000, $dia->resumen($this->personaBeto, $this->beto, '2026-11-09')['efectivo']);
         $this->assertSame(['Beto Ficticio'], $dia->personasConMovimiento('2026-11-09')->pluck('nombre')->all());
-        $hoja = fn (PersonalRuta $p, User $u) => view('rutas.mi-salida.dia-pdf', ['resumen' => $dia->resumen($p, $u, '2026-11-09'),
+        $hoja = fn (PersonalRuta $p, User $u) => view('rutas.mi-salida._dia-pdf-hoja', ['resumen' => $dia->resumen($p, $u, '2026-11-09'),
             'persona' => $p, 'empresa' => 'Empresa de prueba', 'generado' => now()])->render();
         $numero = $entrega->dte->numero_control;
         $this->assertStringContainsString($numero, $hoja($this->personaBeto, $this->beto));

@@ -559,7 +559,7 @@ class FlujoUnicoRutasTest extends TestCase
         $this->get(route('rutas.mi-salida.dia'))->assertOk()->assertSee('Peaje de prueba')
             ->assertSeeInOrder(['Efectivo a entregar:', '$36.25', '$50.00 cobrado menos $13.75 de gastos']);
 
-        $html = view('rutas.mi-salida.dia-pdf', ['resumen' => $resumen, 'persona' => $this->persona, 'empresa' => 'Empresa de prueba', 'generado' => now()])->render();
+        $html = view('rutas.mi-salida._dia-pdf-hoja', ['resumen' => $resumen, 'persona' => $this->persona, 'empresa' => 'Empresa de prueba', 'generado' => now()])->render();
         $this->assertStringContainsString('Gastos del día', $html);
         $this->assertStringContainsString('Peaje de prueba', $html);
         foreach (['$13.75', '$36.25', 'Efectivo a entregar', '>Entregó<', '>Recibió<', 'RESUMEN DEL DÍA', 'No es factura · Sin valor tributario'] as $texto) {

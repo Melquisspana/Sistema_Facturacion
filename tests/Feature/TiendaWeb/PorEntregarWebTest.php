@@ -205,7 +205,7 @@ class PorEntregarWebTest extends TestCase
         $this->assertSame(0, $dia['cobrado']);
         $this->assertSame(0, $dia['quedan']['cantidad']);
         $this->assertCount(1, $dia['entregadas']);
-        $pdf = view('rutas.mi-salida.dia-pdf', ['resumen' => $dia, 'persona' => $this->persona, 'empresa' => 'Empresa Inventada', 'logo' => null, 'generado' => now()])->render();
+        $pdf = view('rutas.mi-salida._dia-pdf-hoja', ['resumen' => $dia, 'persona' => $this->persona, 'empresa' => 'Empresa Inventada', 'logo' => null, 'generado' => now()])->render();
         $this->assertStringContainsString('Pedido web · Compradora I.', $pdf);
         $this->assertStringContainsString('Ya pagado', $pdf);
         $this->assertStringNotContainsString('Sala sin identificar', $pdf);

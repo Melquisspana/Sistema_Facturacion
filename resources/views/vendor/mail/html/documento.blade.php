@@ -14,12 +14,12 @@
         && filter_var($logo, FILTER_VALIDATE_URL) !== false ? $logo : null;
 @endphp
 <x-mail::layout>
-{{-- En el celular, menos margen alrededor. --}}
+{{-- En el celular, menos margen alrededor. Solo eso: el ancho ya es fluido en los estilos en
+     línea (themes/documento.css), porque algunos Gmail no leen el @media. --}}
 <x-slot:head>
 <style>
 @media only screen and (max-width: 600px) {
 .doc-header { padding: 20px 16px 12px !important; }
-.doc-head { width: 100% !important; }
 .content-cell { padding: 20px !important; }
 }
 </style>
@@ -29,7 +29,7 @@
 <x-slot:header>
 <tr>
 <td class="doc-header">
-<table class="doc-head" align="center" width="600" cellpadding="0" cellspacing="0" role="presentation">
+<table class="doc-head" align="center" width="100%" cellpadding="0" cellspacing="0" role="presentation">
 <tr>
 @if ($logo)
 {{-- 72 px y no menos: a 64 o menos, el modo oscuro de Gmail para Android lo toma por ícono y lo invierte. --}}

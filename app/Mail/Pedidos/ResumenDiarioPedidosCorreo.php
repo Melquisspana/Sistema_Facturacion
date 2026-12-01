@@ -13,8 +13,9 @@ use Illuminate\Queue\SerializesModels;
 /**
  * El correo diario de pedidos (de lunes a viernes a las 18:00 y el sábado a las 13:00), el
  * cierre del día para la dueña: lo que hizo la fábrica con los
- * pedidos de sala, lo vendido en el día en una línea (el total, no cada CCF) y, adjunto, el
- * PDF del día de cada vendedor. LLEVA DINERO (ventas y cobros): va solo a quien esté en
+ * pedidos de sala, lo vendido en el día en una línea (el total, no cada CCF) y dos PDF
+ * adjuntos: «Pedidos del …» y «Vendedores del …», con el día de cada vendedor (30/11/2026).
+ * LLEVA DINERO (ventas y cobros): va solo a quien esté en
  * Configuración › Rutas. No es un documento fiscal. Todo lo arma {@see ResumenDiarioPedidos}.
  *
  * @param  array<string, mixed>  $contenido
