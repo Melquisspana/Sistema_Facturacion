@@ -312,7 +312,8 @@ class FacturarPedido
 
     /**
      * Cómo va la facturación de un pedido, con `envios.dte` ya cargados (sin consultas):
-     * los envíos por facturar, el borrador abierto y los CCF ya hechos.
+     * los envíos por facturar, el borrador abierto y los CCF ya hechos. Las reglas del pedido
+     * la preguntan por {@see ReglasPedidoSala::facturacion()}.
      *
      * @return array{por_facturar: Collection<int, PedidoSalaEnvio>, borrador: ?Dte, facturados: Collection<int, Dte>}
      */

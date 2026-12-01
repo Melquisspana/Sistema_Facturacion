@@ -21,7 +21,8 @@ use Spatie\Activitylog\Models\Activity;
 
 /**
  * Lo que la fábrica manda de cada pedido de sala (/fabrica/pedidos). Toda la regla está
- * acá: qué falta, cuánto se puede mandar (nunca de más), los estados y la auditoría. Los
+ * acá: qué falta, cuánto se puede mandar (nunca de más), los estados y la auditoría. En qué
+ * estado queda según sus envíos y si está por mandar lo dice {@see ReglasPedidoSala}. Los
  * datos llegan ya validados en su forma por {@see MandarPedidoRequest}.
  *
  * CANDADOS. Toda escritura va en `DB::transaction($cb, 3)` (reintenta ante un deadlock) y
@@ -296,7 +297,7 @@ class PedidosFabrica
             $this->empezarArmado($pedido, $usuario);
             // Una caja lista en la que ya no va nada deja de estar lista: no hay caja que llevarse.
             if ($pedido->estado === EstadoPedidoSala::Listo && ! $this->vaAlgoEnLaCaja($pedido)) {
-                $pedido->update(['estado' => $this->sinListo($pedido)]);
+                $pedido->update(['estado' => ReglasPedidoSala::estadoSinListo($pedido)]);
                 activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
                     ->withProperties(['estado_anterior' => EstadoPedidoSala::Listo->value, 'estado_nuevo' => $pedido->estado->value, 'motivo' => 'No va nada en la caja.'])
                     ->log(self::AUDITORIA_NO_LISTO);
@@ -344,7 +345,7 @@ class PedidosFabrica
                 $linea->update(['va_borrador' => null, 'motivo_borrador' => null]);
             }
             $anterior = $pedido->estado;
-            $pedido->update(['estado' => $this->sinListo($pedido), 'armando_desde' => null, 'armando_por' => null, 'armando_sigue' => false]);
+            $pedido->update(['estado' => ReglasPedidoSala::estadoSinListo($pedido), 'armando_desde' => null, 'armando_por' => null, 'armando_sigue' => false]);
             activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
                 ->withProperties(['lineas' => $conBorrador->map(fn (PedidoSalaLinea $l) => [
                     'pedido_sala_linea_id' => $l->id, 'producto_id' => $l->producto_id, 'va_borrador' => (string) $l->getOriginal('va_borrador'),
@@ -405,7 +406,7 @@ class PedidosFabrica
             }
 
             $anterior = $pedido->estado;
-            $pedido->update(['estado' => $listo ? EstadoPedidoSala::Listo : $this->sinListo($pedido)]);
+            $pedido->update(['estado' => $listo ? EstadoPedidoSala::Listo : ReglasPedidoSala::estadoSinListo($pedido)]);
             activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
                 ->withProperties(['estado_anterior' => $anterior->value, 'estado_nuevo' => $pedido->estado->value])
                 ->log($listo ? self::AUDITORIA_LISTO : self::AUDITORIA_NO_LISTO);
@@ -555,7 +556,7 @@ class PedidosFabrica
             }
             $completo = ! $pedido->faltaAlgo();
             $pedido->update([
-                'estado' => $this->estadoSegun($pedido, cerrar: empty($datos['sigue'])),
+                'estado' => ReglasPedidoSala::estadoSegunEnvios($pedido, cerrar: empty($datos['sigue'])),
                 'armando_desde' => null,
                 'armando_por' => null,
                 'armando_sigue' => false,
@@ -641,7 +642,9 @@ class PedidosFabrica
             foreach ($pedido->lineas as $linea) {
                 $linea->update(['va_borrador' => null, 'motivo_borrador' => null]);
             }
-            $pedido->update(['estado' => $this->estadoSegun($pedido, cerrar: true), 'armando_desde' => null, 'armando_por' => null, 'armando_sigue' => false]);
+            // Con envíos queda mandado y con su faltante; la oficina, bajando a lo mandado, lo
+            // borra (PedidosOficina): la parte 3 las une (P4).
+            $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido, cerrar: true), 'armando_desde' => null, 'armando_por' => null, 'armando_sigue' => false]);
 
             $propiedades = ['estado_anterior' => $anterior->value, 'estado_nuevo' => $pedido->estado->value, 'motivo' => $motivo];
             if ($pedido->estado === EstadoPedidoSala::NoSeTrae) {
@@ -668,14 +671,14 @@ class PedidosFabrica
     {
         return DB::transaction(function () use ($pedido, $usuario) {
             $pedido = $this->bloquear($pedido);
-            if ($pedido->estaPorMandar()) {
+            if (ReglasPedidoSala::porMandar($pedido)) {
                 return false;
             }
             $this->cargarBloqueado($pedido);
             Gate::forUser($usuario)->authorize('reabrir', $pedido);
 
             $anterior = $pedido->estado;
-            $pedido->update(['estado' => $this->estadoSegun($pedido, cerrar: false)]);
+            $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido, cerrar: false)]);
             activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
                 ->withProperties(['estado_anterior' => $anterior->value, 'estado_nuevo' => $pedido->estado->value])
                 ->log('volvió a dejar pendiente el pedido');
@@ -745,12 +748,12 @@ class PedidosFabrica
     /**
      * Por qué el pedido no puede marcarse como que volvió a la fábrica, o null si puede: de
      * sala, vigente, con algo que salió y nada en un CCF (también en borrador: eso va por nota
-     * de crédito o eliminando el borrador). Con `envios.dte` cargados ({@see FacturarPedido::estado()}):
+     * de crédito o eliminando el borrador). Con `envios.dte` cargados ({@see ReglasPedidoSala::facturacion()}):
      * la tarjeta lo usa sin consultas y {@see volvioALaFabrica()}, con las filas bloqueadas.
      */
     public static function porQueNoVuelve(PedidoSala $pedido): ?string
     {
-        $facturacion = FacturarPedido::estado($pedido);
+        $facturacion = ReglasPedidoSala::facturacion($pedido);
 
         return match (true) {
             $pedido->origen === OrigenPedidoSala::Web => self::VOLVIO_WEB,
@@ -916,6 +919,9 @@ class PedidosFabrica
         }
         // Con las filas bloqueadas (FacturarPedido toma los mismos candados): si la
         // oficina lo facturó mientras tanto, se avisa en vez de dar un 403.
+        // Solo este envío: lo demás se sigue mandando, cerrando y deshaciendo, mientras la
+        // oficina ya no toca nada (ReglasPedidoSala::porQueNoCorrigeLaOficina()): la parte 3
+        // las une (P6).
         if ($envio->estaFacturado()) {
             throw ValidationException::withMessages(['envio' => self::FACTURADO]);
         }
@@ -930,7 +936,7 @@ class PedidosFabrica
                 $linea->update(['motivo_no_enviado' => null]);
             }
         }
-        $pedido->update(['estado' => $this->estadoSegun($pedido, cerrar: false)]);
+        $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido, cerrar: false)]);
 
         activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
             ->withProperties([
@@ -943,26 +949,6 @@ class PedidosFabrica
             ->log(self::AUDITORIA_ANULO);
 
         return $envio;
-    }
-
-    /**
-     * La regla única de estado. Con algún envío vigente: «Mandado» si no falta nada o si se
-     * cierra; si no, «Mandado en parte». Sin envíos vigentes: «No se trae» si se cierra; si
-     * no, «Pendiente».
-     */
-    private function estadoSegun(PedidoSala $pedido, bool $cerrar): EstadoPedidoSala
-    {
-        if ($pedido->envios->whereNull('anulado_en')->isEmpty()) {
-            return $cerrar ? EstadoPedidoSala::NoSeTrae : EstadoPedidoSala::Registrado;
-        }
-
-        return $cerrar || ! $pedido->faltaAlgo() ? EstadoPedidoSala::Enviado : EstadoPedidoSala::Parcial;
-    }
-
-    /** El estado sin «Listo para salir»: el listo vuelve a como estaba, por sus envíos; el resto queda igual. */
-    private function sinListo(PedidoSala $pedido): EstadoPedidoSala
-    {
-        return $pedido->estado === EstadoPedidoSala::Listo ? $this->estadoSegun($pedido, cerrar: false) : $pedido->estado;
     }
 
     public function paraRecoger(): Builder
@@ -1013,7 +999,7 @@ class PedidosFabrica
         if ($pedido->estado === EstadoPedidoSala::Anulado) {
             throw ValidationException::withMessages(['pedido' => self::ANULADO]);
         }
-        if (! $pedido->estaPorMandar()) {
+        if (! ReglasPedidoSala::porMandar($pedido)) {
             throw ValidationException::withMessages(['pedido' => self::CERRADO]);
         }
     }

@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Facturacion;
 
 use App\Enums\EstadoDte;
-use App\Enums\EstadoPedidoSala;
 use App\Http\Controllers\Controller;
 use App\Models\Dte;
 use App\Models\OrdenCompraRecibida;
@@ -12,6 +11,7 @@ use App\Policies\PedidoSalaPolicy;
 use App\Services\Rutas\FacturarPedido;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosSala;
+use App\Services\Rutas\ReglasPedidoSala;
 use App\Support\HoraNegocio;
 use App\Support\OrdenCompra;
 use Illuminate\Database\Eloquent\Builder;
@@ -83,8 +83,7 @@ class PorFacturarController extends Controller
                     ->orWhereHas('envios', fn (Builder $e) => $e->whereNull('anulado_en')->whereHas('dte', fn (Builder $d) => $d->cuentaComoFacturado()
                         ->where(fn (Builder $d) => $d->where('estado', EstadoDte::Borrador->value)->orWhereDate('fecha_emision', $hoy))))
                     // Ya salió una parte y espera el resto.
-                    ->orWhere(fn (Builder $p) => $p->whereIn('estado', [EstadoPedidoSala::Parcial->value, EstadoPedidoSala::Listo->value])
-                        ->whereHas('envios', fn (Builder $e) => $e->whereNull('anulado_en')))),
+                    ->orWhere(fn (Builder $p) => ReglasPedidoSala::soloEnParte($p))),
             )
             ->with([
                 'sala:id,cliente_id,nombre,codigo,requiere_orden_compra', 'sala.cliente:id,requiere_orden_compra',
@@ -117,7 +116,7 @@ class PorFacturarController extends Controller
             $oc[$pedido->id]['directo'] = FacturarPedido::vaDirecto($pedido, $estado, $oc[$pedido->id], $emisorSolo);
             $grupoDe[$pedido->id] = match (true) {
                 $estado['por_facturar']->isNotEmpty() || $estado['borrador'] !== null => $oc[$pedido->id]['lista'] ? 'para_facturar' : 'esperando_oc',
-                $pedido->enParte() => 'esperando_resto',
+                ReglasPedidoSala::enParte($pedido) => 'esperando_resto',
                 default => 'facturados',
             };
         }

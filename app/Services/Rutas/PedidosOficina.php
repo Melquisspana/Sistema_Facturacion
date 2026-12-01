@@ -2,23 +2,21 @@
 
 namespace App\Services\Rutas;
 
-use App\Enums\EstadoDte;
 use App\Enums\EstadoPedidoSala;
 use App\Models\ClienteSucursal;
 use App\Models\PedidoSala;
-use App\Models\PedidoSalaEnvio;
 use App\Models\PedidoSalaEnvioLinea;
 use App\Models\PedidoSalaLinea;
 use App\Models\User;
 use App\Policies\PedidoSalaPolicy;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 /**
  * La oficina corrige o anula un pedido de sala (Melqui, 13/11/2026). Quién, lo dice
- * {@see PedidoSalaPolicy::corregirEnOficina()}; acá está la regla:
+ * {@see PedidoSalaPolicy::corregirEnOficina()}; si está facturado, si ya salió algo y si la
+ * sala nueva ya tiene pedido, {@see ReglasPedidoSala}. Acá están los candados y la regla:
  *
  *  - Corregir: la sala (si el vendedor se equivocó; la nueva pasa las reglas de sacar pedido)
  *    y las cantidades mientras el pedido siga por mandar. Lo ya mandado no se toca y ninguna
@@ -109,8 +107,8 @@ class PedidosOficina
 
         DB::transaction(function () use ($pedido, $version, $motivo, $usuario) {
             $pedido = $this->bloquear($pedido, $usuario, $version);
-            if ($pedido->envios->whereNull('anulado_en')->isNotEmpty()) {
-                throw ValidationException::withMessages(['pedido' => self::CON_ENVIO]);
+            if (($porQue = ReglasPedidoSala::porQueNoAnulaLaOficina($pedido)) !== null) {
+                throw ValidationException::withMessages(['pedido' => $porQue]);
             }
 
             $anterior = $pedido->estado;
@@ -119,22 +117,6 @@ class PedidosOficina
                 ->withProperties(['motivo' => trim($motivo), 'estado_anterior' => $anterior->value] + $this->foto($pedido))
                 ->log(self::AUDITORIA_ANULA);
         }, 3);
-    }
-
-    /**
-     * ¿Ya se facturó? Un CCF (también en borrador) en alguno de sus envíos vigentes. Con
-     * `envios.dte` cargados. Null si no; si sí, el mensaje que lo explica.
-     */
-    public static function porQueNoSeCorrige(PedidoSala $pedido): ?string
-    {
-        $dtes = $pedido->envios->whereNull('anulado_en')
-            ->filter(fn (PedidoSalaEnvio $e) => $e->estaFacturado())->map(fn (PedidoSalaEnvio $e) => $e->dte);
-
-        return match (true) {
-            $dtes->contains(fn ($d) => $d->estado !== EstadoDte::Borrador) => self::FACTURADO,
-            $dtes->isNotEmpty() => self::EN_BORRADOR,
-            default => null,
-        };
     }
 
     /**
@@ -153,7 +135,7 @@ class PedidosOficina
             throw ValidationException::withMessages(['pedido' => 'Este pedido ya está anulado.']);
         }
         Gate::forUser($usuario)->authorize('corregirEnOficina', $pedido);
-        if (($motivo = self::porQueNoSeCorrige($pedido)) !== null) {
+        if (($motivo = ReglasPedidoSala::porQueNoCorrigeLaOficina($pedido)) !== null) {
             throw ValidationException::withMessages(['pedido' => $motivo]);
         }
         if (! hash_equals(self::version($pedido), $version)) {
@@ -178,10 +160,7 @@ class PedidosOficina
         if (in_array($sala->id, $sinPedidos, true)) {
             throw ValidationException::withMessages(['cliente_sucursal_id' => 'En «'.$sala->nombre.'» no se sacan pedidos: elegí otra sala.']);
         }
-        $otro = PedidoSala::vigentes()->where('cliente_sucursal_id', $sala->id)->whereKeyNot($pedido->id)
-            ->where(fn (Builder $q) => $q->whereDate('fecha', $pedido->fecha)
-                ->when($pedido->salida_ruta_id, fn (Builder $q, $viaje) => $q->orWhere('salida_ruta_id', $viaje)))
-            ->with('sacadoPor:id,nombre')->first();
+        $otro = ReglasPedidoSala::yaHayPedidoParaOficina($pedido, $sala);
         if ($otro !== null) {
             throw ValidationException::withMessages(['cliente_sucursal_id' => '«'.$sala->nombre.'» ya tiene su pedido del '.$otro->fecha->format('d/m/Y')
                 .($otro->sacadoPor ? ', de '.$otro->sacadoPor->nombre : '').'. Si es el mismo, anulá uno de los dos.']);
@@ -217,7 +196,7 @@ class PedidosOficina
             $nueva = bcadd((string) $cantidades[$linea->id], '0', 4);
             $mandado = $linea->mandado();
             $nombre = $linea->producto?->nombre ?? 'ese producto';
-            if (! $pedido->estaPorMandar()) {
+            if (! ReglasPedidoSala::porMandar($pedido)) {
                 $errores['cantidades.'.$linea->id] = 'El pedido ya está cerrado: la cantidad de '.$nombre.' ya no se corrige.';
             } elseif (bccomp($nueva, $mandado, 4) === -1) {
                 $errores['cantidades.'.$linea->id] = 'De '.$nombre.' ya se mandó '.PedidoSalaLinea::legible($mandado).': no puede quedar en menos.';
@@ -257,14 +236,11 @@ class PedidosOficina
         }
         // Una caja «Listo para salir» con otras cantidades ya no coincide con el pedido: deja de
         // estar lista y la fábrica la revisa de nuevo (24/11/2026). Pendiente sin envíos; con
-        // envíos, en parte, o mandado si ya no falta nada.
-        $conEnvios = $pedido->envios->whereNull('anulado_en')->isNotEmpty();
-        if ($conEnvios || $pedido->estado === EstadoPedidoSala::Listo) {
-            $pedido->update(['estado' => match (true) {
-                ! $conEnvios => EstadoPedidoSala::Registrado,
-                $pedido->faltaAlgo() => EstadoPedidoSala::Parcial,
-                default => EstadoPedidoSala::Enviado,
-            }]);
+        // envíos, en parte, o mandado si ya no falta nada: sin faltante, a diferencia de «No
+        // mandar lo que falta» de la fábrica (la parte 3 las une, P4). Si solo cambió la sala,
+        // no se llega acá y la caja sigue en «Terminados» (la parte 3 lo cambia, P5).
+        if ($pedido->envios->whereNull('anulado_en')->isNotEmpty() || $pedido->estado === EstadoPedidoSala::Listo) {
+            $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido)]);
         }
 
         return $quitadas;

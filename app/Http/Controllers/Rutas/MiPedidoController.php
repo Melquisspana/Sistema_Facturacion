@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Rutas;
 
-use App\Enums\EstadoPedidoSala;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Rutas\PedidoSalaRequest;
 use App\Models\ClienteSucursal;
@@ -13,6 +12,7 @@ use App\Models\User;
 use App\Services\Rutas\FichaVendedor;
 use App\Services\Rutas\HistoriaSala;
 use App\Services\Rutas\PedidosSala;
+use App\Services\Rutas\ReglasPedidoSala;
 use App\Services\Rutas\RitmoRutas;
 use App\Services\Rutas\Viajes;
 use App\Support\Dte\ReglaOrdenCompra;
@@ -28,7 +28,8 @@ use Illuminate\View\View;
 /**
  * «Sacar pedido» del vendedor, sin salida armada (10/11/2026): buscar cualquier sala, el
  * formulario del sugerido, guardarlo, corregirlo y anularlo. La regla está en
- * {@see PedidosSala}; el viaje al que se suma, en {@see Viajes}. Acá solo se arma la pantalla.
+ * {@see PedidosSala} y {@see ReglasPedidoSala}; el viaje al que se suma, en {@see Viajes}. Acá
+ * solo se arma la pantalla.
  */
 class MiPedidoController extends Controller
 {
@@ -60,9 +61,8 @@ class MiPedidoController extends Controller
             'preguntarSiSigue' => $viaje !== null && $this->viajes->preguntarSiSigue($viaje, $request->session()->get(Viajes::SESION_SIGUE.$viaje->id)),
             'texto' => $texto,
             'salas' => $salas,
-            // «Pedido sacado», con la regla de PedidosSala::yaSacado(): lo que volvió a la fábrica no cuenta.
-            'sacadas' => $salas === null ? collect() : PedidoSala::vigentes()->where('estado', '!=', EstadoPedidoSala::Volvio->value)->whereIn('cliente_sucursal_id', $salas->pluck('id'))
-                ->whereDate('fecha', HoraNegocio::fechaHoy())->pluck('cliente_sucursal_id')->flip(),
+            // «Pedido sacado»: lo que volvió a la fábrica no cuenta.
+            'sacadas' => $salas === null ? collect() : ReglasPedidoSala::salasConPedidoDeHoy($salas->pluck('id')),
             'ritmos' => $salas === null ? [] : $this->ritmos($salas),
             'pedidosHoy' => $pedidosHoy,
         ]);
@@ -103,15 +103,13 @@ class MiPedidoController extends Controller
 
         // Ya sacado: no se saca otro. Quien lo sacó lo corrige (si la fábrica no empezó); los
         // demás vuelven a la búsqueda con el aviso.
-        $sacado = $this->pedidos->yaSacado($sucursal, $request->user());
+        $sacado = ReglasPedidoSala::yaHayPedidoParaVendedor($sucursal, $request->user());
         if ($sacado) {
             if ($request->user()->can('corregir', $sacado)) {
                 return redirect()->route('rutas.sacar-pedido.edit', $sacado);
             }
 
-            return redirect()->route('rutas.sacar-pedido.index')->with('error', $sacado->fabricaEmpezo()
-                ? 'El pedido de «'.$sucursal->nombre.'» ya está en despacho. Si cambió algo, avisá a la oficina.'
-                : 'El pedido de «'.$sucursal->nombre.'» ya está sacado.');
+            return redirect()->route('rutas.sacar-pedido.index')->with('error', ReglasPedidoSala::porQueNoAbreLaSala($sacado, $sucursal));
         }
 
         return $this->formulario($request, $sucursal, null);
@@ -217,14 +215,8 @@ class MiPedidoController extends Controller
     public function edit(Request $request, PedidoSala $pedido): View|RedirectResponse
     {
         // Con una pantalla vieja (o volviendo de un error al guardar): un aviso, no un 403.
-        if ($pedido->estaVigente() && $pedido->fabricaEmpezo() && PedidosSala::loSaco($request->user(), $pedido)) {
-            return redirect()->route('rutas.sacar-pedido.index')
-                ->with('error', 'El pedido de «'.$pedido->nombreSala().'» ya está en despacho. Si cambió algo, avisá a la oficina.');
-        }
-        // Ya sacó el de la sala siguiente: desde ahí lo corrige la oficina.
-        if ($pedido->estaVigente() && PedidosSala::loSaco($request->user(), $pedido) && PedidosSala::sacoElSiguiente($pedido)) {
-            return redirect()->route('rutas.sacar-pedido.index')
-                ->with('error', 'Ya sacaste el pedido de otra sala: este lo corrige la oficina.');
+        if (($aviso = ReglasPedidoSala::porQueNoAbreElVendedor($request->user(), $pedido)) !== null) {
+            return redirect()->route('rutas.sacar-pedido.index')->with('error', $aviso);
         }
         Gate::authorize('corregir', $pedido);
 

@@ -5,19 +5,20 @@ namespace App\Policies;
 use App\Enums\EstadoPedidoSala;
 use App\Enums\OrigenPedidoSala;
 use App\Enums\PermisoSistema;
-use App\Enums\RolSistema;
 use App\Models\PedidoSala;
 use App\Models\User;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\PedidosSala;
+use App\Services\Rutas\ReglasPedidoSala;
 
 /**
  * Pedidos de sala. La oficina los mira con `rutas.pedidos.ver`. Sacar pedido: quien tiene
  * `rutas.pedidos.registrar` y su ficha de Rutas activa, en cualquier sala, sin salida armada
  * (10/11/2026): el pedido se suma solo a su viaje. Corregir y anular: solo quien lo sacó,
  * mientras siga registrado, la fábrica no lo haya tocado y no haya sacado el pedido de la
- * sala siguiente (Melqui, 10/11/2026). Después lo corrige la oficina.
+ * sala siguiente (Melqui, 10/11/2026). Después lo corrige la oficina. Esas reglas, las de la
+ * oficina y «por mandar» viven en {@see ReglasPedidoSala}.
  *
  * La fábrica (`fabrica.pedidos.mandar`) manda mientras esté por mandar y reabre lo cerrado
  * que todavía se puede mandar. La regla de cada paso vive en {@see PedidosFabrica}.
@@ -35,35 +36,20 @@ class PedidoSalaPolicy
         return $usuario->can(PermisoSistema::RutasPedidosRegistrar->value) && PedidosSala::persona($usuario) !== null;
     }
 
+    /** Corregir y anular el vendedor: {@see ReglasPedidoSala::vendedorPuedeCorregir()}. */
     public function corregir(User $usuario, PedidoSala $pedido): bool
     {
-        return $pedido->estaRegistrado()
-            && ! $pedido->fabricaEmpezo()
-            && ! ($pedido->salida?->estado->esTerminal() ?? false)
-            && $this->create($usuario)
-            && PedidosSala::loSaco($usuario, $pedido)
-            && ! PedidosSala::sacoElSiguiente($pedido);
+        return ReglasPedidoSala::vendedorPuedeCorregir($usuario, $pedido);
     }
 
     /**
-     * La oficina corrige (la sala y lo que falta mandar) o anula el pedido, con motivo
-     * (Melqui, 13/11/2026): Facturación (`dte.gestionar`), el jefe de vendedores (el único que
-     * además de ver todos los pedidos los saca: `rutas.pedidos.registrar`) y el administrador.
-     * No Jefatura: desde el 26/11/2026 saca sus pedidos, pero los de la oficina no los corrige
-     * ni los anula. Tampoco el vendedor ni la PC de pedidos: desde el 28/11/2026 el vendedor
-     * tiene `rutas.pedidos.ver` para «Clientes», pero no la oficina (`rutas.ver`).
-     * Que no esté facturado, lo ya mandado y la sala nueva los revisa {@see PedidosOficina},
-     * con mensaje claro en vez de un 403. Lo que volvió a la fábrica (27/11/2026) ya no se
-     * corrige ni se anula: queda cerrado así y, si la sala lo quiere, se saca otro pedido.
+     * La oficina corrige (la sala y lo que falta mandar) o anula el pedido, con motivo:
+     * {@see ReglasPedidoSala::oficinaPuedeCorregir()}. Que no esté facturado, lo ya mandado y
+     * la sala nueva los revisa {@see PedidosOficina}, con mensaje claro en vez de un 403.
      */
     public function corregirEnOficina(User $usuario, PedidoSala $pedido): bool
     {
-        return $this->view($usuario, $pedido)
-            && $usuario->can(PermisoSistema::RutasVer->value)
-            && ($usuario->can(PermisoSistema::DteGestionar->value)
-                || ($usuario->can(PermisoSistema::RutasPedidosRegistrar->value) && ! $usuario->hasRole(RolSistema::Jefatura->value)))
-            && $pedido->estaVigente()
-            && $pedido->estado !== EstadoPedidoSala::Volvio;
+        return ReglasPedidoSala::oficinaPuedeCorregir($usuario, $pedido);
     }
 
     /**
@@ -113,7 +99,7 @@ class PedidoSalaPolicy
     /** Mandar todo o una parte, armar la hoja y «No se trae». */
     public function mandar(User $usuario, PedidoSala $pedido): bool
     {
-        return $usuario->can(PermisoSistema::FabricaPedidosMandar->value) && $pedido->estaPorMandar();
+        return $usuario->can(PermisoSistema::FabricaPedidosMandar->value) && ReglasPedidoSala::porMandar($pedido);
     }
 
     /**

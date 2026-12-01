@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\EstadoPedidoSala;
 use App\Enums\OrigenPedidoSala;
 use App\Services\Rutas\PedidosSala;
+use App\Services\Rutas\ReglasPedidoSala;
 use App\Support\Dte\ReglaOrdenCompra;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -173,20 +174,16 @@ class PedidoSala extends Model
         return $this->estado !== EstadoPedidoSala::Anulado;
     }
 
-    /** Registrado, parcial o listo: le falta salir de la fábrica. */
+    /** Registrado, parcial o listo: le falta salir de la fábrica ({@see ReglasPedidoSala::porMandar()}). */
     public function estaPorMandar(): bool
     {
-        return $this->estado->porMandar();
+        return ReglasPedidoSala::porMandar($this);
     }
 
-    /**
-     * ¿Salió algo y lo que falta va en otro envío? «Mandado en parte», también cuando ese
-     * resto ya está listo para salir (24/11/2026). Usa los envíos cargados si vinieron.
-     */
+    /** ¿Mandado en parte, también el resto en «Terminados»? {@see ReglasPedidoSala::enParte()}. */
     public function enParte(): bool
     {
-        return $this->estado === EstadoPedidoSala::Parcial
-            || ($this->estado === EstadoPedidoSala::Listo && $this->envios->whereNull('anulado_en')->isNotEmpty());
+        return ReglasPedidoSala::enParte($this);
     }
 
     /** ¿Tiene hoja de pedido para imprimir? Salió algo o ya se cerró ({@see EstadoPedidoSala::tieneHoja()}). */
@@ -196,12 +193,12 @@ class PedidoSala extends Model
     }
 
     /**
-     * ¿La fábrica ya lo tocó? Algún envío (aunque esté anulado), un estado distinto de
-     * Pendiente o el armado empezado. Usa `envios_exists` si vino precargado (withExists).
+     * ¿La fábrica ya lo tocó? {@see ReglasPedidoSala::fabricaEmpezo()}. Usa `envios_exists` si
+     * vino precargado (withExists).
      */
     public function fabricaEmpezo(): bool
     {
-        return ! $this->estaRegistrado() || $this->armando_desde !== null || $this->tieneEnvios();
+        return ReglasPedidoSala::fabricaEmpezo($this);
     }
 
     /** Algún envío, también los anulados. */
@@ -226,15 +223,15 @@ class PedidoSala extends Model
      * la de la oficina (la sala o una cantidad, 13/11/2026: no se despacha mirando la sala
      * vieja), otra tableta que mandó primero y un envío anulado. El borrador NO entra:
      * guardarlo no invalida la tarjeta de otra tableta. «Listo para salir» tampoco (24/11/2026):
-     * cuenta como el estado que tenía, que sale de sus envíos. Se calcula con las relaciones ya
+     * cuenta como el estado que tenía, que sale de sus envíos
+     * ({@see ReglasPedidoSala::estadoParaLaVersion()}). Se calcula con las relaciones ya
      * cargadas.
      */
     public function versionProduccion(): string
     {
         $lineas = $this->lineas->sortBy('id')->map(fn (PedidoSalaLinea $l) => [$l->id, (string) $l->cantidad])->values()->all();
         $envios = $this->envios->whereNull('anulado_en')->pluck('id')->sort()->values()->all();
-        $estado = $this->estado !== EstadoPedidoSala::Listo ? $this->estado
-            : ($envios === [] ? EstadoPedidoSala::Registrado : EstadoPedidoSala::Parcial);
+        $estado = ReglasPedidoSala::estadoParaLaVersion($this);
 
         return hash('sha256', json_encode([$estado->value, $this->cliente_sucursal_id, $lineas, $envios]));
     }
@@ -258,8 +255,9 @@ class PedidoSala extends Model
         return $q->where('estado', '!=', EstadoPedidoSala::Anulado->value);
     }
 
+    /** {@see ReglasPedidoSala::soloPorMandar()}. */
     public function scopePorMandar(Builder $q): Builder
     {
-        return $q->whereIn('estado', EstadoPedidoSala::valoresPorMandar());
+        return ReglasPedidoSala::soloPorMandar($q);
     }
 }

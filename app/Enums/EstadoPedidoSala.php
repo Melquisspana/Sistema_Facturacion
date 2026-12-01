@@ -4,11 +4,12 @@ namespace App\Enums;
 
 use App\Models\PedidoSala;
 use App\Services\Rutas\PedidosFabrica;
+use App\Services\Rutas\ReglasPedidoSala;
 
 /**
  * Estado de un pedido de sala: una sola máquina, en la misma columna de texto (los estados
  * de la fábrica entraron sin migrar). La regla de cada paso vive en
- * {@see PedidosFabrica}.
+ * {@see PedidosFabrica}; las de la vida del pedido, en {@see ReglasPedidoSala}.
  *
  *  - registrado («Pendiente»): falta mandarlo; sin envíos vigentes.
  *  - parcial («Mandado en parte»): salió algo y lo que falta va en otro envío.
@@ -90,10 +91,14 @@ enum EstadoPedidoSala: string
         return $this === self::Parcial || $this->cerrado();
     }
 
-    /** @return list<string> */
+    /**
+     * Los de {@see porMandar()}, para una consulta.
+     *
+     * @return list<string>
+     */
     public static function valoresPorMandar(): array
     {
-        return [self::Registrado->value, self::Parcial->value, self::Listo->value];
+        return array_values(array_map(fn (self $e) => $e->value, array_filter(self::cases(), fn (self $e) => $e->porMandar())));
     }
 
     /** @return array<string, string> [valor => etiqueta] */
