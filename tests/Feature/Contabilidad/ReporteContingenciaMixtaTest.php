@@ -151,7 +151,7 @@ class ReporteContingenciaMixtaTest extends TestCase
         $this->assertSame([[null, null]], $hoja->rangeToArray('S5:T5'));
 
         // Total: solo las aceptadas (normal + contingencia con sello).
-        $this->assertSame('TOTAL aceptados (sin invalidados)', $hoja->getCell('I7')->getValue());
+        $this->assertSame('TOTAL aceptados (sin invalidados; las NC restan)', $hoja->getCell('I7')->getValue());
         $this->assertEquals(500, $hoja->getCell('M7')->getValue());
     }
 

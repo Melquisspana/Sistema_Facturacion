@@ -116,4 +116,82 @@ class ReporteContadoraTest extends TestCase
 
         @unlink($ruta);
     }
+
+    /** Documento aceptado con los montos de cabecera indicados (como los deja la calculadora). */
+    private function documento(string $tipo, array $montos): Dte
+    {
+        $dte = $this->crearDte('01', '2026SELLOREAL'.random_int(1000, 9999), true, $tipo);
+        $dte->forceFill($montos + ['iva_retenido' => 0])->saveQuietly();
+
+        return $dte->refresh();
+    }
+
+    /** @return array<int, array<int, mixed>> filas J:M (Subtotal gravado, IVA, Retención, Total) */
+    private function montosDelExcel(array $dtes): array
+    {
+        $ruta = (new ReporteContadoraExcel)->generar(collect($dtes));
+        $hoja = IOFactory::load($ruta)->getActiveSheet();
+        @unlink($ruta);
+
+        $filas = [];
+        foreach ($hoja->getRowIterator(2) as $fila) {
+            $n = $fila->getRowIndex();
+            $filas[$n] = ['etiqueta' => $hoja->getCell('I'.$n)->getValue()] + array_combine(['J', 'K', 'L', 'M'], $hoja->rangeToArray('J'.$n.':M'.$n, null, true, false)[0]);
+        }
+
+        return $filas;
+    }
+
+    /**
+     * CCF de $100 con 5 % de descuento: la base es $95.00, el IVA $12.35 y el total $107.35.
+     * Antes la columna mostraba $100.00 (el gravado antes del descuento) y la fila no sumaba.
+     * En la Factura (01) total_gravado ya es la base neta sin IVA: no se descuenta dos veces.
+     */
+    public function test_subtotal_gravado_es_la_base_neta_de_descuento(): void
+    {
+        $ccf = $this->documento('03', [
+            'total_gravado' => 100.00, 'descuento_gravado' => 5.00, 'total_descuento' => 5.00,
+            'iva' => 12.35, 'total_pagar' => 107.35,
+        ]);
+        // Factura de $113 con IVA y 10 %: base neta $90.00 + IVA $11.70 = $101.70.
+        $factura = $this->documento('01', [
+            'total_gravado' => 90.00, 'descuento_gravado' => 11.30, 'total_descuento' => 11.30,
+            'iva' => 11.70, 'total_pagar' => 101.70,
+        ]);
+
+        $filas = $this->montosDelExcel([$ccf, $factura]);
+
+        $this->assertEquals(95.00, $filas[2]['J']);
+        $this->assertEquals(12.35, $filas[2]['K']);
+        $this->assertEquals(107.35, $filas[2]['M']);
+        $this->assertSame(107.35, round($filas[2]['J'] + $filas[2]['K'] - $filas[2]['L'], 2), 'La fila del CCF debe sumar.');
+
+        $this->assertEquals(90.00, $filas[3]['J']);
+        $this->assertSame(101.70, round($filas[3]['J'] + $filas[3]['K'] - $filas[3]['L'], 2), 'La fila de la Factura debe sumar.');
+
+        $this->assertEquals(185.00, $filas[5]['J']); // 95.00 + 90.00
+    }
+
+    /**
+     * Un CCF de $107.35 y una NC de $11.30 son $96.05 de venta, no $118.65. La fila de la NC
+     * muestra los montos del documento; el total los resta.
+     */
+    public function test_las_notas_de_credito_restan_en_el_total(): void
+    {
+        $ccf = $this->documento('03', [
+            'total_gravado' => 100.00, 'descuento_gravado' => 5.00, 'total_descuento' => 5.00,
+            'iva' => 12.35, 'total_pagar' => 107.35,
+        ]);
+        $nc = $this->documento('05', [
+            'total_gravado' => 10.00, 'descuento_gravado' => 0, 'iva' => 1.30, 'total_pagar' => 11.30,
+        ]);
+
+        $filas = $this->montosDelExcel([$ccf, $nc]);
+
+        $this->assertEquals(11.30, $filas[3]['M']);
+        $this->assertSame('TOTAL aceptados (sin invalidados; las NC restan)', $filas[5]['etiqueta']);
+        $this->assertEquals(85.00, $filas[5]['J']);   // 95.00 − 10.00
+        $this->assertEquals(11.05, $filas[5]['K']);   // 12.35 − 1.30
+        $this->assertEquals(96.05, $filas[5]['M']);   // 107.35 − 11.30
+    }
 }

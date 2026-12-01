@@ -157,7 +157,7 @@ class DteTotalesPartialTest extends TestCase
             ->assertDontSee('Total a pagar')
             ->assertSee($ccf->numero_interno)   // documento relacionado
             ->assertSee('OC-555')               // orden de compra vinculada
-            ->assertDontSee('Retención IVA 1%'); // la NC por monto nunca retiene
+            ->assertDontSee('Retención IVA 1%'); // el CCF no retuvo (cliente que no es agente de retención)
     }
 
     /**
@@ -287,6 +287,53 @@ class DteTotalesPartialTest extends TestCase
             ->assertSee('Retención IVA 1%')
             ->assertSee('No aplica: la base gravada neta de esta nota no supera $100.00')
             ->assertDontSee('-$0.01');       // no se resta nada del total
+    }
+
+    /** NC de pronto pago por el concepto indicado, sobre ese CCF. */
+    private function ncProntoPago(Dte $ccf, float $monto): Dte
+    {
+        $nc = $this->borradores->crearNotaCredito($ccf, ['tipo' => TipoNotaCredito::ProntoPago->value, 'motivo' => 'Pronto pago']);
+        $this->borradores->agregarConceptoNotaCredito($nc, ['descripcion' => 'Descuento por pronto pago', 'monto' => $monto]);
+
+        return $nc->refresh();
+    }
+
+    /**
+     * Desde el commit 9225b826 (03/09/2026) la modalidad no decide la retención: la NC de
+     * pronto pago sobre un CCF que retuvo también retiene. Base $200 → IVA $26.00 −
+     * retención $2.00 = $224.00, y la tarjeta lo muestra.
+     */
+    public function test_nota_credito_de_pronto_pago_retiene_y_la_tarjeta_lo_muestra(): void
+    {
+        $ccf = $this->ccfAceptado(500.00); // con saldo para acreditar $200
+        $nc = $this->ncProntoPago($ccf, 200.00);
+
+        $this->assertSame('2.00', (string) $nc->iva_retenido);
+        $this->assertSame('224.00', (string) $nc->total_pagar);
+
+        $this->verShow($nc)->assertOk()
+            ->assertSee('Retención IVA 1%')
+            ->assertSee('-$2.00')
+            ->assertSee('$224.00');
+    }
+
+    /**
+     * Una NC de pronto pago chica sobre un CCF que retuvo no retiene por el umbral, igual
+     * que la avería del CASO C: la tarjeta explica el $0.00 en vez de callarlo.
+     */
+    public function test_nota_credito_de_pronto_pago_chica_explica_el_umbral(): void
+    {
+        $ccf = $this->ccfAceptado(500.00);
+        $nc = $this->ncProntoPago($ccf, 50.00);
+
+        // Base $50.00 (pronto pago no hereda el descuento) → IVA $6.50 → $56.50, sin retención.
+        $this->assertFalse((bool) $nc->aplica_retencion_iva);
+        $this->assertSame('56.50', (string) $nc->total_pagar);
+
+        $this->verShow($nc)->assertOk()
+            ->assertSee('$56.50')
+            ->assertSee('Retención IVA 1%')
+            ->assertSee('No aplica: la base gravada neta de esta nota no supera $100.00');
     }
 
     public function test_documento_anulado_muestra_totales_y_badge(): void

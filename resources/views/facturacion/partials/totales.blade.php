@@ -29,15 +29,16 @@
     $montoRetencion = (float) $dte->iva_retenido;
     $umbral = number_format((float) config('dte.retencion_iva_umbral', 100), 2, '.', '');
     $esAgente = $esAgenteRetencion ?? null; // null = desconocido
-    $baseNetaGravada = max(0, (float) $dte->total_gravado - (float) $dte->descuento_gravado);
+    // Mismos números que el JSON: ventas antes del descuento (en la Factura, con IVA) y
+    // base gravada neta de descuento y sin IVA.
+    $ventas = $dte->ventasAntesDelDescuento();
+    $baseNetaGravada = (float) $dte->baseGravadaNeta();
 
-    // NC: ¿la retención estuvo EN JUEGO para esta nota? Solo si el CCF relacionado
-    // retuvo y el tipo de nota hereda esa decisión (productos/avería). Sirve para
-    // explicar un $0.00 que se debe al umbral, sin inventar la fila en las notas donde
-    // la retención nunca pudo existir (CCF sin retención, o NC por monto).
-    $ncPudoRetener = $esNc
-        && (($dte->tipo_nota_credito?->esPorProductos() ?? false) || ($dte->tipo_nota_credito?->esPorAveria() ?? false))
-        && (bool) $dte->dteRelacionado?->aplica_retencion_iva;
+    // NC: ¿la retención estuvo EN JUEGO para esta nota? Solo si el CCF relacionado retuvo,
+    // sea cual sea la modalidad: desde el commit 9225b826 (03/09/2026) también la de pronto
+    // pago y las demás por monto. Sirve para explicar un $0.00 que se debe al umbral, sin
+    // inventar la fila en las notas donde la retención nunca pudo existir (CCF sin retención).
+    $ncPudoRetener = $esNc && (bool) $dte->dteRelacionado?->aplica_retencion_iva;
 
     $totalLabel = $esNc ? 'Total a acreditar' : 'Total a pagar';
 @endphp
@@ -59,12 +60,12 @@
             <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">Resumen de ventas</h4>
             <dl class="space-y-2">
                 @if ($esFex)
-                    <div class="flex justify-between"><dt class="text-gray-500">Venta exportación</dt><dd class="font-mono">${{ number_format($dte->total_exportacion, 2) }}</dd></div>
+                    <div class="flex justify-between"><dt class="text-gray-500">Venta exportación</dt><dd class="font-mono">${{ number_format((float) $ventas['gravada'], 2) }}</dd></div>
                 @else
-                    <div class="flex justify-between"><dt class="text-gray-500">Venta gravada</dt><dd class="font-mono">${{ number_format($dte->total_gravado, 2) }}</dd></div>
+                    <div class="flex justify-between"><dt class="text-gray-500">Venta gravada</dt><dd class="font-mono">${{ number_format((float) $ventas['gravada'], 2) }}</dd></div>
                 @endif
-                <div class="flex justify-between"><dt class="text-gray-500">Venta exenta</dt><dd class="font-mono">${{ number_format($dte->total_exento, 2) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">No sujeto</dt><dd class="font-mono">${{ number_format($dte->total_no_sujeto, 2) }}</dd></div>
+                <div class="flex justify-between"><dt class="text-gray-500">Venta exenta</dt><dd class="font-mono">${{ number_format((float) $ventas['exenta'], 2) }}</dd></div>
+                <div class="flex justify-between"><dt class="text-gray-500">No sujeto</dt><dd class="font-mono">${{ number_format((float) $ventas['no_sujeta'], 2) }}</dd></div>
                 <div class="flex justify-between border-t border-gray-100 pt-2 font-medium text-gray-700">
                     <dt>Subtotal bruto</dt><dd class="font-mono">${{ number_format($dte->subtotal, 2) }}</dd>
                 </div>
@@ -116,9 +117,9 @@
                         </div>
                     @elseif ($ncPudoRetener && $baseNetaGravada > 0)
                         {{-- NC sobre un CCF que SÍ retuvo, pero cuya propia base gravada neta no
-                             alcanza el umbral: se explica el $0.00 en vez de dejar un hueco. En
-                             las notas donde la retención nunca estuvo en juego (CCF sin retención,
-                             NC por monto) la fila se omite por completo. --}}
+                             alcanza el umbral: se explica el $0.00 en vez de dejar un hueco. Si el
+                             CCF no retuvo, la retención nunca estuvo en juego y la fila se omite
+                             por completo. --}}
                         <div class="flex justify-between text-gray-400">
                             <dt>Retención IVA 1%</dt><dd class="font-mono">$0.00</dd>
                         </div>

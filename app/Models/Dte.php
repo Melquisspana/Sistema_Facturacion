@@ -11,6 +11,7 @@ use App\Enums\TipoDte;
 use App\Enums\TipoNotaCredito;
 use App\Observers\DteObserver;
 use App\Services\Dte\ValidadorReglasInvalidacion;
+use App\Support\Dinero;
 use App\Support\Dte\PoliticaInvalidacion;
 use App\Support\Dte\ReglaOrdenCompra;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -162,6 +163,52 @@ class Dte extends Model
     public function esEditable(): bool
     {
         return $this->estado === EstadoDte::Borrador;
+    }
+
+    /**
+     * Base gravada neta de descuento y sin IVA. En la Factura (01) `total_gravado` ya
+     * viene así de la calculadora; en CCF y NC es el gravado antes del descuento global,
+     * que va aparte en `descuento_gravado`. La exportación no tiene gravado (da 0.00).
+     */
+    public function baseGravadaNeta(): string
+    {
+        if ($this->tipo_dte === TipoDte::Factura) {
+            return Dinero::redondear((string) $this->total_gravado, 2);
+        }
+
+        return Dinero::redondear(Dinero::restar((string) $this->total_gravado, (string) $this->descuento_gravado), 2);
+    }
+
+    /**
+     * Ventas antes del descuento global, como las declara el JSON: la suma de los ítems
+     * (totalGravada, totalExenta y totalNoSuj). En la Factura (01) la venta gravada lleva
+     * el IVA incluido, igual que su precio; en la exportación (11) es la venta exportada,
+     * que el JSON también manda como totalGravada. Es lo que muestran el PDF y la pantalla.
+     *
+     * @return array{gravada: string, exenta: string, no_sujeta: string}
+     */
+    public function ventasAntesDelDescuento(): array
+    {
+        $suma = fn (callable $monto): string => Dinero::redondear(
+            $this->lineas->reduce(fn (string $total, DteLinea $linea) => Dinero::sumar($total, $monto($linea)), '0'),
+            2
+        );
+
+        return [
+            'gravada' => $suma(fn (DteLinea $l): string => match ($this->tipo_dte) {
+                TipoDte::Factura => Dinero::sumar((string) $l->venta_gravada, (string) $l->iva_linea),
+                TipoDte::FacturaExportacion => (string) $l->venta_exportacion,
+                default => (string) $l->venta_gravada,
+            }),
+            'exenta' => $suma(fn (DteLinea $l): string => (string) $l->venta_exenta),
+            'no_sujeta' => $suma(fn (DteLinea $l): string => (string) $l->venta_no_sujeta),
+        ];
+    }
+
+    /** Signo del documento en un total de ventas: la nota de crédito resta. */
+    public function signoEnVentas(): int
+    {
+        return $this->tipo_dte === TipoDte::NotaCredito ? -1 : 1;
     }
 
     /** ¿Anulado/invalidado internamente? */

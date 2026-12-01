@@ -140,14 +140,17 @@ class SerializadorFacturaMh implements SerializadorMh
     private function resumen(DteSalidaData $d, array $cuerpo): array
     {
         $r = $d->resumen;
-        // MH exige totalGravada = Σ ventaGravada de los ítems (bruto, con IVA incluido; ver nota
-        // de clase). No sale de totalGravado + iva del resumen: con descuento global esos ya
-        // vienen netos del descuento, que va aparte en descuGravada, y el MH rechazaba la FE
-        // («resumen.totalGravada: El valor difiere de sumatoria de items», apitest 24/10/2026).
-        $totalGravada = (float) Dinero::redondear(
-            array_reduce($cuerpo, fn (string $suma, array $item) => Dinero::sumar($suma, (string) $item['ventaGravada']), '0'), 2);
-        $totalExenta = (float) $r->totalExento;
-        $totalNoSuj = (float) $r->totalNoSujeto;
+        // MH exige totalGravada, totalExenta y totalNoSuj = Σ de los ítems (campos 123-125; la
+        // gravada va bruta, con IVA incluido: ver nota de clase). No salen del resumen guardado:
+        // en la Factura esos ya vienen netos del descuento global, que va aparte en descuGravada
+        // y descuExenta. Con el gravado el MH rechazaba la FE («resumen.totalGravada: El valor
+        // difiere de sumatoria de items», apitest 24/10/2026); con el exento el descuento se
+        // restaba dos veces y subTotal no cuadraba con montoTotalOperacion (campo 150).
+        $sumaItems = fn (string $campo): float => (float) Dinero::redondear(
+            array_reduce($cuerpo, fn (string $suma, array $item) => Dinero::sumar($suma, (string) $item[$campo]), '0'), 2);
+        $totalGravada = $sumaItems('ventaGravada');
+        $totalExenta = $sumaItems('ventaExenta');
+        $totalNoSuj = $sumaItems('ventaNoSuj');
         $subTotalVentas = round($totalGravada + $totalExenta + $totalNoSuj, 2);
         $totalDescu = (float) $r->descuentoTotal;
 

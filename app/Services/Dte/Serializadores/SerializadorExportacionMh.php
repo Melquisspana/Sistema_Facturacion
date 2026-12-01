@@ -7,6 +7,7 @@ use App\Enums\TipoItemExportacion;
 use App\Enums\TipoPersona;
 use App\Exceptions\Dte\DteNoSerializableException;
 use App\Services\Dte\Serializadores\Concerns\MapeaCatalogosMh;
+use App\Support\Dinero;
 
 /**
  * Serializa una Factura de Exportación (11) al array oficial (fe-fex-v3).
@@ -46,7 +47,7 @@ class SerializadorExportacionMh implements SerializadorMh
             'ventaTercero' => null,
             'compraTercero' => null,
             'cuerpoDocumento' => $cuerpo,
-            'resumen' => $this->resumen($d),
+            'resumen' => $this->resumen($d, $cuerpo),
             'apendice' => $this->apendiceComun($d->apendice),
         ];
     }
@@ -145,11 +146,19 @@ class SerializadorExportacionMh implements SerializadorMh
         return $items;
     }
 
-    /** @return array<string, mixed> */
-    private function resumen(DteSalidaData $d): array
+    /**
+     * @param  array<int, array<string, mixed>>  $cuerpo
+     * @return array<string, mixed>
+     */
+    private function resumen(DteSalidaData $d, array $cuerpo): array
     {
         $r = $d->resumen;
-        $totalGravada = (float) $r->totalExportacion;
+        // totalGravada = Σ ventaGravada de los ítems (campos 123-125), antes del descuento
+        // global, que va aparte en descuGravada. El total guardado ya viene neto del descuento:
+        // usarlo restaba el descuento dos veces en la regla 150 (gravado − descuento + seguro +
+        // flete + tributos), igual que el rechazo 003 de la Factura en apitest (24/10/2026).
+        $totalGravada = (float) Dinero::redondear(
+            array_reduce($cuerpo, fn (string $suma, array $item) => Dinero::sumar($suma, (string) $item['ventaGravada']), '0'), 2);
         $totalDescu = (float) $r->descuentoTotal;
 
         return [

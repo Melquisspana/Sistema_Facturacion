@@ -154,7 +154,7 @@ Fuera de este issue: la ventana de la fecha de emisión respecto de la transmisi
 
 | N.º | Campo | Regla | Tipos | Estado |
 |---|---|---|---|---|
-| 123-125 | totalNoSuj, totalExenta, totalGravada | Suma de los ítems; holgura ±0.01 | todos | Cubierta: `CalculadoraDte`; NC v4 con cuadre explícito en `SerializadorNotaCreditoV4Mh::validarImportes()`. |
+| 123-125 | totalNoSuj, totalExenta, totalGravada | Suma de los ítems; holgura ±0.01 | todos | Cubierta: `CalculadoraDte`; NC v4 con cuadre explícito en `SerializadorNotaCreditoV4Mh::validarImportes()`. FE y FEX suman los ítems en el serializador, también con descuento global (01/12/2026): `ResumenJsonCuadraConItemsTest`. |
 | 129 | subTotalVentas | No sujeto + exento + gravado | FE, CCF, NC | Cubierta: serializadores. |
 | 130-132 | descuNoSuj, descuExenta, descuGravada | ≥ 0 y no mayores que el total respectivo | FE, CCF, FEX | Cubierta: `CalculadoraDte::prorratearDescuentoGlobal()`; `DteDescuentoPorcentajeTest`. |
 | 134-135 | porcentajeDescuento, totalDescu | Sin símbolo; descuentos por ítem + globales | FE, CCF, FEX, NC | Cubierta: serializadores; NC v4 = suma por ítem (`validarImportes`). |
@@ -163,7 +163,7 @@ Fuera de este issue: la ventana de la fecha de emisión respecto de la transmisi
 | 141-142 | ivaPerci, ivaRete | ≥ 0 | CCF, FE | Cubierta: percepción fija 0.00 (no soportada); retención: `DteNotaCreditoRetencionTest`. |
 | 143-146 | totalIvaPerci, codigoRetencionMH, totalIvaRete, totalIva | Sumas de los ítems; `codigoRetencionMH` `null` al ajustar un CCF | NC v4 | Cubierta: `SerializadorNotaCreditoV4Mh::validarImportes()`; `NotaCreditoV4Test`. |
 | 148-149 | seguro, flete | ≥ 0 | FEX | Cubierta: `CalculadoraDte::calcularFacturaExportacion()`. |
-| 150 | montoTotalOperacion | FE y CCF: subTotal + tributos; NC: subTotalVentas + tributos; FEX: gravado − descuento + seguro + flete + tributos | todos | Cubierta: `CalculadoraDte`, `validarImportes()` (NC v4). |
+| 150 | montoTotalOperacion | FE y CCF: subTotal + tributos; NC: subTotalVentas + tributos; FEX: gravado − descuento + seguro + flete + tributos | todos | Cubierta: `CalculadoraDte`, `validarImportes()` (NC v4); `ResumenJsonCuadraConItemsTest` (FE con exento y FEX con descuento global). La FEX con descuento global falta probarla en apitest. |
 | 151 | totalNoGravado | Suma de cargos y abonos | todos | Cubierta: 0.00 (no soportado). |
 | 152 | totalNoOnerosas | ≥ 0 y no mayor que el monto de la operación | FEX | Cubierta: 0.00. |
 | 153 | totalPagar | Fórmula por tipo (operación ± percepción, retención y cargos) | todos | Cubierta: `CalculadoraDte`; `CalculadoraDteTest`, `NotaCreditoV4Test`. |
