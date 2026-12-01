@@ -86,6 +86,12 @@ class PedidosOficina
                 $pedido->update(['cliente_sucursal_id' => $salaNueva->id, 'ruta_id' => $this->viajes->zona($salaNueva)?->id]);
             }
             $quitadas = $this->corregirCantidades($pedido, $datos['cantidades'] ?? []);
+            // Cualquier cambio de la oficina, también solo el de la sala, saca la caja de
+            // «Terminados» (P5, 30/11/2026): la fábrica la revisa e imprime el papel nuevo. Lo
+            // marcado queda; vuelve al estado que dicen sus envíos.
+            if ($pedido->estado === EstadoPedidoSala::Listo) {
+                $pedido->update(['estado' => ReglasPedidoSala::estadoSinListo($pedido)]);
+            }
 
             $pedido->refresh()->load(['sala:id,nombre', 'lineas' => fn ($q) => $q->orderBy('id'), 'lineas.producto:id,nombre']);
             $despues = $this->foto($pedido);
@@ -196,8 +202,7 @@ class PedidosOficina
      * ya mandado: 0 solo en lo que no salió nada (el producto anotado de más, 13/11/2026), y
      * no todo el pedido en 0 (eso es «Anular»). Lo marcado por la PC de pedidos que ya no
      * entra baja a lo que falta, y el estado sigue la regla de {@see PedidosFabrica}: sin nada
-     * por mandar, queda mandado; listo para salir, deja de estarlo (la caja ya no coincide).
-     * Devuelve lo quitado, para el después de la auditoría.
+     * por mandar, queda mandado. Devuelve lo quitado, para el después de la auditoría.
      *
      * @param  array<int|string, string>  $cantidades
      * @return list<array{producto_id: int, producto: ?string, cantidad: string}>
@@ -258,11 +263,10 @@ class PedidosOficina
                 'motivo_no_enviado' => bccomp($pendiente, '0', 4) === 1 ? $linea->motivo_no_enviado : null,
             ]);
         }
-        // Una caja «Listo para salir» con otras cantidades ya no coincide con el pedido: deja de
-        // estar lista y la fábrica la revisa de nuevo (24/11/2026). Pendiente sin envíos; con
-        // envíos, en parte, o mandado si ya no falta nada (lo pedido bajó a lo mandado: no faltó
-        // nada). Para cerrar con el faltante está «No mandar lo que falta» (P4).
-        if ($pedido->envios->whereNull('anulado_en')->isNotEmpty() || $pedido->estado === EstadoPedidoSala::Listo) {
+        // Con envíos, en parte, o mandado si ya no falta nada (lo pedido bajó a lo mandado: no
+        // faltó nada). Para cerrar con el faltante está «No mandar lo que falta» (P4). La caja en
+        // «Terminados» sale de ahí en corregir(), con cualquier cambio (P5).
+        if ($pedido->envios->whereNull('anulado_en')->isNotEmpty()) {
             $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido)]);
         }
 

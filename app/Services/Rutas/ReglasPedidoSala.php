@@ -55,7 +55,6 @@ use Illuminate\Support\Collection;
  *
  * VARIANTES. Donde hoy dos lugares no dicen lo mismo, se conserva así y cada una lleva su
  * nombre; la parte 3 las une:
- *  - P5: la oficina que cambia solo la sala de una caja en «Terminados» la deja ahí ({@see PedidosOficina}).
  *  - P6: con un envío facturado, la oficina no toca nada ({@see porQueNoCorrigeLaOficina()});
  *    la fábrica solo deja de tocar ese envío ({@see PedidoSalaEnvio::estaFacturado()}).
  *  - P7: «ya hay pedido»: al vendedor lo frena «No se trae» y no lo que volvió a la fábrica

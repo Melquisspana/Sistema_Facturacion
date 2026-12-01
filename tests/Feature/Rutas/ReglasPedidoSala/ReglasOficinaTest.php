@@ -158,24 +158,29 @@ class ReglasOficinaTest extends TestCase
     }
 
     /**
-     * Cambiar solo la sala de una caja que está en «Terminados» la deja en «Terminados», con lo
-     * que tenía, y sale para la sala nueva.
+     * P5 (30/11/2026): cualquier cambio de la oficina, también solo el de la sala, saca la caja de
+     * «Terminados»: la fábrica la revisa e imprime el papel nuevo, con la sala nueva. Lo marcado
+     * queda como estaba.
      */
-    public function test_p5_cambiar_la_sala_de_una_caja_en_terminados_la_deja_en_terminados(): void
+    public function test_p5_cambiar_solo_la_sala_saca_la_caja_de_terminados(): void
     {
-        // cambia en la parte 3 (P5)
+        // parte 3 (P5): ya no queda en «Terminados» con el papel de la sala vieja.
         $pedido = $this->llevarA($this->pedido(), EstadoPedidoSala::Listo);
 
         $this->corregir($pedido, extra: ['cliente_sucursal_id' => $this->otraSala->id])->assertSessionHasNoErrors();
 
         $pedido->refresh();
-        $this->assertSame(EstadoPedidoSala::Listo, $pedido->estado);
-        $this->assertSame($this->otraSala->id, $pedido->cliente_sucursal_id);
+        $this->assertSame([EstadoPedidoSala::Registrado, $this->otraSala->id], [$pedido->estado, $pedido->cliente_sucursal_id]);
         $this->assertSame(['10.0000', '5.0000'], $pedido->lineas()->orderBy('id')->pluck('va_borrador')->map(fn ($c) => (string) $c)->all());
+        $log = Activity::where('description', PedidosOficina::AUDITORIA_CORRIGE)->sole();
+        $this->assertSame([EstadoPedidoSala::Listo->value, EstadoPedidoSala::Registrado->value], [$log->properties['estado_anterior'], $log->properties['estado_nuevo']]);
         $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.index', ['ver' => 'para-mandar']))->assertOk()
-            ->assertSee('Terminados (1)')->assertSee('Tienda Inventada Norte');
+            ->assertDontSee('Terminados (1)')->assertSee('Tienda Inventada Norte');
         $this->post(route('fabrica.pedidos.mandar-caja', $pedido), ['clave' => (string) Str::uuid(), 'version' => $this->version($pedido)])
-            ->assertSessionHasNoErrors()->assertSessionHas('status', 'Salió el pedido de Tienda Inventada Norte.');
+            ->assertSessionHasErrors(['pedido' => PedidosFabrica::NO_ESTA_PARA_MANDAR]);
+        // La fábrica la revisa e imprime el papel nuevo: vuelve a «Terminados».
+        $this->patch(route('fabrica.pedidos.listo', $pedido), ['listo' => '1', 'papel' => '1', 'version' => $this->version($pedido)])
+            ->assertSessionHasNoErrors()->assertSessionHas('status', 'El pedido de Tienda Inventada Norte quedó en «Terminados».');
     }
 
     /**
