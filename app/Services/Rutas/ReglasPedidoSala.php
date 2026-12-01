@@ -2,7 +2,6 @@
 
 namespace App\Services\Rutas;
 
-use App\Enums\EstadoDte;
 use App\Enums\EstadoPedidoSala;
 use App\Enums\PermisoSistema;
 use App\Enums\RolSistema;
@@ -43,14 +42,15 @@ use Illuminate\Support\Collection;
  *     policy `corregir`) y los avisos de cada pantalla.
  *  7. Si lo corrige o lo anula la oficina, y por qué no: {@see oficinaPuedeCorregir()} (la
  *     policy `corregirEnOficina`), {@see porQueNoCorrigeLaOficina()} y
- *     {@see porQueNoAnulaLaOficina()}; lo que frena a la fábrica por la facturación,
- *     {@see porQueNoDeshaceLaFabrica()}.
+ *     {@see porQueNoAnulaLaOficina()}.
  *
  * Lo que usa sin repetirlo: qué estados están por mandar lo nombra
- * {@see EstadoPedidoSala::porMandar()}; que un envío cuente como facturado,
+ * {@see EstadoPedidoSala::porMandar()}; que UN envío cuente como facturado,
  * {@see PedidoSalaEnvio::estaFacturado()} (sobre `Dte::cuentaComoFacturado()`, que también usa
- * Facturación). Los nombres de siempre (`PedidoSala::estaPorMandar()`, `enParte()`,
- * `fabricaEmpezo()`, el scope `porMandar()` y `FacturarPedido::estado()`) quedan y llaman acá.
+ * Facturación), y es lo que frena a la fábrica al deshacer ese envío; cómo va la facturación
+ * del pedido, {@see FacturarPedido::estado()}. Los nombres de siempre del modelo
+ * (`PedidoSala::estaPorMandar()`, `enParte()`, `fabricaEmpezo()` y el scope `porMandar()`)
+ * quedan y llaman acá.
  * Los textos que ya tenían su constante la conservan donde estaba (`PedidosSala::EN_FABRICA`,
  * `PedidosOficina::FACTURADO`…): los nombran las pruebas.
  *
@@ -60,7 +60,7 @@ use Illuminate\Support\Collection;
  *    con `cerrar`); la oficina, bajando cada producto a lo mandado, lo borra ({@see PedidosOficina}).
  *  - P5: la oficina que cambia solo la sala de una caja en «Terminados» la deja ahí ({@see PedidosOficina}).
  *  - P6: con un envío facturado, la oficina no toca nada ({@see porQueNoCorrigeLaOficina()});
- *    la fábrica solo deja de tocar ese envío ({@see porQueNoDeshaceLaFabrica()}).
+ *    la fábrica solo deja de tocar ese envío ({@see PedidoSalaEnvio::estaFacturado()}).
  *  - P7: «ya hay pedido»: al vendedor lo frena «No se trae» y no lo que volvió a la fábrica
  *    ({@see yaHayPedidoParaVendedor()}); a la oficina, a la tienda nueva repetida y al enlazar,
  *    también lo que volvió.
@@ -188,21 +188,15 @@ final class ReglasPedidoSala
     /**
      * Cómo va la facturación del pedido, con `envios.dte` ya cargados (sin consultas): los
      * envíos vigentes por facturar, el CCF en borrador y los CCF ya hechos. Un envío está
-     * facturado según {@see PedidoSalaEnvio::estaFacturado()}; el borrador cuenta: ya tiene dueño.
+     * facturado según {@see PedidoSalaEnvio::estaFacturado()}; el borrador cuenta: ya tiene
+     * dueño. La cuenta la hace Facturación ({@see FacturarPedido::estado()}), que la usa para
+     * armar el CCF; acá se pregunta para las reglas del pedido.
      *
      * @return array{por_facturar: Collection<int, PedidoSalaEnvio>, borrador: ?Dte, facturados: Collection<int, Dte>}
      */
     public static function facturacion(PedidoSala $pedido): array
     {
-        $vigentes = $pedido->envios->whereNull('anulado_en');
-        $dtes = $vigentes->filter(fn (PedidoSalaEnvio $e) => $e->estaFacturado())
-            ->map(fn (PedidoSalaEnvio $e) => $e->dte)->unique('id')->sortBy('id')->values();
-
-        return [
-            'por_facturar' => $vigentes->reject(fn (PedidoSalaEnvio $e) => $e->estaFacturado())->values(),
-            'borrador' => $dtes->first(fn (Dte $d) => $d->estado === EstadoDte::Borrador),
-            'facturados' => $dtes->reject(fn (Dte $d) => $d->estado === EstadoDte::Borrador)->values(),
-        ];
+        return FacturarPedido::estado($pedido);
     }
 
     // ══════════════════════════════ 5. ya hay pedido de esa sala
@@ -304,7 +298,7 @@ final class ReglasPedidoSala
     {
         return $pedido->estaRegistrado()
             && ! self::fabricaEmpezo($pedido)
-            && ! ($pedido->salida?->estado->esTerminal() ?? false)
+            && ! ($pedido->salida?->getAttribute('estado')->esTerminal() ?? false)
             && $usuario->can('create', PedidoSala::class)
             && self::loSaco($usuario, $pedido)
             && ! self::sacoElSiguiente($pedido);
@@ -410,7 +404,7 @@ final class ReglasPedidoSala
      * Por qué la oficina no lo corrige, o null: ya se facturó (un CCF de alguno de sus envíos
      * vigentes: va por nota de crédito) o tiene un CCF en borrador. Con `envios.dte` cargados.
      * Frena todo el pedido, también lo que falta mandar; a la fábrica solo la frena el envío
-     * facturado ({@see porQueNoDeshaceLaFabrica()}): la parte 3 las une (P6).
+     * facturado ({@see PedidoSalaEnvioPolicy}, {@see PedidosFabrica}): la parte 3 las une (P6).
      */
     public static function porQueNoCorrigeLaOficina(PedidoSala $pedido): ?string
     {
@@ -431,17 +425,5 @@ final class ReglasPedidoSala
     {
         return self::porQueNoCorrigeLaOficina($pedido)
             ?? ($pedido->envios->whereNull('anulado_en')->isNotEmpty() ? PedidosOficina::CON_ENVIO : null);
-    }
-
-    /**
-     * Lo que frena a la fábrica por la facturación al deshacer o corregir un envío, o null: ya
-     * está en un CCF que cuenta, también en borrador; que avise a la oficina. Solo ese envío:
-     * lo demás del pedido lo sigue mandando, cerrando y deshaciendo, mientras la oficina ya no
-     * toca nada ({@see porQueNoCorrigeLaOficina()}): la parte 3 las une (P6). Los demás
-     * límites del envío (del día, vigente…) los pone {@see PedidoSalaEnvioPolicy}.
-     */
-    public static function porQueNoDeshaceLaFabrica(PedidoSalaEnvio $envio): ?string
-    {
-        return $envio->estaFacturado() ? PedidosFabrica::FACTURADO : null;
     }
 }

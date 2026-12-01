@@ -312,14 +312,22 @@ class FacturarPedido
 
     /**
      * Cómo va la facturación de un pedido, con `envios.dte` ya cargados (sin consultas):
-     * los envíos por facturar, el borrador abierto y los CCF ya hechos
-     * ({@see ReglasPedidoSala::facturacion()}).
+     * los envíos por facturar, el borrador abierto y los CCF ya hechos. Las reglas del pedido
+     * la preguntan por {@see ReglasPedidoSala::facturacion()}.
      *
      * @return array{por_facturar: Collection<int, PedidoSalaEnvio>, borrador: ?Dte, facturados: Collection<int, Dte>}
      */
     public static function estado(PedidoSala $pedido): array
     {
-        return ReglasPedidoSala::facturacion($pedido);
+        $vigentes = $pedido->envios->whereNull('anulado_en');
+        $dtes = $vigentes->filter(fn (PedidoSalaEnvio $e) => $e->estaFacturado())
+            ->map(fn (PedidoSalaEnvio $e) => $e->dte)->unique('id')->sortBy('id')->values();
+
+        return [
+            'por_facturar' => $vigentes->reject(fn (PedidoSalaEnvio $e) => $e->estaFacturado())->values(),
+            'borrador' => $dtes->first(fn (Dte $d) => $d->estado === EstadoDte::Borrador),
+            'facturados' => $dtes->reject(fn (Dte $d) => $d->estado === EstadoDte::Borrador)->values(),
+        ];
     }
 
     /**

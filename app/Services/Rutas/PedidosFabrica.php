@@ -919,8 +919,11 @@ class PedidosFabrica
         }
         // Con las filas bloqueadas (FacturarPedido toma los mismos candados): si la
         // oficina lo facturó mientras tanto, se avisa en vez de dar un 403.
-        if (($porQue = ReglasPedidoSala::porQueNoDeshaceLaFabrica($envio)) !== null) {
-            throw ValidationException::withMessages(['envio' => $porQue]);
+        // Solo este envío: lo demás se sigue mandando, cerrando y deshaciendo, mientras la
+        // oficina ya no toca nada (ReglasPedidoSala::porQueNoCorrigeLaOficina()): la parte 3
+        // las une (P6).
+        if ($envio->estaFacturado()) {
+            throw ValidationException::withMessages(['envio' => self::FACTURADO]);
         }
         Gate::forUser($usuario)->authorize('anular', $envio);
 

@@ -11,7 +11,6 @@ use App\Models\PedidoSalaEnvio;
 use App\Models\PedidoSalaEnvioLinea;
 use App\Models\PedidoSalaLinea;
 use App\Models\SalidaRuta;
-use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\ReglasPedidoSala;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -171,8 +170,8 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $this->assertSame([3], $facturacion['facturados']->pluck('id')->all());
     }
 
-    /** P6: a la oficina la frena cualquier CCF del pedido; a la fábrica, solo el del envío. */
-    public function test_por_que_no_corrige_ni_anula_la_oficina_y_no_deshace_la_fabrica(): void
+    /** P6: a la oficina la frena cualquier CCF del pedido, también en borrador. */
+    public function test_por_que_no_corrige_ni_anula_la_oficina(): void
     {
         $casos = [
             'sin nada' => [$this->enMemoria(EstadoPedidoSala::Registrado), null, null],
@@ -186,11 +185,6 @@ class ReglasPedidoSalaModuloTest extends TestCase
             $this->assertSame($corregir, ReglasPedidoSala::porQueNoCorrigeLaOficina($pedido), $caso);
             $this->assertSame($anular, ReglasPedidoSala::porQueNoAnulaLaOficina($pedido), $caso);
         }
-
-        $this->assertSame(PedidosFabrica::FACTURADO, ReglasPedidoSala::porQueNoDeshaceLaFabrica($this->envio(ccf: EstadoDte::Aceptado)));
-        $this->assertSame(PedidosFabrica::FACTURADO, ReglasPedidoSala::porQueNoDeshaceLaFabrica($this->envio(ccf: EstadoDte::Borrador)));
-        $this->assertNull(ReglasPedidoSala::porQueNoDeshaceLaFabrica($this->envio(ccf: EstadoDte::Invalidado)));
-        $this->assertNull(ReglasPedidoSala::porQueNoDeshaceLaFabrica($this->envio()));
     }
 
     /** «Tus pedidos de hoy»: por qué ya no lo corrige quien lo sacó. */

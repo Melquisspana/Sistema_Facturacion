@@ -6,7 +6,6 @@ use App\Enums\OrigenPedidoSala;
 use App\Enums\PermisoSistema;
 use App\Models\PedidoSalaEnvio;
 use App\Models\User;
-use App\Services\Rutas\ReglasPedidoSala;
 use App\Support\HoraNegocio;
 
 /**
@@ -23,6 +22,6 @@ class PedidoSalaEnvioPolicy
             && $envio->fecha->toDateString() === HoraNegocio::fechaHoy()
             && $envio->pedido->estaVigente()
             && $envio->pedido->origen !== OrigenPedidoSala::Web
-            && ReglasPedidoSala::porQueNoDeshaceLaFabrica($envio) === null;
+            && ! $envio->estaFacturado();
     }
 }
