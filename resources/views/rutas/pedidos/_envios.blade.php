@@ -77,8 +77,9 @@
             @endif
             {{-- Sin «Corregir» ni «Deshacer» porque la oficina ya lo facturó: la fábrica sabe a
                  quién avisar (el mismo texto que da PedidosFabrica si tocan a la vez). --}}
-            @if ($conDeshacer && ! $puedeAnular && ! $anulado && $envio->estaFacturado())
-                <p class="mt-3 text-base font-medium text-amber-800">{{ \App\Services\Rutas\PedidosFabrica::FACTURADO }}</p>
+            @php($frenoFactura = $conDeshacer && ! $puedeAnular && ! $anulado ? \App\Services\Rutas\ReglasPedidoSala::porQueNoDeshaceLaFabrica($envio) : null)
+            @if ($frenoFactura !== null)
+                <p class="mt-3 text-base font-medium text-amber-800">{{ $frenoFactura }}</p>
             @endif
         </li>
     @endforeach

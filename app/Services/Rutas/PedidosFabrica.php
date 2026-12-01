@@ -748,12 +748,12 @@ class PedidosFabrica
     /**
      * Por qué el pedido no puede marcarse como que volvió a la fábrica, o null si puede: de
      * sala, vigente, con algo que salió y nada en un CCF (también en borrador: eso va por nota
-     * de crédito o eliminando el borrador). Con `envios.dte` cargados ({@see FacturarPedido::estado()}):
+     * de crédito o eliminando el borrador). Con `envios.dte` cargados ({@see ReglasPedidoSala::facturacion()}):
      * la tarjeta lo usa sin consultas y {@see volvioALaFabrica()}, con las filas bloqueadas.
      */
     public static function porQueNoVuelve(PedidoSala $pedido): ?string
     {
-        $facturacion = FacturarPedido::estado($pedido);
+        $facturacion = ReglasPedidoSala::facturacion($pedido);
 
         return match (true) {
             $pedido->origen === OrigenPedidoSala::Web => self::VOLVIO_WEB,
@@ -919,8 +919,8 @@ class PedidosFabrica
         }
         // Con las filas bloqueadas (FacturarPedido toma los mismos candados): si la
         // oficina lo facturó mientras tanto, se avisa en vez de dar un 403.
-        if ($envio->estaFacturado()) {
-            throw ValidationException::withMessages(['envio' => self::FACTURADO]);
+        if (($porQue = ReglasPedidoSala::porQueNoDeshaceLaFabrica($envio)) !== null) {
+            throw ValidationException::withMessages(['envio' => $porQue]);
         }
         Gate::forUser($usuario)->authorize('anular', $envio);
 
