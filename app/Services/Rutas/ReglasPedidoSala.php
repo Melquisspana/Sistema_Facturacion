@@ -18,9 +18,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Las reglas de la vida de un pedido de sala, en un solo lugar (Melqui, 30/11/2026). Es la
- * parte 2: se juntaron acá sin cambiar nada de lo que se ve. Las pruebas de la parte 1
- * (tests/Feature/Rutas/ReglasPedidoSala) fijan cómo funciona y no se tocaron.
+ * Las reglas de la vida de un pedido de sala, en un solo lugar (Melqui, 30/11/2026). En la
+ * parte 2 se juntaron acá sin cambiar nada de lo que se ve; en la parte 3 se unieron las
+ * variantes que Melqui aprobó (P4 a P8 y los avisos del vendedor). Las pruebas de la parte 1
+ * (tests/Feature/Rutas/ReglasPedidoSala) fijan cómo funciona; lo de la parte 3 va marcado.
  *
  * DISEÑO. Funciones estáticas, sin estado y sin candados, que contestan preguntas. Casi todas
  * se responden con el pedido y lo que ya trae cargado (cada una dice qué); las que consultan
@@ -40,26 +41,25 @@ use Illuminate\Support\Collection;
  *     {@see yaHayPedido()} (la del vendedor, {@see yaHayPedidoParaVendedor()}, y su insignia) y,
  *     para la tienda nueva, {@see yaHayTiendaNueva()}.
  *  6. Si lo corrige o lo anula el vendedor, y por qué no: {@see vendedorPuedeCorregir()} (la
- *     policy `corregir`) y los avisos de cada pantalla.
- *  7. Si lo corrige o lo anula la oficina, y por qué no: {@see oficinaPuedeCorregir()} (la
- *     policy `corregirEnOficina`), {@see porQueNoCorrigeLaOficina()} y
- *     {@see porQueNoAnulaLaOficina()}.
+ *     policy `corregir`) y un solo aviso por motivo en todas sus pantallas:
+ *     {@see porQueNoCorrigeElVendedor()} y, si la sala ya tiene su pedido, {@see porQueNoSacaOtro()}.
+ *  7. Si lo corrige, le cambia la sala, cierra lo que falta o lo anula la oficina, y por qué no:
+ *     {@see oficinaPuedeCorregir()} (la policy `corregirEnOficina`),
+ *     {@see porQueNoCorrigeLaOficina()}, {@see porQueNoCambiaLaSala()},
+ *     {@see porQueNoCierraLaOficina()} y {@see porQueNoAnulaLaOficina()}.
  *
  * Lo que usa sin repetirlo: qué estados están por mandar lo nombra
  * {@see EstadoPedidoSala::porMandar()}; que UN envío cuente como facturado,
  * {@see PedidoSalaEnvio::estaFacturado()} (sobre `Dte::cuentaComoFacturado()`, que también usa
- * Facturación), y es lo que frena a la fábrica al deshacer ese envío; cómo va la facturación
+ * Facturación; el borrador cuenta), y es lo que frena a la fábrica al deshacer ese envío y a la
+ * oficina al cambiar la sala o anular (P6); cómo va la facturación
  * del pedido, {@see FacturarPedido::estado()}. Los nombres de siempre del modelo
  * (`PedidoSala::estaPorMandar()`, `enParte()`, `fabricaEmpezo()` y el scope `porMandar()`)
  * quedan y llaman acá. Los textos que ya tenían su constante la conservan donde estaba
  * (`PedidosSala::EN_FABRICA`, `PedidosOficina::FACTURADO`…): los nombran las pruebas.
  *
- * VARIANTES. Donde hoy dos lugares no dicen lo mismo, se conserva así y cada una lleva su
- * nombre; la parte 3 las une:
- *  - El paso del pedido no mira los envíos ({@see fabricaEmpezoSinMirarEnvios()}).
- *  - Los avisos al vendedor dicen cosas distintas en «Tus pedidos de hoy», al abrir el pedido y
- *    al abrir la sala ({@see porQueNoCorrigeElVendedor()}, {@see porQueNoAbreElVendedor()} y
- *    {@see porQueNoAbreLaSala()}).
+ * VARIANTE que queda: el paso del pedido no mira los envíos
+ * ({@see fabricaEmpezoSinMirarEnvios()}). No entró en lo aprobado el 30/11/2026.
  */
 final class ReglasPedidoSala
 {
@@ -164,8 +164,8 @@ final class ReglasPedidoSala
 
     /**
      * Lo mismo sin mirar los envíos: solo el estado y el armado. Lo usa el paso del pedido
-     * ({@see PasoPedido}): un pendiente con un envío ya deshecho sigue «Sacado». La parte 3 las
-     * une (el paso del pedido).
+     * ({@see PasoPedido}): un pendiente con un envío ya deshecho sigue «Sacado». Queda así: no
+     * entró en lo aprobado el 30/11/2026.
      */
     public static function fabricaEmpezoSinMirarEnvios(PedidoSala $pedido): bool
     {
@@ -313,56 +313,40 @@ final class ReglasPedidoSala
     }
 
     /**
-     * Por qué quien lo sacó ya no lo corrige, para decírselo en «Tus pedidos de hoy». Null si
-     * no hay un motivo que decir (anulado, o todavía se corrige). Distinto de los avisos al
-     * abrir ({@see porQueNoAbreElVendedor()}): la parte 3 las une (los mensajes del vendedor).
+     * Por qué quien lo sacó ya no lo corrige: un solo aviso por motivo, el mismo en todas sus
+     * pantallas (Melqui, 30/11/2026): «Tus pedidos de hoy», al abrir su pedido, al abrir la sala
+     * ({@see porQueNoSacaOtro()}) y al guardar con una pantalla vieja ({@see PedidosSala}). Null
+     * si no hay un motivo que decir (anulado, o todavía se corrige). Nunca le pide lo que no
+     * puede hacer. `$conCandado`, como en {@see fabricaEmpezo()}.
      */
-    public static function porQueNoCorrigeElVendedor(PedidoSala $pedido): ?string
+    public static function porQueNoCorrigeElVendedor(PedidoSala $pedido, bool $conCandado = false): ?string
     {
         return match (true) {
             ! $pedido->estaVigente() => null,
-            $pedido->estado === EstadoPedidoSala::Volvio => 'Volvió a la fábrica: si la sala lo quiere, sacá otro pedido.',
+            $pedido->estado === EstadoPedidoSala::Volvio => PedidosSala::VOLVIO,
+            $pedido->estado === EstadoPedidoSala::NoSeTrae => PedidosSala::NO_SE_TRAE,
             // En «Terminados» (28/11/2026): la caja está terminada allá, todavía no salió.
-            $pedido->estado === EstadoPedidoSala::Listo => 'Terminado en la fábrica, espera que lo traigan: si cambió algo, avisá a la oficina.',
-            self::fabricaEmpezo($pedido) => 'Ya está en despacho: si cambió algo, avisá a la oficina.',
-            self::sacoElSiguiente($pedido) => 'Ya sacaste otro pedido: este lo corrige la oficina.',
+            $pedido->estado === EstadoPedidoSala::Listo => PedidosSala::TERMINADO,
+            self::fabricaEmpezo($pedido, $conCandado) => PedidosSala::EN_FABRICA,
+            self::sacoElSiguiente($pedido) => PedidosSala::SACASTE_OTRO,
             default => null,
         };
     }
 
     /**
-     * Al abrir su pedido para corregirlo (con una pantalla vieja o volviendo de un error al
-     * guardar): el aviso en vez del 403, o null y decide la policy. Solo si es suyo y vigente.
-     * Acá lo que volvió o está en «Terminados» dice «en despacho», no como en la lista
-     * ({@see porQueNoCorrigeElVendedor()}): la parte 3 las une (los mensajes del vendedor).
+     * La sala (o la tienda nueva `$nombre`) ya tiene su pedido (`$sacado`, de
+     * {@see yaHayPedidoParaVendedor()} o {@see yaHayTiendaNueva()}) y quien la abre o guarda no
+     * saca otro: el aviso, el mismo al abrirla y al guardar. Si lo sacó otro, quién; si es suyo,
+     * el de su motivo ({@see porQueNoCorrigeElVendedor()}), o que lo corrija si todavía puede.
      */
-    public static function porQueNoAbreElVendedor(User $usuario, PedidoSala $pedido): ?string
+    public static function porQueNoSacaOtro(PedidoSala $sacado, string $nombre, User $usuario): string
     {
-        if (! $pedido->estaVigente() || ! self::loSaco($usuario, $pedido)) {
-            return null;
+        if (! self::loSaco($usuario, $sacado)) {
+            return 'El pedido de «'.$nombre.'» ya lo sacó hoy '.($sacado->sacadoPor?->nombre ?? 'otro vendedor').'.';
         }
 
-        return match (true) {
-            self::fabricaEmpezo($pedido) => self::enDespacho($pedido->nombreSala()),
-            // Ya sacó el de la sala siguiente: desde ahí lo corrige la oficina.
-            self::sacoElSiguiente($pedido) => 'Ya sacaste el pedido de otra sala: este lo corrige la oficina.',
-            default => null,
-        };
-    }
-
-    /**
-     * La sala ya tiene su pedido ({@see yaHayPedidoParaVendedor()}) y quien la abre no lo puede
-     * corregir: el aviso para volver a la búsqueda. Sin «Ya sacaste otro…» ni «Terminado»: la
-     * parte 3 las une (los mensajes del vendedor).
-     */
-    public static function porQueNoAbreLaSala(PedidoSala $sacado, ClienteSucursal $sala): string
-    {
-        return self::fabricaEmpezo($sacado) ? self::enDespacho($sala->nombre) : 'El pedido de «'.$sala->nombre.'» ya está sacado.';
-    }
-
-    private static function enDespacho(string $sala): string
-    {
-        return 'El pedido de «'.$sala.'» ya está en despacho. Si cambió algo, avisá a la oficina.';
+        return self::porQueNoCorrigeElVendedor($sacado) ?? 'El pedido de «'.$nombre.'» ya está sacado'
+            .(self::vendedorPuedeCorregir($usuario, $sacado) ? '. Si cambió algo, corregilo.' : ': si cambió algo, avisá a la oficina.');
     }
 
     // ══════════════════════════════ 7. la oficina

@@ -13,6 +13,7 @@ use App\Models\PedidoSalaEnvioLinea;
 use App\Models\PedidoSalaLinea;
 use App\Models\SalidaRuta;
 use App\Services\Rutas\PedidosOficina;
+use App\Services\Rutas\PedidosSala;
 use App\Services\Rutas\ReglasPedidoSala;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -30,8 +31,6 @@ class ReglasPedidoSalaModuloTest extends TestCase
 {
     use EscenarioPedidoSala;
     use RefreshDatabase;
-
-    private const DESPACHO = 'El pedido de «Súper Ficticio Centro» ya está en despacho. Si cambió algo, avisá a la oficina.';
 
     protected function setUp(): void
     {
@@ -194,7 +193,7 @@ class ReglasPedidoSalaModuloTest extends TestCase
         }
     }
 
-    /** «Tus pedidos de hoy»: por qué ya no lo corrige quien lo sacó. */
+    /** Por qué ya no lo corrige quien lo sacó: el mismo aviso en todas sus pantallas (parte 3). */
     public function test_por_que_no_corrige_el_vendedor_en_la_lista(): void
     {
         $motivo = fn (EstadoPedidoSala $estado, array $extra = []) => ReglasPedidoSala::porQueNoCorrigeElVendedor($this->enMemoria($estado, extra: $extra));
@@ -202,6 +201,7 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $this->assertNull($motivo(EstadoPedidoSala::Registrado));
         $this->assertNull($motivo(EstadoPedidoSala::Anulado));
         $this->assertSame('Volvió a la fábrica: si la sala lo quiere, sacá otro pedido.', $motivo(EstadoPedidoSala::Volvio));
+        $this->assertSame('No se trae: si la sala lo quiere, sacá otro pedido.', $motivo(EstadoPedidoSala::NoSeTrae));
         $this->assertSame('Terminado en la fábrica, espera que lo traigan: si cambió algo, avisá a la oficina.', $motivo(EstadoPedidoSala::Listo));
         $this->assertSame('Ya está en despacho: si cambió algo, avisá a la oficina.', $motivo(EstadoPedidoSala::Parcial));
         $this->assertSame('Ya está en despacho: si cambió algo, avisá a la oficina.', $motivo(EstadoPedidoSala::Registrado, ['armando_desde' => now()]));
@@ -288,28 +288,34 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $this->assertNull($enElViaje($this->pedido(extra: ['cliente_sucursal_id' => null, 'sala_nueva_nombre' => 'Sin Viaje'])));
     }
 
+    /**
+     * Lo corrige quien lo sacó; si ya no, el aviso de su motivo, el mismo en la lista, al abrirlo
+     * y al abrir la sala (parte 3). A otro vendedor, quién lo sacó.
+     */
     public function test_el_vendedor_corrige_lo_suyo_y_los_avisos_al_abrir(): void
     {
         $pedido = $this->pedido();
         $this->assertTrue(ReglasPedidoSala::loSaco($this->vendedor, $pedido));
         $this->assertTrue(ReglasPedidoSala::vendedorPuedeCorregir($this->vendedor, $pedido));
-        $this->assertNull(ReglasPedidoSala::porQueNoAbreElVendedor($this->vendedor, $pedido));
+        $this->assertNull(ReglasPedidoSala::porQueNoCorrigeElVendedor($pedido));
+        $this->assertSame('El pedido de «Súper Ficticio Centro» ya está sacado. Si cambió algo, corregilo.', ReglasPedidoSala::porQueNoSacaOtro($pedido, 'Súper Ficticio Centro', $this->vendedor));
         $this->assertFalse(ReglasPedidoSala::loSaco($this->companero, $pedido));
         $this->assertFalse(ReglasPedidoSala::vendedorPuedeCorregir($this->companero, $pedido));
+        $deOtro = 'El pedido de «Súper Ficticio Centro» ya lo sacó hoy Carlos Inventado.';
+        $this->assertSame($deOtro, ReglasPedidoSala::porQueNoSacaOtro($pedido->load('sacadoPor'), 'Súper Ficticio Centro', $this->companero));
 
         // Ya sacó el de otra sala: desde ahí lo corrige la oficina.
         $this->pedido(sala: $this->otraSala);
         $this->assertTrue(ReglasPedidoSala::sacoElSiguiente($pedido));
         $this->assertFalse(ReglasPedidoSala::vendedorPuedeCorregir($this->vendedor, $pedido));
-        $this->assertSame('Ya sacaste el pedido de otra sala: este lo corrige la oficina.', ReglasPedidoSala::porQueNoAbreElVendedor($this->vendedor, $pedido));
-        $this->assertSame('Ya sacaste otro pedido: este lo corrige la oficina.', ReglasPedidoSala::porQueNoCorrigeElVendedor($pedido));
-        $this->assertSame('El pedido de «Súper Ficticio Centro» ya está sacado.', ReglasPedidoSala::porQueNoAbreLaSala($pedido, $this->sala));
+        $this->assertSame(PedidosSala::SACASTE_OTRO, ReglasPedidoSala::porQueNoCorrigeElVendedor($pedido));
+        $this->assertSame(PedidosSala::SACASTE_OTRO, ReglasPedidoSala::porQueNoSacaOtro($pedido, 'Súper Ficticio Centro', $this->vendedor));
 
-        // La fábrica empezó: «en despacho» al abrir el pedido y la sala; a otro, nada (decide la policy).
+        // La fábrica empezó: «en despacho» en todas sus pantallas; a otro, quién lo sacó.
         $this->llevarA($pedido, EstadoPedidoSala::Parcial);
-        $this->assertSame(self::DESPACHO, ReglasPedidoSala::porQueNoAbreElVendedor($this->vendedor, $pedido));
-        $this->assertSame(self::DESPACHO, ReglasPedidoSala::porQueNoAbreLaSala($pedido, $this->sala));
-        $this->assertNull(ReglasPedidoSala::porQueNoAbreElVendedor($this->companero, $pedido));
+        $this->assertSame(PedidosSala::EN_FABRICA, ReglasPedidoSala::porQueNoCorrigeElVendedor($pedido));
+        $this->assertSame(PedidosSala::EN_FABRICA, ReglasPedidoSala::porQueNoSacaOtro($pedido, 'Súper Ficticio Centro', $this->vendedor));
+        $this->assertSame($deOtro, ReglasPedidoSala::porQueNoSacaOtro($pedido, 'Súper Ficticio Centro', $this->companero));
     }
 
     /**

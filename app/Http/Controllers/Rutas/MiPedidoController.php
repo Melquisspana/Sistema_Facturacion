@@ -109,7 +109,7 @@ class MiPedidoController extends Controller
                 return redirect()->route('rutas.sacar-pedido.edit', $sacado);
             }
 
-            return redirect()->route('rutas.sacar-pedido.index')->with('error', ReglasPedidoSala::porQueNoAbreLaSala($sacado, $sucursal));
+            return redirect()->route('rutas.sacar-pedido.index')->with('error', ReglasPedidoSala::porQueNoSacaOtro($sacado, $sucursal->nombre, $request->user()));
         }
 
         return $this->formulario($request, $sucursal, null);
@@ -214,8 +214,9 @@ class MiPedidoController extends Controller
 
     public function edit(Request $request, PedidoSala $pedido): View|RedirectResponse
     {
-        // Con una pantalla vieja (o volviendo de un error al guardar): un aviso, no un 403.
-        if (($aviso = ReglasPedidoSala::porQueNoAbreElVendedor($request->user(), $pedido)) !== null) {
+        // Con una pantalla vieja (o volviendo de un error al guardar): a quien lo sacó, el aviso
+        // de su motivo, el mismo de «Tus pedidos de hoy», no un 403.
+        if (ReglasPedidoSala::loSaco($request->user(), $pedido) && ($aviso = ReglasPedidoSala::porQueNoCorrigeElVendedor($pedido)) !== null) {
             return redirect()->route('rutas.sacar-pedido.index')->with('error', $aviso);
         }
         Gate::authorize('corregir', $pedido);

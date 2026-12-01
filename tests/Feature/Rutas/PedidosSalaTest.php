@@ -519,7 +519,8 @@ class PedidosSalaTest extends TestCase
         $envio = $this->envioDeFabrica($pedido);
         $pedido->update(['estado' => EstadoPedidoSala::Enviado]);
         $lineas = $pedido->lineas()->pluck('id')->all();
-        $error = 'Este pedido ya está en despacho; ya no se puede corregir. Avisá a la oficina.';
+        // Un solo aviso por motivo en todas sus pantallas (30/11/2026).
+        $error = 'Ya está en despacho: si cambió algo, avisá a la oficina.';
 
         $this->put(route('rutas.sacar-pedido.update', $pedido), ['cantidades' => [$this->pan->id => '4']])
             ->assertSessionHasErrors(['lineas' => $error]);
@@ -528,7 +529,7 @@ class PedidosSalaTest extends TestCase
         $this->assertSame(EstadoPedidoSala::Enviado, $pedido->refresh()->estado);
 
         // Con la pantalla vieja o desde la sala: el aviso, no un 403.
-        $aviso = 'El pedido de «Tienda Centro» ya está en despacho. Si cambió algo, avisá a la oficina.';
+        $aviso = $error;
         $this->get(route('rutas.sacar-pedido.edit', $pedido))->assertRedirect()->assertSessionHas('error', $aviso);
         $this->get(route('rutas.sacar-pedido.create', $this->sala))->assertRedirect()->assertSessionHas('error', $aviso);
         // Otro vendedor no lo corrige: 403.
@@ -550,13 +551,14 @@ class PedidosSalaTest extends TestCase
         $this->sacar([], $this->salaOc)->assertSessionHasNoErrors();
         $otro = PedidoSala::where('cliente_sucursal_id', $this->salaOc->id)->sole();
         $otro->update(['estado' => EstadoPedidoSala::NoSeTrae]);
-        $this->patch(route('rutas.sacar-pedido.anular', $otro))->assertSessionHasErrors(['lineas' => $error]);
+        // Cada motivo con su aviso, el mismo de «Tus pedidos de hoy» (30/11/2026).
+        $this->patch(route('rutas.sacar-pedido.anular', $otro))->assertSessionHasErrors(['lineas' => PedidosSala::NO_SE_TRAE]);
         $otro->update(['estado' => EstadoPedidoSala::Registrado, 'armando_desde' => now(), 'armando_por' => $this->oficina->id]);
         $this->put(route('rutas.sacar-pedido.update', $otro), ['cantidades' => [$this->pan->id => '4']])->assertSessionHasErrors(['lineas' => $error]);
         $this->assertSame(EstadoPedidoSala::Registrado, $otro->refresh()->estado);
-        // Listo para salir (24/11/2026), aunque no hayan tocado lo marcado: el mismo aviso.
+        // Listo para salir (24/11/2026), aunque no hayan tocado lo marcado: el aviso de «Terminados».
         $otro->update(['estado' => EstadoPedidoSala::Listo, 'armando_desde' => null, 'armando_por' => null]);
-        $this->patch(route('rutas.sacar-pedido.anular', $otro))->assertSessionHasErrors(['lineas' => $error]);
+        $this->patch(route('rutas.sacar-pedido.anular', $otro))->assertSessionHasErrors(['lineas' => PedidosSala::TERMINADO]);
         $this->assertSame(EstadoPedidoSala::Listo, $otro->refresh()->estado);
     }
 

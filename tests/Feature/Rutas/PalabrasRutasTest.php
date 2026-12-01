@@ -266,7 +266,7 @@ class PalabrasRutasTest extends TestCase
 
         $segundo = $this->sacar($this->otraSala);
         $this->actingAs($this->ana)->get(route('rutas.sacar-pedido.index'))->assertOk()
-            ->assertSeeInOrder(['Sala de prueba Oriente', 'Ya sacaste otro pedido: este lo corrige la oficina.'])
+            ->assertSeeInOrder(['Sala de prueba Oriente', 'Ya sacaste el pedido de otra sala: este lo corrige la oficina.'])
             ->assertSee('href="'.route('rutas.sacar-pedido.edit', $segundo).'"', false)
             ->assertDontSee('href="'.route('rutas.sacar-pedido.edit', $primero).'"', false);
 
