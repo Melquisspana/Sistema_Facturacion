@@ -8,6 +8,21 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.01] - 2026-12-01
+
+El correo del día con solo dos PDF y legible en el celular (#477), y la app del teléfono que se pone al día sola después de una subida (#478). También entran las pruebas de las reglas del pedido de sala (#474), que no cambian nada del sistema. Sin migraciones ni cambios de permisos. `compose.yaml` le pasa `APP_IMAGE_TAG` al contenedor web.
+
+### Agregado
+
+- La app del teléfono se pone al día sola: al volver a ella, si hubo una subida, la página se recarga. Si había algo escrito sin mandar, no recarga: avisa arriba «Hay una versión nueva: tocá para actualizar». Pregunta como mucho una vez por minuto, y sin señal o sin sesión no hace nada. Hay una ruta nueva, `/version` (#478).
+- Pruebas que fijan las reglas de hoy del pedido de sala: quién puede sacar, corregir, anular, mandar, deshacer, facturar y marcar «volvió», y en qué estado (#474).
+
+### Cambiado
+
+- Correo de pedidos del día:
+  - lleva solo dos PDF, «Pedidos del DD-MM-AAAA» y «Vendedores del DD-MM-AAAA». El segundo tiene el día de todos los vendedores, cada uno en su página. Los PDF del día de cada vendedor en «Terminar el día» y en Viajes no cambian;
+  - se adapta al ancho del celular, con letra de 16 px que el teléfono puede agrandar (#477).
+
 ## [2026.11.30] - 2026-11-30
 
 La pantalla «Pedidos y entregas» de la dueña y el correo del día, más claros (#473, #475), y los botones de la hoja de la fábrica (#472). Sin migraciones ni cambios de permisos. En el `.env` se agrega `MAIL_LOGO_URL`.
