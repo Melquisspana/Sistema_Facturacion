@@ -8,6 +8,22 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.11.30] - 2026-11-30
+
+La pantalla «Pedidos y entregas» de la dueña y el correo del día, más claros (#473, #475), y los botones de la hoja de la fábrica (#472). Sin migraciones ni cambios de permisos. En el `.env` se agrega `MAIL_LOGO_URL`.
+
+### Cambiado
+
+- Rutas › «Pedidos y entregas»:
+  - las pastillas son «Hoy», «Día anterior» y «Últimos 7 días». «Día anterior» es el último día de trabajo: el lunes muestra el sábado;
+  - la fecha va en grande, con flechas para ir de a un día; las flechas se saltan el domingo;
+  - la pantalla va en el orden del día: Sacaron los vendedores, Salió de la fábrica, Sigue en la fábrica, Entregado y Vendido, cada parte con su número y sin número de pedido (#473, #475).
+- Correo de pedidos del día:
+  - sale de lunes a viernes a las 6 de la tarde y el sábado a la 1; el domingo no sale;
+  - el resumen del correo y del PDF dice la sala, el vendedor y la hora, sin productos ni número de pedido; las hojas de despacho siguen igual;
+  - el logo se muestra desde la página web y ya no llega como imagen adjunta, así que lo único adjunto es el PDF (#473, #475).
+- Fábrica: «Imprimir sin mandar» va junto a «Imprimir y mandar», del mismo tamaño. Se quita «Listo para salir», y el estado se llama «Terminado en la fábrica» (#472).
+
 ## [2026.11.29] - 2026-11-29
 
 La fábrica separa las cajas terminadas que esperan que alguien se las lleve de las que ya salieron (#470). Sin migraciones ni cambios de permisos.
