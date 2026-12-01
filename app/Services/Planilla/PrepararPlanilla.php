@@ -3,7 +3,6 @@
 namespace App\Services\Planilla;
 
 use App\Models\Gastos\Cuota;
-use App\Models\Gastos\Pago;
 use App\Models\Planilla\Planilla;
 use App\Models\Planilla\PlanillaAnticipo;
 use App\Models\Planilla\PlanillaConcepto;
@@ -1588,7 +1587,7 @@ final class PrepararPlanilla
             return $del.' está en '.$anticipo->moneda.' y esta planilla en '.$moneda.': no se recupera en otra moneda.';
         }
 
-        if ($anticipo->pago_id !== null && ! Pago::whereKey($anticipo->pago_id)->whereNull('revertido_at')->exists()) {
+        if ($anticipo->pagoRevertido()) {
             return $del.' viene de un pago revertido: ese dinero no se entregó y no hay nada que recuperar.';
         }
 
