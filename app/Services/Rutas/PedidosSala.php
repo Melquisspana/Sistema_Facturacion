@@ -29,7 +29,8 @@ use Illuminate\Validation\ValidationException;
  * Toda la regla está acá: cualquier sala activa, quién lo saca (su ficha de Rutas), una sola
  * vez por sala en el viaje y en el día mientras no esté anulado (aunque la fábrica ya lo haya
  * marcado), que no se corrija después de que la fábrica empezó ni después de sacar el de la
- * sala siguiente ({@see sacoElSiguiente()}), y la auditoría con las líneas.
+ * sala siguiente, y la auditoría con las líneas. Si ya hay pedido y si lo corrige quien lo
+ * sacó lo dice {@see ReglasPedidoSala}; acá están los candados y los avisos al guardar.
  * El pedido nuevo se suma solo al viaje del vendedor ({@see Viajes::paraPedido()}). Los datos
  * del formulario llegan ya validados por {@see PedidoSalaRequest}.
  */
@@ -373,8 +374,7 @@ class PedidosSala
                 if (self::nombreTienda($pedido->sala_nueva_nombre) !== $mismaTienda) {
                     throw ValidationException::withMessages(['pedido' => 'le cambiaron el nombre de la tienda.']);
                 }
-                if ($pedido->salida_ruta_id !== null && PedidoSala::vigentes()->where('cliente_sucursal_id', $sala->id)
-                    ->where('salida_ruta_id', $pedido->salida_ruta_id)->whereKeyNot($pedido->id)->exists()) {
+                if (ReglasPedidoSala::yaHayPedidoEnElViaje($pedido, $sala)) {
                     throw ValidationException::withMessages(['pedido' => '«'.$sala->nombre.'» ya tiene otro pedido en ese viaje.']);
                 }
             }
@@ -390,47 +390,28 @@ class PedidosSala
         });
     }
 
-    /**
-     * El pedido vigente que ya tiene la sala y frena otro: el de hoy, lo haya sacado quien sea
-     * (dos vendedores en la misma sala mandarían dos pedidos a la fábrica), o el del viaje del
-     * vendedor que todavía suma pedidos. El que volvió a la fábrica no frena: quedó cerrado sin
-     * entregarse y, si la sala lo quiere, se saca otro (27/11/2026).
-     */
-    public function yaSacado(ClienteSucursal $sala, User $usuario): ?PedidoSala
-    {
-        $persona = self::persona($usuario);
-        $viaje = $persona ? $this->viajes->abierto($persona) : null;
-        $viajeId = $viaje !== null && $this->viajes->sigueSumando($viaje) ? $viaje->id : null;
-
-        return PedidoSala::vigentes()->where('estado', '!=', EstadoPedidoSala::Volvio->value)->where('cliente_sucursal_id', $sala->id)
-            ->where(fn (Builder $q) => $q->whereDate('fecha', HoraNegocio::fechaHoy())
-                ->when($viajeId, fn (Builder $q) => $q->orWhere('salida_ruta_id', $viajeId)))
-            ->with('sacadoPor:id,nombre,user_id')->latest('id')->first();
-    }
-
+    /** La sala ya tiene su pedido ({@see ReglasPedidoSala::yaHayPedidoParaVendedor()}): no se saca otro. */
     private function exigirSinSacar(ClienteSucursal $sala, User $usuario): void
     {
-        $sacado = $this->yaSacado($sala, $usuario);
+        $sacado = ReglasPedidoSala::yaHayPedidoParaVendedor($sala, $usuario);
         if ($sacado === null) {
             return;
         }
 
-        throw ValidationException::withMessages(['lineas' => self::loSaco($usuario, $sacado)
+        throw ValidationException::withMessages(['lineas' => ReglasPedidoSala::loSaco($usuario, $sacado)
             ? 'El pedido de «'.$sala->nombre.'» ya está sacado. Si cambió algo, corregilo.'
             : 'El pedido de «'.$sala->nombre.'» ya lo sacó hoy '.($sacado->sacadoPor?->nombre ?? 'otro vendedor').'.']);
     }
 
     /**
      * El doble toque en «Guardar pedido» de una tienda nueva: el mismo vendedor, hoy, con un
-     * pedido vigente y todavía sin sala del mismo nombre ({@see nombreTienda()}), no crea
-     * otro. Con la persona ya bloqueada.
+     * pedido vigente y todavía sin sala del mismo nombre
+     * ({@see ReglasPedidoSala::yaHayTiendaNuevaDelVendedor()}), no crea otro. Con la persona
+     * ya bloqueada.
      */
     private function exigirTiendaSinSacar(PersonalRuta $persona, string $nombre): void
     {
-        $repetida = PedidoSala::vigentes()->where('origen', 'sala')->whereNull('cliente_sucursal_id')->where('sacado_por_id', $persona->id)
-            ->whereDate('fecha', HoraNegocio::fechaHoy())->pluck('sala_nueva_nombre')
-            ->contains(fn (?string $n) => self::nombreTienda($n) === self::nombreTienda($nombre));
-        if ($repetida) {
+        if (ReglasPedidoSala::yaHayTiendaNuevaDelVendedor($persona, $nombre)) {
             throw ValidationException::withMessages(['lineas' => 'El pedido de «'.$nombre.'» ya está sacado. Si cambió algo, corregilo.']);
         }
     }
@@ -471,54 +452,18 @@ class PedidosSala
     public const EN_FABRICA = 'Este pedido ya está en despacho; ya no se puede corregir. Avisá a la oficina.';
 
     /**
-     * Freno del vendedor: si la fábrica ya empezó (algún envío, aunque esté anulado, un
-     * estado suyo o el armado empezado), ni se corrige ni se anula. El estado y el armado
-     * se leen de la fila YA BLOQUEADA; los envíos, con una lectura con bloqueo, que ve lo
-     * último confirmado aunque la vista de lectura ya se haya abierto. Así no llega al 500
-     * de la FK restrict de los envíos al borrar las líneas.
+     * Freno del vendedor: si la fábrica ya empezó ({@see ReglasPedidoSala::fabricaEmpezo()}:
+     * algún envío, aunque esté anulado, un estado suyo, también lo que volvió, o el armado
+     * empezado), ni se corrige ni se anula. El estado y el armado se leen de la fila YA
+     * BLOQUEADA; los envíos, con una lectura con bloqueo, que ve lo último confirmado aunque
+     * la vista de lectura ya se haya abierto. Así no llega al 500 de la FK restrict de los
+     * envíos al borrar las líneas.
      */
     private function exigirSinFabrica(PedidoSala $pedido): void
     {
-        // Lo que volvió a la fábrica también: ya salió (y sus envíos, aunque anulados, cuentan abajo).
-        if (in_array($pedido->estado, [EstadoPedidoSala::Parcial, EstadoPedidoSala::Listo, EstadoPedidoSala::Enviado, EstadoPedidoSala::NoSeTrae, EstadoPedidoSala::Volvio], true)
-            || $pedido->armando_desde !== null
-            || $pedido->envios()->sharedLock()->exists()) {
+        if (ReglasPedidoSala::fabricaEmpezo($pedido, conCandado: true)) {
             throw ValidationException::withMessages(['lineas' => self::EN_FABRICA]);
         }
-    }
-
-    /**
-     * ¿Quien lo sacó ya sacó el pedido de otra sala después? Desde ahí el pedido es de la
-     * oficina: el vendedor ya no lo corrige ni lo anula (Melqui, 10/11/2026).
-     */
-    public static function sacoElSiguiente(PedidoSala $pedido): bool
-    {
-        return $pedido->sacado_por_id !== null && PedidoSala::vigentes()
-            ->where('sacado_por_id', $pedido->sacado_por_id)->where('id', '>', $pedido->id)->exists();
-    }
-
-    /**
-     * Por qué quien lo sacó ya no puede corregir su pedido, para decírselo en «Tus pedidos de
-     * hoy». Null si no hay un motivo que decir (anulado, o todavía se corrige).
-     */
-    public static function porQueNoSeCorrige(PedidoSala $pedido): ?string
-    {
-        return match (true) {
-            ! $pedido->estaVigente() => null,
-            $pedido->estado === EstadoPedidoSala::Volvio => 'Volvió a la fábrica: si la sala lo quiere, sacá otro pedido.',
-            // En «Terminados» (28/11/2026): la caja está terminada allá, todavía no salió.
-            $pedido->estado === EstadoPedidoSala::Listo => 'Terminado en la fábrica, espera que lo traigan: si cambió algo, avisá a la oficina.',
-            $pedido->fabricaEmpezo() => 'Ya está en despacho: si cambió algo, avisá a la oficina.',
-            self::sacoElSiguiente($pedido) => 'Ya sacaste otro pedido: este lo corrige la oficina.',
-            default => null,
-        };
-    }
-
-    /** ¿El usuario es quien sacó el pedido? Su ficha de campo activa. */
-    public static function loSaco(User $usuario, PedidoSala $pedido): bool
-    {
-        return $pedido->sacado_por_id !== null && PersonalRuta::query()
-            ->whereKey($pedido->sacado_por_id)->where('user_id', $usuario->id)->where('activo', true)->exists();
     }
 
     /**

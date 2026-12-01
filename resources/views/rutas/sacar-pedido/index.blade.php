@@ -214,7 +214,7 @@
                                 </div>
                             @else
                                 {{-- Por qué ya no lo corrige: sacó el de la sala siguiente o la fábrica lo empezó. --}}
-                                <p class="mt-2 {{ $gris }}">{{ \App\Services\Rutas\PedidosSala::porQueNoSeCorrige($pedido) ?? $pedido->estado->label() }}</p>
+                                <p class="mt-2 {{ $gris }}">{{ \App\Services\Rutas\ReglasPedidoSala::porQueNoCorrigeElVendedor($pedido) ?? $pedido->estado->label() }}</p>
                             @endcan
                         </li>
                     @endforeach

@@ -18,7 +18,8 @@ use App\Services\Rutas\ReglasPedidoSala;
  * `rutas.pedidos.registrar` y su ficha de Rutas activa, en cualquier sala, sin salida armada
  * (10/11/2026): el pedido se suma solo a su viaje. Corregir y anular: solo quien lo sacó,
  * mientras siga registrado, la fábrica no lo haya tocado y no haya sacado el pedido de la
- * sala siguiente (Melqui, 10/11/2026). Después lo corrige la oficina.
+ * sala siguiente (Melqui, 10/11/2026). Después lo corrige la oficina. Esas reglas, las de la
+ * oficina y «por mandar» viven en {@see ReglasPedidoSala}.
  *
  * La fábrica (`fabrica.pedidos.mandar`) manda mientras esté por mandar y reabre lo cerrado
  * que todavía se puede mandar. La regla de cada paso vive en {@see PedidosFabrica}.
@@ -36,14 +37,10 @@ class PedidoSalaPolicy
         return $usuario->can(PermisoSistema::RutasPedidosRegistrar->value) && PedidosSala::persona($usuario) !== null;
     }
 
+    /** Corregir y anular el vendedor: {@see ReglasPedidoSala::vendedorPuedeCorregir()}. */
     public function corregir(User $usuario, PedidoSala $pedido): bool
     {
-        return $pedido->estaRegistrado()
-            && ! $pedido->fabricaEmpezo()
-            && ! ($pedido->salida?->estado->esTerminal() ?? false)
-            && $this->create($usuario)
-            && PedidosSala::loSaco($usuario, $pedido)
-            && ! PedidosSala::sacoElSiguiente($pedido);
+        return ReglasPedidoSala::vendedorPuedeCorregir($usuario, $pedido);
     }
 
     /**
