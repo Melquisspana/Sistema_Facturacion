@@ -342,7 +342,7 @@ final class ReglasPedidoSala
     public static function porQueNoSacaOtro(PedidoSala $sacado, string $nombre, User $usuario): string
     {
         if (! self::loSaco($usuario, $sacado)) {
-            return 'El pedido de «'.$nombre.'» ya lo sacó hoy '.($sacado->sacadoPor?->nombre ?? 'otro vendedor').'.';
+            return 'El pedido de «'.$nombre.'» ya lo sacó hoy '.($sacado->sacadoPor?->getAttribute('nombre') ?? 'otro vendedor').'.';
         }
 
         return self::porQueNoCorrigeElVendedor($sacado) ?? 'El pedido de «'.$nombre.'» ya está sacado'
