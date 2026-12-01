@@ -8,10 +8,14 @@ use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
 use App\Models\Producto;
+use App\Models\User;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteGeneracionService;
+use App\Services\Dte\DtePdfService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
@@ -110,5 +114,49 @@ class ResumenJsonCuadraConItemsTest extends TestCase
         // 139 y 150: subTotal = 21.30 − 2.13 = 19.17 = montoTotalOperacion (sin tributos en FE).
         $this->assertEquals(19.17, $r['subTotal']);
         $this->assertEquals($r['subTotal'], $r['montoTotalOperacion']);
+    }
+
+    /**
+     * D2. Exportación de 100 × $1.00 con 5 % de descuento: los ítems suman 100.00, pero
+     * totalGravada salía 95.00, y la regla 150 (gravado − descuento) daba 90.00 contra 95.00.
+     */
+    public function test_exportacion_con_descuento_global_cuadra_con_los_items(): void
+    {
+        $cliente = Cliente::factory()->exportacion()->create(['descuento_global_default' => 5]);
+        ['dte' => $dte, 'json' => $json] = $this->generar(TipoDte::FacturaExportacion, $cliente, [
+            [1.00, TipoImpuesto::Gravado, 100],
+        ], [
+            'tipo_item_expor' => 1, 'recinto_fiscal' => '01', 'tipo_regimen' => 'EX-1',
+            'regimen' => '1000.000', 'cod_incoterms' => '09',
+        ]);
+        $r = $json['resumen'];
+
+        // El total a pagar no cambia.
+        $this->assertEquals('95.00', $dte->total_pagar);
+        $this->assertEquals(95.0, $r['totalPagar']);
+        $this->assertEquals(95.0, $r['montoTotalOperacion']);
+
+        // 123-125: suma de los ítems.
+        $this->assertEquals($this->sumaItems($json, 'ventaGravada'), $r['totalGravada']);
+        $this->assertEquals(100.0, $r['totalGravada']);
+        $this->assertEquals(5.0, $r['descuGravada']);
+
+        // 150: gravado − descuento + seguro + flete + tributos (C3 en 0.00).
+        $tributos = array_sum(array_column($r['tributos'], 'valor'));
+        $this->assertEquals(
+            $r['montoTotalOperacion'],
+            round($r['totalGravada'] - $r['descuGravada'] + $r['seguro'] + $r['flete'] + $tributos, 2)
+        );
+
+        // El PDF y la pantalla muestran la misma venta exportada que el JSON, antes del descuento.
+        $html = app(DtePdfService::class)->html($dte);
+        $this->assertMatchesRegularExpression('#<td class="k">Ventas exportación</td><td class="v">\$100\.00</td>#', $html);
+        $this->assertMatchesRegularExpression('#<td class="k">Sumas de ventas</td><td class="v">\$100\.00</td>#', $html);
+
+        Role::findOrCreate('facturacion', 'web');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        $this->actingAs(User::factory()->create()->assignRole('facturacion'))
+            ->get(route('facturacion.show', $dte))->assertOk()
+            ->assertSeeInOrder(['Venta exportación</dt><dd class="font-mono">$100.00', 'Subtotal bruto</dt><dd class="font-mono">$100.00'], false);
     }
 }

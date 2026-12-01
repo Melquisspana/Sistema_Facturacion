@@ -591,7 +591,7 @@
                     <table class="tot">
                         {{-- Sumas de ventas --}}
                         @if ($esFex)
-                            <tr><td class="k">Ventas exportación</td><td class="v">${{ number_format($dte->total_exportacion, 2) }}</td></tr>
+                            <tr><td class="k">Ventas exportación</td><td class="v">${{ number_format((float) $ventas['gravada'], 2) }}</td></tr>
                         @else
                             <tr><td class="k">Ventas gravadas</td><td class="v">${{ number_format((float) $ventas['gravada'], 2) }}</td></tr>
                         @endif

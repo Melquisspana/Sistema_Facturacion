@@ -182,7 +182,8 @@ class Dte extends Model
     /**
      * Ventas antes del descuento global, como las declara el JSON: la suma de los ítems
      * (totalGravada, totalExenta y totalNoSuj). En la Factura (01) la venta gravada lleva
-     * el IVA incluido, igual que su precio. Es lo que muestran el PDF y la pantalla.
+     * el IVA incluido, igual que su precio; en la exportación (11) es la venta exportada,
+     * que el JSON también manda como totalGravada. Es lo que muestran el PDF y la pantalla.
      *
      * @return array{gravada: string, exenta: string, no_sujeta: string}
      */
@@ -194,9 +195,11 @@ class Dte extends Model
         );
 
         return [
-            'gravada' => $suma(fn (DteLinea $l): string => $this->tipo_dte === TipoDte::Factura
-                ? Dinero::sumar((string) $l->venta_gravada, (string) $l->iva_linea)
-                : (string) $l->venta_gravada),
+            'gravada' => $suma(fn (DteLinea $l): string => match ($this->tipo_dte) {
+                TipoDte::Factura => Dinero::sumar((string) $l->venta_gravada, (string) $l->iva_linea),
+                TipoDte::FacturaExportacion => (string) $l->venta_exportacion,
+                default => (string) $l->venta_gravada,
+            }),
             'exenta' => $suma(fn (DteLinea $l): string => (string) $l->venta_exenta),
             'no_sujeta' => $suma(fn (DteLinea $l): string => (string) $l->venta_no_sujeta),
         ];

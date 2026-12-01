@@ -62,7 +62,7 @@
             <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">Resumen de ventas</h4>
             <dl class="space-y-2">
                 @if ($esFex)
-                    <div class="flex justify-between"><dt class="text-gray-500">Venta exportación</dt><dd class="font-mono">${{ number_format($dte->total_exportacion, 2) }}</dd></div>
+                    <div class="flex justify-between"><dt class="text-gray-500">Venta exportación</dt><dd class="font-mono">${{ number_format((float) $ventas['gravada'], 2) }}</dd></div>
                 @else
                     <div class="flex justify-between"><dt class="text-gray-500">Venta gravada</dt><dd class="font-mono">${{ number_format((float) $ventas['gravada'], 2) }}</dd></div>
                 @endif
