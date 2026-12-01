@@ -5,7 +5,6 @@ namespace App\Policies;
 use App\Enums\EstadoPedidoSala;
 use App\Enums\OrigenPedidoSala;
 use App\Enums\PermisoSistema;
-use App\Enums\RolSistema;
 use App\Models\PedidoSala;
 use App\Models\User;
 use App\Services\Rutas\PedidosFabrica;
@@ -44,24 +43,13 @@ class PedidoSalaPolicy
     }
 
     /**
-     * La oficina corrige (la sala y lo que falta mandar) o anula el pedido, con motivo
-     * (Melqui, 13/11/2026): Facturación (`dte.gestionar`), el jefe de vendedores (el único que
-     * además de ver todos los pedidos los saca: `rutas.pedidos.registrar`) y el administrador.
-     * No Jefatura: desde el 26/11/2026 saca sus pedidos, pero los de la oficina no los corrige
-     * ni los anula. Tampoco el vendedor ni la PC de pedidos: desde el 28/11/2026 el vendedor
-     * tiene `rutas.pedidos.ver` para «Clientes», pero no la oficina (`rutas.ver`).
-     * Que no esté facturado, lo ya mandado y la sala nueva los revisa {@see PedidosOficina},
-     * con mensaje claro en vez de un 403. Lo que volvió a la fábrica (27/11/2026) ya no se
-     * corrige ni se anula: queda cerrado así y, si la sala lo quiere, se saca otro pedido.
+     * La oficina corrige (la sala y lo que falta mandar) o anula el pedido, con motivo:
+     * {@see ReglasPedidoSala::oficinaPuedeCorregir()}. Que no esté facturado, lo ya mandado y
+     * la sala nueva los revisa {@see PedidosOficina}, con mensaje claro en vez de un 403.
      */
     public function corregirEnOficina(User $usuario, PedidoSala $pedido): bool
     {
-        return $this->view($usuario, $pedido)
-            && $usuario->can(PermisoSistema::RutasVer->value)
-            && ($usuario->can(PermisoSistema::DteGestionar->value)
-                || ($usuario->can(PermisoSistema::RutasPedidosRegistrar->value) && ! $usuario->hasRole(RolSistema::Jefatura->value)))
-            && $pedido->estaVigente()
-            && $pedido->estado !== EstadoPedidoSala::Volvio;
+        return ReglasPedidoSala::oficinaPuedeCorregir($usuario, $pedido);
     }
 
     /**
