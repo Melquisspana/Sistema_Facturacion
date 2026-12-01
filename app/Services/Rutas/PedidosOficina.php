@@ -24,7 +24,9 @@ use Illuminate\Validation\ValidationException;
  *  - «No mandar lo que falta» (P4, 30/11/2026): el cierre de la fábrica, con el faltante a la
  *    vista ({@see noMandarLoQueFalta()}).
  *  - Anular: solo sin envíos vigentes. Con algo ya mandado, se cierra lo que falta.
- *  - Nunca si ya se facturó (un CCF de alguno de sus envíos): va por nota de crédito.
+ *  - Lo facturado no se toca, pero lo que todavía no salió sí (P6, 30/11/2026): con un envío
+ *    en un CCF, aunque sea en borrador, la sala no cambia y no se anula (va por nota de
+ *    crédito o eliminando el borrador); lo que falta se sigue corrigiendo y cerrando.
  *  - Siempre con motivo, y la auditoría guarda el antes y el después.
  *
  * CANDADOS, como {@see PedidosSala} y {@see PedidosFabrica}: la sala nueva primero (como al
@@ -82,6 +84,10 @@ class PedidosOficina
             $estadoAntes = $pedido->estado;
 
             if ($salaNueva !== null && $salaNueva->id !== $pedido->cliente_sucursal_id) {
+                // Lo que ya está en un CCF lleva la sala: no se cambia (P6).
+                if (($porQue = ReglasPedidoSala::porQueNoCambiaLaSala($pedido)) !== null) {
+                    throw ValidationException::withMessages(['pedido' => $porQue]);
+                }
                 $this->exigirSalaParaPedido($pedido, $salaNueva, $sinPedidos);
                 $pedido->update(['cliente_sucursal_id' => $salaNueva->id, 'ruta_id' => $this->viajes->zona($salaNueva)?->id]);
             }
@@ -152,7 +158,8 @@ class PedidosOficina
     /**
      * El pedido bloqueado con sus líneas y envíos (pedido → líneas → envíos, el orden de
      * {@see PedidosFabrica}), y lo que frena antes de cambiar nada: el permiso con la fila
-     * fresca, anulado, facturado y la versión vieja.
+     * fresca, anulado, lo que no deja corregir ({@see ReglasPedidoSala::porQueNoCorrigeLaOficina()})
+     * y la versión vieja.
      */
     private function bloquear(PedidoSala $pedido, User $usuario, string $version): PedidoSala
     {

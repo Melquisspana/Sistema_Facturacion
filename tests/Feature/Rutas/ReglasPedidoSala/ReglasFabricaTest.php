@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Rutas\ReglasPedidoSala;
 
+use App\Enums\EstadoDte;
 use App\Enums\EstadoPedidoSala;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
@@ -13,9 +14,9 @@ use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * Parte 1 del 30/11/2026: pruebas que fijan las reglas de HOY del pedido de sala, antes de
- * juntarlas en un solo módulo (partes 2 y 3). No cambian nada de la aplicación. Lo marcado
- * «cambia en la parte 3 (P#)» es una diferencia que Melqui ya decidió dar vuelta.
+ * Parte 1 del 30/11/2026: pruebas que fijan las reglas del pedido de sala, antes de juntarlas
+ * en un solo módulo (partes 2 y 3). Lo marcado «parte 3 (P#)» es lo que Melqui dio vuelta el
+ * 30/11/2026 y ya pide lo nuevo.
  *
  * Acá, la PC de pedidos (fábrica): marcar y borrar lo marcado, «Imprimir sin mandar» y quitar
  * de «Terminados», «Imprimir y mandar» y «Mandar» desde «Terminados», «No mandar…» y reabrir,
@@ -438,16 +439,21 @@ class ReglasFabricaTest extends TestCase
     // ══════════════════════════════ P6
 
     /**
-     * Con un envío ya facturado, la PC de pedidos sigue mandando lo que falta, deshaciendo otro
-     * envío de hoy y cerrando el pedido. Solo el envío facturado no se toca. (La oficina, en
-     * cambio, ya no corrige nada del resto: ReglasOficinaTest.)
+     * P6 (30/11/2026): lo que ya está en un CCF, aceptado o en borrador, no se toca; lo que todavía
+     * no salió se sigue corrigiendo, desde la PC de pedidos y desde la oficina, con la misma regla.
+     * La PC de pedidos sigue mandando lo que falta (también lo que la oficina subió), deshaciendo
+     * otro envío de hoy y cerrando el pedido. (La oficina: ReglasOficinaTest.)
      */
-    public function test_p6_con_un_envio_facturado_la_fabrica_sigue_mandando_cerrando_y_deshaciendo(): void
+    public function test_p6_lo_que_esta_en_un_ccf_no_se_toca_y_lo_demas_se_sigue_corrigiendo(): void
     {
-        // cambia en la parte 3 (P6)
+        // parte 3 (P6): la oficina corrige lo que falta, como la fábrica.
         $pedido = $this->llevarA($this->pedido(), EstadoPedidoSala::Parcial);
         $facturado = PedidoSalaEnvio::sole();
         $this->facturarEnvio($facturado);
+        $this->actingAs($this->oficina)->put(route('rutas.pedidos.corregir.guardar', $pedido), [
+            'version' => $this->version($pedido), 'motivo' => 'La sala pidió más.', 'cantidades' => [$this->linea($pedido, $this->canilla) => '7'],
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($this->fabrica);
 
         $this->mandar($pedido, [$this->canilla->id => '2'], sigue: true)->assertSessionHasNoErrors();
         $segundo = $this->enviosDe($pedido)->where('numero', 2)->sole();
@@ -456,10 +462,19 @@ class ReglasFabricaTest extends TestCase
         $this->assertFalse($segundo->refresh()->estaVigente());
 
         $this->deshacer($pedido, $facturado)->assertSessionHasErrors(['envio' => PedidosFabrica::FACTURADO]);
+        $this->corregirEnvio($pedido, $facturado)->assertSessionHasErrors(['envio' => PedidosFabrica::FACTURADO]);
         $this->assertTrue($facturado->refresh()->estaVigente());
+
+        // En un CCF en borrador, tampoco.
+        $this->mandar($pedido, [$this->canilla->id => '3'], sigue: true)->assertSessionHasNoErrors();
+        $tercero = $this->enviosDe($pedido)->where('numero', 3)->sole();
+        $this->facturarEnvio($tercero, EstadoDte::Borrador);
+        $this->deshacer($pedido, $tercero)->assertSessionHasErrors(['envio' => PedidosFabrica::FACTURADO]);
+        $this->assertTrue($tercero->refresh()->estaVigente());
 
         $this->cerrar($pedido)->assertSessionHas('status', 'Lo que falta del pedido de Súper Ficticio Centro no se manda.');
         $this->assertSame(EstadoPedidoSala::Enviado, $pedido->refresh()->estado);
+        $this->assertSame('4.0000', $pedido->lineas()->whereKey($this->linea($pedido, $this->canilla))->sole()->pendiente());
         $this->reabrir($pedido)->assertSessionHasNoErrors();
         $this->assertSame(EstadoPedidoSala::Parcial, $pedido->refresh()->estado);
     }

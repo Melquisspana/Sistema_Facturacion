@@ -11,7 +11,6 @@ use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\PersonalRuta;
 use App\Models\User;
-use App\Policies\PedidoSalaEnvioPolicy;
 use App\Policies\PedidoSalaPolicy;
 use App\Support\HoraNegocio;
 use Illuminate\Database\Eloquent\Builder;
@@ -55,8 +54,6 @@ use Illuminate\Support\Collection;
  *
  * VARIANTES. Donde hoy dos lugares no dicen lo mismo, se conserva así y cada una lleva su
  * nombre; la parte 3 las une:
- *  - P6: con un envío facturado, la oficina no toca nada ({@see porQueNoCorrigeLaOficina()});
- *    la fábrica solo deja de tocar ese envío ({@see PedidoSalaEnvio::estaFacturado()}).
  *  - P7: «ya hay pedido»: al vendedor lo frena «No se trae» y no lo que volvió a la fábrica
  *    ({@see yaHayPedidoParaVendedor()}); a la oficina, a la tienda nueva repetida y al enlazar,
  *    también lo que volvió.
@@ -397,12 +394,25 @@ final class ReglasPedidoSala
     }
 
     /**
-     * Por qué la oficina no lo corrige, o null: ya se facturó (un CCF de alguno de sus envíos
-     * vigentes: va por nota de crédito) o tiene un CCF en borrador. Con `envios.dte` cargados.
-     * Frena todo el pedido, también lo que falta mandar; a la fábrica solo la frena el envío
-     * facturado ({@see PedidoSalaEnvioPolicy}, {@see PedidosFabrica}): la parte 3 las une (P6).
+     * Por qué la oficina no corrige nada del pedido, o null. Lo facturado no se toca, pero lo que
+     * todavía no salió sí se corrige (P6, 30/11/2026): la frena solo lo que ya está en un CCF
+     * ({@see porQueNoCambiaLaSala()}), y entonces nada más si además ya no queda nada por mandar
+     * (cerrado: sus cantidades ya no se corrigen). Es la misma regla de la fábrica, que solo deja
+     * de tocar el envío facturado ({@see PedidoSalaEnvio::estaFacturado()}). Con `envios.dte`
+     * cargados.
      */
     public static function porQueNoCorrigeLaOficina(PedidoSala $pedido): ?string
+    {
+        return self::porMandar($pedido) ? null : self::porQueNoCambiaLaSala($pedido);
+    }
+
+    /**
+     * Por qué la oficina no le cambia la sala, o null: lo que salió ya está en un CCF (aceptado:
+     * va por nota de crédito; o en borrador: se elimina antes), y el CCF lleva la sala. Un envío
+     * está en un CCF según {@see PedidoSalaEnvio::estaFacturado()}, como para la fábrica. Con
+     * `envios.dte` cargados.
+     */
+    public static function porQueNoCambiaLaSala(PedidoSala $pedido): ?string
     {
         $facturacion = self::facturacion($pedido);
 
@@ -414,12 +424,13 @@ final class ReglasPedidoSala
     }
 
     /**
-     * Por qué la oficina no lo anula, o null: lo de {@see porQueNoCorrigeLaOficina()} o que ya
-     * salió algo (con envíos vigentes se corrige lo que falta). Con `envios.dte` cargados.
+     * Por qué la oficina no lo anula, o null: lo que ya está en un CCF
+     * ({@see porQueNoCambiaLaSala()}) o que ya salió algo (con envíos vigentes se cierra lo que
+     * falta). Con `envios.dte` cargados.
      */
     public static function porQueNoAnulaLaOficina(PedidoSala $pedido): ?string
     {
-        return self::porQueNoCorrigeLaOficina($pedido)
+        return self::porQueNoCorrigeLaOficina($pedido) ?? self::porQueNoCambiaLaSala($pedido)
             ?? ($pedido->envios->whereNull('anulado_en')->isNotEmpty() ? PedidosOficina::CON_ENVIO : null);
     }
 

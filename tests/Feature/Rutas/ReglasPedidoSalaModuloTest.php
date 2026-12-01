@@ -170,19 +170,25 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $this->assertSame([3], $facturacion['facturados']->pluck('id')->all());
     }
 
-    /** P6: a la oficina la frena cualquier CCF del pedido, también en borrador. */
+    /**
+     * P6: a la oficina la frena solo lo que ya está en un CCF, también en borrador: la sala y
+     * anular. Lo que falta se sigue corrigiendo; cerrado y en un CCF, ya nada.
+     */
     public function test_por_que_no_corrige_ni_anula_la_oficina(): void
     {
         $casos = [
-            'sin nada' => [$this->enMemoria(EstadoPedidoSala::Registrado), null, null],
-            'con un envío' => [$this->enMemoria(EstadoPedidoSala::Parcial, [$this->envio()]), null, PedidosOficina::CON_ENVIO],
-            'en borrador' => [$this->enMemoria(EstadoPedidoSala::Parcial, [$this->envio(ccf: EstadoDte::Borrador)]), PedidosOficina::EN_BORRADOR, PedidosOficina::EN_BORRADOR],
+            'sin nada' => [$this->enMemoria(EstadoPedidoSala::Registrado), null, null, null],
+            'con un envío' => [$this->enMemoria(EstadoPedidoSala::Parcial, [$this->envio()]), null, null, PedidosOficina::CON_ENVIO],
+            'en borrador' => [$this->enMemoria(EstadoPedidoSala::Parcial, [$this->envio(ccf: EstadoDte::Borrador)]), null, PedidosOficina::EN_BORRADOR, PedidosOficina::EN_BORRADOR],
             'facturado' => [$this->enMemoria(EstadoPedidoSala::Parcial, [$this->envio(ccf: EstadoDte::Borrador, id: 1), $this->envio(ccf: EstadoDte::Aceptado, id: 2)]),
-                PedidosOficina::FACTURADO, PedidosOficina::FACTURADO],
-            'invalidado' => [$this->enMemoria(EstadoPedidoSala::Enviado, [$this->envio(ccf: EstadoDte::Invalidado)]), null, PedidosOficina::CON_ENVIO],
+                null, PedidosOficina::FACTURADO, PedidosOficina::FACTURADO],
+            'cerrado y facturado' => [$this->enMemoria(EstadoPedidoSala::Enviado, [$this->envio(ccf: EstadoDte::Aceptado)]),
+                PedidosOficina::FACTURADO, PedidosOficina::FACTURADO, PedidosOficina::FACTURADO],
+            'invalidado' => [$this->enMemoria(EstadoPedidoSala::Enviado, [$this->envio(ccf: EstadoDte::Invalidado)]), null, null, PedidosOficina::CON_ENVIO],
         ];
-        foreach ($casos as $caso => [$pedido, $corregir, $anular]) {
+        foreach ($casos as $caso => [$pedido, $corregir, $sala, $anular]) {
             $this->assertSame($corregir, ReglasPedidoSala::porQueNoCorrigeLaOficina($pedido), $caso);
+            $this->assertSame($sala, ReglasPedidoSala::porQueNoCambiaLaSala($pedido), $caso);
             $this->assertSame($anular, ReglasPedidoSala::porQueNoAnulaLaOficina($pedido), $caso);
         }
     }

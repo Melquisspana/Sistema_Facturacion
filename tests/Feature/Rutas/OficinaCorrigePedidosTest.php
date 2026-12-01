@@ -469,7 +469,8 @@ class OficinaCorrigePedidosTest extends TestCase
 
     // ══════════════════════════════ facturado
 
-    public function test_si_ya_se_facturo_ni_se_corrige_ni_se_anula(): void
+    /** Desde el 30/11/2026 (P6) lo que falta se sigue corrigiendo: el detalle ofrece «Corregir». */
+    public function test_si_ya_se_facturo_no_cambia_la_sala_ni_se_anula(): void
     {
         $pedido = $this->pedido([$this->galleta->id => '12']);
         $envio = $this->mandar($pedido, [$this->galleta->id => '4']);
@@ -481,7 +482,7 @@ class OficinaCorrigePedidosTest extends TestCase
 
         $this->assertSame($this->sala->id, $pedido->refresh()->cliente_sucursal_id);
         $this->get(route('rutas.pedidos.show', $pedido))->assertOk()
-            ->assertDontSee(route('rutas.pedidos.corregir', $pedido))->assertSee(PedidosOficina::FACTURADO);
+            ->assertSee(route('rutas.pedidos.corregir', $pedido))->assertDontSee(route('rutas.pedidos.anular', $pedido));
     }
 
     public function test_con_un_ccf_en_borrador_tampoco(): void

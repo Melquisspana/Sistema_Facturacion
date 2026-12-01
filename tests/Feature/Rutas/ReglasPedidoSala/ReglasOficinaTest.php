@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Rutas\ReglasPedidoSala;
 
+use App\Enums\EstadoDte;
 use App\Enums\EstadoPedidoSala;
 use App\Enums\EstadoPedidoWeb;
 use App\Enums\EstadoSalidaRuta;
@@ -184,22 +185,40 @@ class ReglasOficinaTest extends TestCase
     }
 
     /**
-     * Con un envío ya facturado, la oficina no corrige nada: ni lo que falta mandar, ni la sala,
-     * ni anula. (La PC de pedidos sí sigue mandando, cerrando y deshaciendo otro envío de hoy:
-     * ReglasFabricaTest.)
+     * P6 (30/11/2026): lo facturado no se toca, pero lo que todavía no salió sí se corrige. Con un
+     * envío en un CCF (aceptado o en borrador), la oficina corrige y cierra lo que falta; la sala
+     * (va en el CCF) y anular, no. Cerrado y facturado, ya no queda nada que corregir. (La PC de
+     * pedidos, con la misma regla: ReglasFabricaTest.)
      */
-    public function test_p6_con_un_envio_facturado_la_oficina_no_toca_lo_que_falta(): void
+    public function test_p6_con_un_envio_facturado_la_oficina_corrige_lo_que_no_salio(): void
     {
-        // cambia en la parte 3 (P6)
+        // parte 3 (P6): la frena solo lo que ya está en un CCF.
         $pedido = $this->llevarA($this->pedido(), EstadoPedidoSala::Parcial);
         $this->facturarEnvio(PedidoSalaEnvio::sole());
 
-        $this->corregir($pedido, [$this->canilla->id => '3'])->assertSessionHasErrors(['pedido' => PedidosOficina::FACTURADO]);
+        $this->get(route('rutas.pedidos.show', $pedido))->assertOk()
+            ->assertSee(route('rutas.pedidos.corregir', $pedido), false)->assertDontSee(route('rutas.pedidos.anular', $pedido), false);
+        $this->get(route('rutas.pedidos.corregir', $pedido))->assertOk()->assertSee(PedidosOficina::FACTURADO)->assertDontSee('Buscar sala');
+        $this->corregir($pedido, [$this->canilla->id => '3'])->assertSessionHasNoErrors();
         $this->corregir($pedido, extra: ['cliente_sucursal_id' => $this->otraSala->id])->assertSessionHasErrors(['pedido' => PedidosOficina::FACTURADO]);
         $this->anular($pedido)->assertSessionHasErrors(['pedido' => PedidosOficina::FACTURADO]);
 
         $pedido->refresh();
-        $this->assertSame([EstadoPedidoSala::Parcial, $this->sala->id, '5.0000'], [$pedido->estado, $pedido->cliente_sucursal_id, $this->cantidad($pedido, $this->canilla)]);
+        $this->assertSame([EstadoPedidoSala::Parcial, $this->sala->id, '3.0000'], [$pedido->estado, $pedido->cliente_sucursal_id, $this->cantidad($pedido, $this->canilla)]);
+
+        // «Aunque sea en borrador»: lo mismo.
+        $borrador = $this->llevarA($this->pedido(sala: $this->nuevaSala('Sala Borrador')), EstadoPedidoSala::Parcial);
+        $this->facturarEnvio($this->enviosDe($borrador)->sole(), EstadoDte::Borrador);
+        $this->corregir($borrador, [$this->canilla->id => '4'])->assertSessionHasNoErrors();
+        $this->corregir($borrador, extra: ['cliente_sucursal_id' => $this->otraSala->id])->assertSessionHasErrors(['pedido' => PedidosOficina::EN_BORRADOR]);
+        $this->assertSame(['4.0000', 'Sala Borrador'], [$this->cantidad($borrador, $this->canilla), $borrador->refresh()->nombreSala()]);
+
+        // Cerrado con lo que falta y facturado: nada más que corregir.
+        $this->patch(route('rutas.pedidos.no-mandar.guardar', $pedido), ['version' => $this->version($pedido), 'motivo' => 'No hay canillas'])->assertSessionHasNoErrors();
+        $this->get(route('rutas.pedidos.show', $pedido))->assertOk()->assertSee(PedidosOficina::FACTURADO)
+            ->assertDontSee(route('rutas.pedidos.corregir', $pedido), false);
+        $this->corregir($pedido, extra: ['cliente_sucursal_id' => $this->otraSala->id])->assertSessionHasErrors(['pedido' => PedidosOficina::FACTURADO]);
+        $this->assertSame([EstadoPedidoSala::Enviado, $this->sala->id], [$pedido->refresh()->estado, $pedido->cliente_sucursal_id]);
     }
 
     /**
