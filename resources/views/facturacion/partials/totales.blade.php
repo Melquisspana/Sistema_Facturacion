@@ -29,7 +29,10 @@
     $montoRetencion = (float) $dte->iva_retenido;
     $umbral = number_format((float) config('dte.retencion_iva_umbral', 100), 2, '.', '');
     $esAgente = $esAgenteRetencion ?? null; // null = desconocido
-    $baseNetaGravada = max(0, (float) $dte->total_gravado - (float) $dte->descuento_gravado);
+    // Mismos números que el JSON: ventas antes del descuento (en la Factura, con IVA) y
+    // base gravada neta de descuento y sin IVA.
+    $ventas = $dte->ventasAntesDelDescuento();
+    $baseNetaGravada = (float) $dte->baseGravadaNeta();
 
     // NC: ¿la retención estuvo EN JUEGO para esta nota? Solo si el CCF relacionado
     // retuvo y el tipo de nota hereda esa decisión (productos/avería). Sirve para
@@ -61,10 +64,10 @@
                 @if ($esFex)
                     <div class="flex justify-between"><dt class="text-gray-500">Venta exportación</dt><dd class="font-mono">${{ number_format($dte->total_exportacion, 2) }}</dd></div>
                 @else
-                    <div class="flex justify-between"><dt class="text-gray-500">Venta gravada</dt><dd class="font-mono">${{ number_format($dte->total_gravado, 2) }}</dd></div>
+                    <div class="flex justify-between"><dt class="text-gray-500">Venta gravada</dt><dd class="font-mono">${{ number_format((float) $ventas['gravada'], 2) }}</dd></div>
                 @endif
-                <div class="flex justify-between"><dt class="text-gray-500">Venta exenta</dt><dd class="font-mono">${{ number_format($dte->total_exento, 2) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-500">No sujeto</dt><dd class="font-mono">${{ number_format($dte->total_no_sujeto, 2) }}</dd></div>
+                <div class="flex justify-between"><dt class="text-gray-500">Venta exenta</dt><dd class="font-mono">${{ number_format((float) $ventas['exenta'], 2) }}</dd></div>
+                <div class="flex justify-between"><dt class="text-gray-500">No sujeto</dt><dd class="font-mono">${{ number_format((float) $ventas['no_sujeta'], 2) }}</dd></div>
                 <div class="flex justify-between border-t border-gray-100 pt-2 font-medium text-gray-700">
                     <dt>Subtotal bruto</dt><dd class="font-mono">${{ number_format($dte->subtotal, 2) }}</dd>
                 </div>

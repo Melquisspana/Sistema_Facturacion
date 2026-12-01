@@ -43,8 +43,10 @@
     // sola vez, donde es exigible: el resumen.
     $sinIvaPorLinea = $dte->tipo_dte === TipoDte::CreditoFiscal || $esNc;
 
-    $hayExento   = (float) $dte->total_exento > 0;
-    $hayNoSujeto = (float) $dte->total_no_sujeto > 0;
+    // Ventas antes del descuento global, como las declara el JSON (en la Factura, con IVA).
+    $ventas = $dte->ventasAntesDelDescuento();
+    $hayExento   = (float) $ventas['exenta'] > 0;
+    $hayNoSujeto = (float) $ventas['no_sujeta'] > 0;
 
     $ubic = function ($m) {
         $partes = array_filter([$m?->municipio?->nombre, $m?->departamento?->nombre]);
@@ -84,7 +86,8 @@
     $valorLetras = $dte->total_letras ?: \App\Support\Dte\NumeroALetras::convertir($dte->total_pagar ?? 0);
 
     // Bloque inferior de totales (TODO de campos ya calculados/persistidos; sin recálculo):
-    //  - Sumas de ventas = total_gravado/exento/no_sujeto (netas de descuento por línea) → su suma = subtotal.
+    //  - Ventas gravadas/exentas/no sujetas = suma de los ítems antes del descuento global, como
+    //    el JSON (en la Factura, con IVA incluido) → su suma = subtotal («Sumas de ventas»).
     //  - Descuento global = total_descuento (el global prorrateado realmente aplicado).
     //  - Descuento ítem y global = Σ descuentos por línea + descuento global (informativo).
     //  - Sub-total = subtotal − descuento global (base imponible).
@@ -590,10 +593,10 @@
                         @if ($esFex)
                             <tr><td class="k">Ventas exportación</td><td class="v">${{ number_format($dte->total_exportacion, 2) }}</td></tr>
                         @else
-                            <tr><td class="k">Ventas gravadas</td><td class="v">${{ number_format($dte->total_gravado, 2) }}</td></tr>
+                            <tr><td class="k">Ventas gravadas</td><td class="v">${{ number_format((float) $ventas['gravada'], 2) }}</td></tr>
                         @endif
-                        @if ($hayExento)<tr><td class="k">Ventas exentas</td><td class="v">${{ number_format($dte->total_exento, 2) }}</td></tr>@endif
-                        @if ($hayNoSujeto)<tr><td class="k">Ventas no sujetas</td><td class="v">${{ number_format($dte->total_no_sujeto, 2) }}</td></tr>@endif
+                        @if ($hayExento)<tr><td class="k">Ventas exentas</td><td class="v">${{ number_format((float) $ventas['exenta'], 2) }}</td></tr>@endif
+                        @if ($hayNoSujeto)<tr><td class="k">Ventas no sujetas</td><td class="v">${{ number_format((float) $ventas['no_sujeta'], 2) }}</td></tr>@endif
                         @if (! $sinIvaPorLinea)
                             <tr class="sub"><td class="k">Sumas de ventas</td><td class="v">${{ number_format($dte->subtotal, 2) }}</td></tr>
                         @endif

@@ -179,6 +179,29 @@ class Dte extends Model
         return Dinero::redondear(Dinero::restar((string) $this->total_gravado, (string) $this->descuento_gravado), 2);
     }
 
+    /**
+     * Ventas antes del descuento global, como las declara el JSON: la suma de los ítems
+     * (totalGravada, totalExenta y totalNoSuj). En la Factura (01) la venta gravada lleva
+     * el IVA incluido, igual que su precio. Es lo que muestran el PDF y la pantalla.
+     *
+     * @return array{gravada: string, exenta: string, no_sujeta: string}
+     */
+    public function ventasAntesDelDescuento(): array
+    {
+        $suma = fn (callable $monto): string => Dinero::redondear(
+            $this->lineas->reduce(fn (string $total, DteLinea $linea) => Dinero::sumar($total, $monto($linea)), '0'),
+            2
+        );
+
+        return [
+            'gravada' => $suma(fn (DteLinea $l): string => $this->tipo_dte === TipoDte::Factura
+                ? Dinero::sumar((string) $l->venta_gravada, (string) $l->iva_linea)
+                : (string) $l->venta_gravada),
+            'exenta' => $suma(fn (DteLinea $l): string => (string) $l->venta_exenta),
+            'no_sujeta' => $suma(fn (DteLinea $l): string => (string) $l->venta_no_sujeta),
+        ];
+    }
+
     /** Signo del documento en un total de ventas: la nota de crédito resta. */
     public function signoEnVentas(): int
     {
