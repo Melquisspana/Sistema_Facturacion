@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Dte;
 
+use App\Enums\OrigenPedidoSala;
 use App\Enums\TipoDte;
 use App\Models\Dte;
 use App\Models\PedidoSala;
@@ -31,6 +32,11 @@ class FacturarPedidoRequest extends CrearBorradorRequest
 
         /** @var PedidoSala $pedido */
         $pedido = $this->route('pedido');
+        // El pedido web llega sin sala: dice que es web (se factura por la tienda), no que la
+        // sala «la borraron» (30/11/2026).
+        if ($pedido->origen === OrigenPedidoSala::Web && $this->authorize()) {
+            throw ValidationException::withMessages(['pedido' => FacturarPedido::PEDIDO_WEB]);
+        }
         // La tienda nueva sin sala: el motivo claro, no «falta el cliente». Solo a quien factura
         // (esto corre antes que authorize()); los demás reciben el 403 de siempre.
         if ($pedido->esTiendaNueva() && $this->authorize()) {
