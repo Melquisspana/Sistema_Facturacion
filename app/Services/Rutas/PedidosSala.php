@@ -374,7 +374,7 @@ class PedidosSala
                 if (self::nombreTienda($pedido->sala_nueva_nombre) !== $mismaTienda) {
                     throw ValidationException::withMessages(['pedido' => 'le cambiaron el nombre de la tienda.']);
                 }
-                if (ReglasPedidoSala::yaHayPedidoEnElViaje($pedido, $sala)) {
+                if (ReglasPedidoSala::yaHayPedido($sala, null, $pedido->salida_ruta_id, $pedido->id) !== null) {
                     throw ValidationException::withMessages(['pedido' => '«'.$sala->nombre.'» ya tiene otro pedido en ese viaje.']);
                 }
             }
@@ -406,12 +406,11 @@ class PedidosSala
     /**
      * El doble toque en «Guardar pedido» de una tienda nueva: el mismo vendedor, hoy, con un
      * pedido vigente y todavía sin sala del mismo nombre
-     * ({@see ReglasPedidoSala::yaHayTiendaNuevaDelVendedor()}), no crea otro. Con la persona
-     * ya bloqueada.
+     * ({@see ReglasPedidoSala::yaHayTiendaNueva()}), no crea otro. Con la persona ya bloqueada.
      */
     private function exigirTiendaSinSacar(PersonalRuta $persona, string $nombre): void
     {
-        if (ReglasPedidoSala::yaHayTiendaNuevaDelVendedor($persona, $nombre)) {
+        if (ReglasPedidoSala::yaHayTiendaNueva($persona, $nombre) !== null) {
             throw ValidationException::withMessages(['lineas' => 'El pedido de «'.$nombre.'» ya está sacado. Si cambió algo, corregilo.']);
         }
     }

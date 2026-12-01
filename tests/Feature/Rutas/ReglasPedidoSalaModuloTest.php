@@ -5,6 +5,7 @@ namespace Tests\Feature\Rutas;
 use App\Enums\EstadoDte;
 use App\Enums\EstadoPedidoSala;
 use App\Enums\EstadoSalidaRuta;
+use App\Models\ClienteSucursal;
 use App\Models\Dte;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
@@ -227,33 +228,33 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $this->assertEqualsCanonicalizing($cargados->filter(fn (PedidoSala $p) => ReglasPedidoSala::enParte($p))->modelKeys(), $enParte);
     }
 
-    /** P7: lo que volvió a la fábrica no frena al vendedor y sí a la oficina; «No se trae», a los dos. */
+    /**
+     * P7: una sola regla de «ya hay pedido» para el vendedor, su insignia y la oficina. Lo que
+     * volvió a la fábrica, lo que «No se trae» y lo anulado no frenan a nadie.
+     */
     public function test_ya_hay_pedido_para_el_vendedor_y_para_la_oficina(): void
     {
         $pedido = $this->pedido();
         $otro = $this->pedido(sala: $this->otraSala);
+        $oficina = fn (PedidoSala $p, ClienteSucursal $sala) => ReglasPedidoSala::yaHayPedido($sala, $p->fecha->toDateString(), $p->salida_ruta_id, $p->id);
         $this->assertSame($pedido->id, ReglasPedidoSala::yaHayPedidoParaVendedor($this->sala, $this->companero)?->id);
-        $this->assertSame($pedido->id, ReglasPedidoSala::yaHayPedidoParaOficina($otro, $this->sala)?->id);
-        $this->assertNull(ReglasPedidoSala::yaHayPedidoParaOficina($pedido, $this->sala), 'el propio no cuenta');
+        $this->assertTrue(ReglasPedidoSala::salasConPedidoParaVendedor([$this->sala->id], $this->companero)->has($this->sala->id));
+        $this->assertSame($pedido->id, $oficina($otro, $this->sala)?->id);
+        $this->assertNull($oficina($pedido, $this->sala), 'el propio no cuenta');
+        $this->assertNull(ReglasPedidoSala::yaHayPedido($this->sala, null, null), 'sin fecha ni viaje');
 
-        $this->llevarA($pedido, EstadoPedidoSala::Volvio);
-        $this->assertNull(ReglasPedidoSala::yaHayPedidoParaVendedor($this->sala, $this->companero));
-        $this->assertFalse(ReglasPedidoSala::salasConPedidoDeHoy([$this->sala->id])->has($this->sala->id));
-        $this->assertSame($pedido->id, ReglasPedidoSala::yaHayPedidoParaOficina($otro, $this->sala)?->id);
-
-        $noSeTrae = $this->llevarA($this->pedido(sala: $this->nuevaSala('Sala No Se Trae')), EstadoPedidoSala::NoSeTrae);
-        $this->assertSame($noSeTrae->id, ReglasPedidoSala::yaHayPedidoParaVendedor($noSeTrae->sala, $this->companero)?->id);
-        $this->assertTrue(ReglasPedidoSala::salasConPedidoDeHoy([$noSeTrae->cliente_sucursal_id])->has($noSeTrae->cliente_sucursal_id));
-
-        // Anulado, para nadie.
-        $anulado = $this->llevarA($this->pedido(sala: $this->nuevaSala('Sala Anulada')), EstadoPedidoSala::Anulado);
-        $this->assertNull(ReglasPedidoSala::yaHayPedidoParaVendedor($anulado->sala, $this->companero));
-        $this->assertNull(ReglasPedidoSala::yaHayPedidoParaOficina($otro, $anulado->sala));
+        foreach ([EstadoPedidoSala::Volvio, EstadoPedidoSala::NoSeTrae, EstadoPedidoSala::Anulado] as $i => $estado) {
+            $sala = $this->nuevaSala('Sala Que No Frena '.$i);
+            $this->llevarA($this->pedido(sala: $sala), $estado);
+            $this->assertNull(ReglasPedidoSala::yaHayPedidoParaVendedor($sala, $this->companero), $estado->value);
+            $this->assertFalse(ReglasPedidoSala::salasConPedidoParaVendedor([$sala->id], $this->companero)->has($sala->id), $estado->value);
+            $this->assertNull($oficina($otro, $sala), $estado->value);
+        }
     }
 
     /**
-     * Otro día: al vendedor lo frena el pedido del viaje que todavía suma; a otro vendedor no, y
-     * la insignia del buscador solo mira el día.
+     * Otro día: al vendedor lo frena el pedido de su viaje que todavía suma, y la insignia del
+     * buscador mira lo mismo; a otro vendedor, ninguno de los dos.
      */
     public function test_ya_hay_pedido_de_otro_dia_en_el_viaje_que_sigue_sumando(): void
     {
@@ -264,8 +265,9 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $this->travelTo('2026-12-01 09:00:00');
 
         $this->assertSame($ayer->id, ReglasPedidoSala::yaHayPedidoParaVendedor($this->sala, $this->vendedor)?->id);
+        $this->assertTrue(ReglasPedidoSala::salasConPedidoParaVendedor([$this->sala->id], $this->vendedor)->has($this->sala->id));
         $this->assertNull(ReglasPedidoSala::yaHayPedidoParaVendedor($this->sala, $this->companero));
-        $this->assertFalse(ReglasPedidoSala::salasConPedidoDeHoy([$this->sala->id])->has($this->sala->id));
+        $this->assertFalse(ReglasPedidoSala::salasConPedidoParaVendedor([$this->sala->id], $this->companero)->has($this->sala->id));
     }
 
     public function test_la_tienda_nueva_repetida_y_otro_pedido_en_el_mismo_viaje(): void
@@ -274,15 +276,16 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $tienda = $this->pedido(extra: ['cliente_sucursal_id' => null, 'ruta_id' => null, 'sala_nueva_nombre' => 'Tienda Ñandú', 'salida_ruta_id' => $viaje->id]);
 
         // El mismo nombre sin tildes, mayúsculas ni espacios de más; solo quien la sacó.
-        $this->assertTrue(ReglasPedidoSala::yaHayTiendaNuevaDelVendedor($this->persona, '  tienda   ñandu '));
-        $this->assertFalse(ReglasPedidoSala::yaHayTiendaNuevaDelVendedor($this->otraPersona, 'Tienda Ñandú'));
-        $this->assertFalse(ReglasPedidoSala::yaHayTiendaNuevaDelVendedor($this->persona, 'Otra Tienda'));
+        $this->assertSame($tienda->id, ReglasPedidoSala::yaHayTiendaNueva($this->persona, '  tienda   ñandu ')?->id);
+        $this->assertNull(ReglasPedidoSala::yaHayTiendaNueva($this->otraPersona, 'Tienda Ñandú'));
+        $this->assertNull(ReglasPedidoSala::yaHayTiendaNueva($this->persona, 'Otra Tienda'));
 
         // Enlazarla a una sala que ya tiene pedido en ese viaje: dos de la sala en el mismo viaje.
-        $this->assertFalse(ReglasPedidoSala::yaHayPedidoEnElViaje($tienda, $this->otraSala));
+        $enElViaje = fn (PedidoSala $p) => ReglasPedidoSala::yaHayPedido($this->otraSala, null, $p->salida_ruta_id, $p->id);
+        $this->assertNull($enElViaje($tienda));
         $this->pedido(sala: $this->otraSala, extra: ['salida_ruta_id' => $viaje->id]);
-        $this->assertTrue(ReglasPedidoSala::yaHayPedidoEnElViaje($tienda, $this->otraSala));
-        $this->assertFalse(ReglasPedidoSala::yaHayPedidoEnElViaje($this->pedido(extra: ['cliente_sucursal_id' => null, 'sala_nueva_nombre' => 'Sin Viaje']), $this->otraSala));
+        $this->assertNotNull($enElViaje($tienda));
+        $this->assertNull($enElViaje($this->pedido(extra: ['cliente_sucursal_id' => null, 'sala_nueva_nombre' => 'Sin Viaje'])));
     }
 
     public function test_el_vendedor_corrige_lo_suyo_y_los_avisos_al_abrir(): void

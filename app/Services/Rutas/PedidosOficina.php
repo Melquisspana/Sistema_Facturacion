@@ -197,7 +197,7 @@ class PedidosOficina
         if (in_array($sala->id, $sinPedidos, true)) {
             throw ValidationException::withMessages(['cliente_sucursal_id' => 'En «'.$sala->nombre.'» no se sacan pedidos: elegí otra sala.']);
         }
-        $otro = ReglasPedidoSala::yaHayPedidoParaOficina($pedido, $sala);
+        $otro = ReglasPedidoSala::yaHayPedido($sala, $pedido->fecha->toDateString(), $pedido->salida_ruta_id, $pedido->id);
         if ($otro !== null) {
             throw ValidationException::withMessages(['cliente_sucursal_id' => '«'.$sala->nombre.'» ya tiene su pedido del '.$otro->fecha->format('d/m/Y')
                 .($otro->sacadoPor ? ', de '.$otro->sacadoPor->nombre : '').'. Si es el mismo, anulá uno de los dos.']);

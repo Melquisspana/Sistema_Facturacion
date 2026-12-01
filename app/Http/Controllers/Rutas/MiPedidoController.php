@@ -61,8 +61,8 @@ class MiPedidoController extends Controller
             'preguntarSiSigue' => $viaje !== null && $this->viajes->preguntarSiSigue($viaje, $request->session()->get(Viajes::SESION_SIGUE.$viaje->id)),
             'texto' => $texto,
             'salas' => $salas,
-            // «Pedido sacado»: lo que volvió a la fábrica no cuenta.
-            'sacadas' => $salas === null ? collect() : ReglasPedidoSala::salasConPedidoDeHoy($salas->pluck('id')),
+            // «Pedido sacado»: lo mismo que frena sacar otro (lo que volvió o no se trae no cuenta).
+            'sacadas' => $salas === null ? collect() : ReglasPedidoSala::salasConPedidoParaVendedor($salas->pluck('id'), $request->user()),
             'ritmos' => $salas === null ? [] : $this->ritmos($salas),
             'pedidosHoy' => $pedidosHoy,
         ]);

@@ -35,8 +35,9 @@ use Illuminate\Support\Collection;
  *     consulta, {@see soloPorMandar()} y {@see soloEnParte()}.
  *  3. Si la fábrica ya lo tocó: {@see fabricaEmpezo()}.
  *  4. Qué está facturado o en borrador: {@see facturacion()}.
- *  5. Si la sala ya tiene un pedido vigente: {@see yaHayPedidoParaVendedor()},
- *     {@see yaHayPedidoParaOficina()} y sus variantes.
+ *  5. Si la sala ya tiene su pedido, con una sola regla para todas las pantallas:
+ *     {@see yaHayPedido()} (la del vendedor, {@see yaHayPedidoParaVendedor()}, y su insignia) y,
+ *     para la tienda nueva, {@see yaHayTiendaNueva()}.
  *  6. Si lo corrige o lo anula el vendedor, y por qué no: {@see vendedorPuedeCorregir()} (la
  *     policy `corregir`) y los avisos de cada pantalla.
  *  7. Si lo corrige o lo anula la oficina, y por qué no: {@see oficinaPuedeCorregir()} (la
@@ -54,11 +55,7 @@ use Illuminate\Support\Collection;
  *
  * VARIANTES. Donde hoy dos lugares no dicen lo mismo, se conserva así y cada una lleva su
  * nombre; la parte 3 las une:
- *  - P7: «ya hay pedido»: al vendedor lo frena «No se trae» y no lo que volvió a la fábrica
- *    ({@see yaHayPedidoParaVendedor()}); a la oficina, a la tienda nueva repetida y al enlazar,
- *    también lo que volvió.
  *  - P8: la oficina corrige el pedido web y le pone sala ({@see oficinaPuedeCorregir()}).
- *  - La insignia «Pedido sacado» del buscador mira solo el día, no el viaje ({@see salasConPedidoDeHoy()}).
  *  - El paso del pedido no mira los envíos ({@see fabricaEmpezoSinMirarEnvios()}).
  *  - Los avisos al vendedor dicen cosas distintas en «Tus pedidos de hoy», al abrir el pedido y
  *    al abrir la sala ({@see porQueNoCorrigeElVendedor()}, {@see porQueNoAbreElVendedor()} y
@@ -195,87 +192,87 @@ final class ReglasPedidoSala
     // ══════════════════════════════ 5. ya hay pedido de esa sala
 
     /**
-     * El pedido vigente que frena que el vendedor saque otro en la sala: el de hoy, lo haya
-     * sacado quien sea (dos vendedores en la misma sala mandarían dos pedidos a la fábrica), o
-     * el del viaje del vendedor que todavía suma pedidos. Con quién lo sacó. Consulta la base.
+     * La regla única de «ya hay pedido» (P7, Melqui 30/11/2026): el pedido que ya tiene la sala,
+     * de esa fecha o de ese viaje, sin contar `$sinContar`. Con quién lo sacó. Consulta la base.
+     * Sin fecha ni viaje no hay con qué comparar: null.
      *
-     * Lo que volvió a la fábrica no frena: quedó cerrado sin entregarse y, si la sala lo
-     * quiere, se saca otro (27/11/2026); «No se trae», sí. A la oficina sí la frena lo que
-     * volvió ({@see yaHayPedidoParaOficina()}): la parte 3 las une (P7).
+     * Cuenta lo vigente que la sala recibe o va a recibir. Lo que volvió a la fábrica (quedó
+     * cerrado sin entregarse) y lo que «No se trae» nunca frenan, en ninguna pantalla: si la
+     * sala lo quiere, se saca otro. La fecha y el viaje los pone quien pregunta: el vendedor, hoy
+     * y su viaje que todavía suma ({@see yaHayPedidoParaVendedor()} y la insignia
+     * {@see salasConPedidoParaVendedor()}); la oficina que le pone la sala a otro pedido, los de
+     * ese pedido ({@see PedidosOficina}); el enlace de otro pedido de una tienda nueva, solo su
+     * viaje: los de la misma tienda del mismo día se enlazan juntos
+     * ({@see PedidosSala::enlazarTiendaNueva()}).
      */
-    public static function yaHayPedidoParaVendedor(ClienteSucursal $sala, User $usuario): ?PedidoSala
+    public static function yaHayPedido(ClienteSucursal $sala, ?string $fecha, ?int $viaje, ?int $sinContar = null): ?PedidoSala
     {
-        $persona = PedidosSala::persona($usuario);
-        $viajes = app(Viajes::class);
-        $viaje = $persona ? $viajes->abierto($persona) : null;
-        $viajeId = $viaje !== null && $viajes->sigueSumando($viaje) ? $viaje->id : null;
+        if ($fecha === null && $viaje === null) {
+            return null;
+        }
 
-        return self::vigentes(cuentaLoQueVolvio: false)->where('cliente_sucursal_id', $sala->id)
-            ->where(fn (Builder $q) => $q->whereDate('fecha', HoraNegocio::fechaHoy())
-                ->when($viajeId, fn (Builder $q) => $q->orWhere('salida_ruta_id', $viajeId)))
+        return self::cuentan($fecha, $viaje)->where('cliente_sucursal_id', $sala->id)
+            ->when($sinContar, fn (Builder $q, int $id) => $q->whereKeyNot($id))
             ->with('sacadoPor:id,nombre,user_id')->latest('id')->first();
     }
 
     /**
-     * La insignia «Pedido sacado» del buscador: de estas salas, las que ya tienen un pedido
-     * vigente de hoy, sin contar lo que volvió ([sala_id => posición], para `has()`). Consulta
-     * la base. Solo mira el día, no el viaje como {@see yaHayPedidoParaVendedor()}: la parte 3
-     * las une (la insignia del buscador).
+     * El que frena que el vendedor saque otro en la sala: el de hoy, lo haya sacado quien sea
+     * (dos vendedores en la misma sala mandarían dos pedidos a la fábrica), o el de su viaje que
+     * todavía suma pedidos.
+     */
+    public static function yaHayPedidoParaVendedor(ClienteSucursal $sala, User $usuario): ?PedidoSala
+    {
+        return self::yaHayPedido($sala, HoraNegocio::fechaHoy(), self::viajeQueSuma($usuario));
+    }
+
+    /**
+     * La insignia «Pedido sacado» del buscador: de estas salas, las que ya tienen su pedido para
+     * quien busca, con el mismo criterio que el freno ({@see yaHayPedidoParaVendedor()}): de hoy
+     * o de su viaje que todavía suma. [sala_id => posición], para `has()`. Consulta la base.
      *
      * @param  iterable<int>  $salaIds
      * @return Collection<int, int>
      */
-    public static function salasConPedidoDeHoy(iterable $salaIds): Collection
+    public static function salasConPedidoParaVendedor(iterable $salaIds, User $usuario): Collection
     {
-        return self::vigentes(cuentaLoQueVolvio: false)->whereIn('cliente_sucursal_id', $salaIds)
-            ->whereDate('fecha', HoraNegocio::fechaHoy())->pluck('cliente_sucursal_id')->flip();
+        return self::cuentan(HoraNegocio::fechaHoy(), self::viajeQueSuma($usuario))
+            ->whereIn('cliente_sucursal_id', $salaIds)->pluck('cliente_sucursal_id')->flip();
     }
 
     /**
-     * El pedido vigente que ya tiene la sala que la oficina le pone a otro: de ese mismo día o
-     * de su mismo viaje, sin contar el propio. Con quién lo sacó. Consulta la base. Lo que
-     * volvió a la fábrica también frena: la parte 3 las une (P7).
+     * El doble toque de la tienda nueva: el pedido de hoy de quien lo saca, todavía sin sala y
+     * con el mismo nombre ({@see PedidosSala::nombreTienda()}), de los que cuentan como en
+     * {@see yaHayPedido()}. Consulta la base.
      */
-    public static function yaHayPedidoParaOficina(PedidoSala $pedido, ClienteSucursal $sala): ?PedidoSala
+    public static function yaHayTiendaNueva(PersonalRuta $persona, string $nombre): ?PedidoSala
     {
-        return self::vigentes(cuentaLoQueVolvio: true)->where('cliente_sucursal_id', $sala->id)->whereKeyNot($pedido->id)
-            ->where(fn (Builder $q) => $q->whereDate('fecha', $pedido->fecha)
-                ->when($pedido->salida_ruta_id, fn (Builder $q, $viaje) => $q->orWhere('salida_ruta_id', $viaje)))
-            ->with('sacadoPor:id,nombre')->first();
+        return self::cuentan(HoraNegocio::fechaHoy(), null)->where('origen', 'sala')->whereNull('cliente_sucursal_id')
+            ->where('sacado_por_id', $persona->id)->latest('id')->get()
+            ->first(fn (PedidoSala $p) => PedidosSala::nombreTienda($p->sala_nueva_nombre) === PedidosSala::nombreTienda($nombre));
+    }
+
+    /** El viaje del vendedor que todavía suma pedidos, o null. Consulta la base. */
+    private static function viajeQueSuma(User $usuario): ?int
+    {
+        $persona = PedidosSala::persona($usuario);
+        $viajes = app(Viajes::class);
+        $viaje = $persona ? $viajes->abierto($persona) : null;
+
+        return $viaje !== null && $viajes->sigueSumando($viaje) ? $viaje->id : null;
     }
 
     /**
-     * ¿Quien saca el pedido ya sacó hoy el de esa tienda nueva? El doble toque: vigente,
-     * todavía sin sala y con el mismo nombre ({@see PedidosSala::nombreTienda()}). Consulta la
-     * base. Lo que volvió a la fábrica también cuenta: la parte 3 las une (P7).
-     */
-    public static function yaHayTiendaNuevaDelVendedor(PersonalRuta $persona, string $nombre): bool
-    {
-        return self::vigentes(cuentaLoQueVolvio: true)->where('origen', 'sala')->whereNull('cliente_sucursal_id')->where('sacado_por_id', $persona->id)
-            ->whereDate('fecha', HoraNegocio::fechaHoy())->pluck('sala_nueva_nombre')
-            ->contains(fn (?string $n) => PedidosSala::nombreTienda($n) === PedidosSala::nombreTienda($nombre));
-    }
-
-    /**
-     * ¿La sala ya tiene otro pedido vigente en el viaje de este? Al enlazar los demás pedidos
-     * de una tienda nueva ({@see PedidosSala::enlazarTiendaNueva()}): serían dos pedidos de la
-     * sala en el mismo viaje. Sin viaje, no. Consulta la base. Lo que volvió también cuenta,
-     * como para la oficina (P7).
-     */
-    public static function yaHayPedidoEnElViaje(PedidoSala $pedido, ClienteSucursal $sala): bool
-    {
-        return $pedido->salida_ruta_id !== null && self::vigentes(cuentaLoQueVolvio: true)->where('cliente_sucursal_id', $sala->id)
-            ->where('salida_ruta_id', $pedido->salida_ruta_id)->whereKeyNot($pedido->id)->exists();
-    }
-
-    /**
-     * Los pedidos vigentes (todo menos anulado), con o sin lo que volvió a la fábrica.
+     * Los pedidos que cuentan como «el pedido de la sala», de esa fecha o de ese viaje:
+     * vigentes, sin lo que volvió a la fábrica ni lo que «No se trae». Con fecha o viaje.
      *
      * @return Builder<PedidoSala>
      */
-    private static function vigentes(bool $cuentaLoQueVolvio): Builder
+    private static function cuentan(?string $fecha, ?int $viaje): Builder
     {
-        return PedidoSala::vigentes()->when(! $cuentaLoQueVolvio, fn (Builder $q) => $q->where('estado', '!=', EstadoPedidoSala::Volvio->value));
+        return PedidoSala::vigentes()->whereNotIn('estado', [EstadoPedidoSala::Volvio->value, EstadoPedidoSala::NoSeTrae->value])
+            ->where(fn (Builder $q) => $q->when($fecha, fn (Builder $q, string $f) => $q->whereDate('fecha', $f))
+                ->when($viaje, fn (Builder $q, int $v) => $q->orWhere('salida_ruta_id', $v)));
     }
 
     // ══════════════════════════════ 6. el vendedor

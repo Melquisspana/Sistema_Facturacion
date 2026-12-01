@@ -14,10 +14,9 @@ use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * Parte 1 del 30/11/2026: pruebas que fijan las reglas de HOY del pedido de sala, antes de
- * juntarlas en un solo módulo (partes 2 y 3). No cambian nada de la aplicación. Lo marcado
- * «cambia en la parte 3 (P#)» es una diferencia que Melqui ya decidió dar vuelta; lo marcado
- * «posible error» se dejó como funciona hoy para que alguien lo decida.
+ * Parte 1 del 30/11/2026: pruebas que fijan las reglas del pedido de sala, antes de juntarlas
+ * en un solo módulo (partes 2 y 3). Lo marcado «parte 3 (P#)» es lo que Melqui dio vuelta el
+ * 30/11/2026 y ya pide lo nuevo; lo que en la parte 1 era «posible error», también.
  *
  * Acá, lo del vendedor: sacar el pedido, corregirlo y anularlo. Lo que ya tenía su prueba no
  * se repite: el detalle de la auditoría, las validaciones del formulario, las cantidades
@@ -173,28 +172,32 @@ class ReglasVendedorTest extends TestCase
     }
 
     /**
-     * «No se trae» hoy frena sacar otro pedido para esa sala; «Volvió a la fábrica» no (el
-     * vendedor saca otro si la sala lo quiere), salvo en la tienda nueva repetida: ahí el doble
-     * toque se mira con todo lo vigente, también lo que volvió.
+     * P7 (30/11/2026): un pedido que «No se trae» o que volvió a la fábrica nunca frena sacar
+     * otro para esa sala, en ninguna pantalla: ni al abrirla, ni al guardar, ni en la tienda
+     * nueva repetida, y la sala no lleva la insignia «Pedido sacado». Si la sala lo quiere, se
+     * saca otro. (A la oficina, lo mismo: ReglasOficinaTest.)
      */
-    public function test_p7_no_se_trae_frena_al_vendedor_y_volvio_no_salvo_en_la_tienda_nueva(): void
+    public function test_p7_no_se_trae_y_volvio_no_frenan_al_vendedor_ni_en_la_tienda_nueva(): void
     {
-        // cambia en la parte 3 (P7): «No se trae» de hoy frena sacar otro para esa sala.
+        // parte 3 (P7): «No se trae» de hoy ya no frena.
         $this->actingAs($this->companero);
         $this->llevarA($this->sacado($this->sala), EstadoPedidoSala::NoSeTrae);
         $this->actingAs($this->vendedor);
-        $this->sacar()->assertSessionHasErrors(['lineas' => 'El pedido de «Súper Ficticio Centro» ya lo sacó hoy Ana Ficticia.']);
-        $this->assertSame(1, PedidoSala::where('cliente_sucursal_id', $this->sala->id)->count());
+        $this->get(route('rutas.sacar-pedido.index', ['q' => 'Ficticio Centro']))->assertOk()->assertSee('Súper Ficticio Centro')->assertDontSee('Pedido sacado');
+        $this->get(route('rutas.sacar-pedido.create', $this->sala))->assertOk();
+        $this->sacar()->assertSessionHasNoErrors();
+        $this->assertSame(2, PedidoSala::where('cliente_sucursal_id', $this->sala->id)->count());
 
-        // cambia en la parte 3 (P7): lo que volvió no frena al vendedor (a la oficina sí, ReglasOficinaTest).
+        // parte 3 (P7): lo que volvió, tampoco.
         $this->actingAs($this->companero);
         $this->llevarA($this->sacado($this->otraSala), EstadoPedidoSala::Volvio);
         $this->actingAs($this->vendedor);
+        $this->get(route('rutas.sacar-pedido.index', ['q' => 'Inventada Norte']))->assertOk()->assertSee('Tienda Inventada Norte')->assertDontSee('Pedido sacado');
         $this->get(route('rutas.sacar-pedido.create', $this->otraSala))->assertOk();
         $this->sacar($this->otraSala)->assertSessionHasNoErrors();
         $this->assertSame(2, PedidoSala::where('cliente_sucursal_id', $this->otraSala->id)->count());
 
-        // cambia en la parte 3 (P7): la tienda nueva que volvió sí frena la del mismo nombre ese día.
+        // parte 3 (P7): la tienda nueva que volvió tampoco frena la del mismo nombre ese día.
         $this->post(route('rutas.sacar-pedido.tienda-nueva.store'), [
             'sala_nueva_nombre' => 'Tienda La Prueba', 'cantidades' => [$this->galleta->id => '4'],
         ])->assertSessionHasNoErrors();
@@ -204,8 +207,23 @@ class ReglasVendedorTest extends TestCase
         $this->assertSame(EstadoPedidoSala::Volvio, $tienda->refresh()->estado);
         $this->post(route('rutas.sacar-pedido.tienda-nueva.store'), [
             'sala_nueva_nombre' => 'Tienda La Prueba', 'cantidades' => [$this->galleta->id => '4'],
-        ])->assertSessionHasErrors(['lineas' => 'El pedido de «Tienda La Prueba» ya está sacado. Si cambió algo, corregilo.']);
-        $this->assertSame(1, PedidoSala::query()->whereNull('cliente_sucursal_id')->count());
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(2, PedidoSala::query()->whereNull('cliente_sucursal_id')->count());
+    }
+
+    /**
+     * P7: la insignia «Pedido sacado» del buscador mira lo mismo que el freno: el pedido de hoy o
+     * el del viaje del vendedor que todavía suma pedidos, aunque sea de otro día.
+     */
+    public function test_p7_la_insignia_mira_el_viaje_que_sigue_sumando(): void
+    {
+        $this->sacado($this->sala);
+        $this->travelTo('2026-12-01 09:00:00');
+
+        $this->get(route('rutas.sacar-pedido.index', ['q' => 'Ficticio Centro']))->assertOk()->assertSee('Pedido sacado');
+        $this->sacar()->assertSessionHasErrors('lineas');
+        $this->actingAs($this->companero)->get(route('rutas.sacar-pedido.index', ['q' => 'Ficticio Centro']))->assertOk()
+            ->assertSee('Súper Ficticio Centro')->assertDontSee('Pedido sacado');
     }
 
     // ══════════════════════════════ corregir y anular

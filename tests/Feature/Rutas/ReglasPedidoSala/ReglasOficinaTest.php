@@ -303,19 +303,39 @@ class ReglasOficinaTest extends TestCase
     }
 
     /**
-     * Lo que volvió a la fábrica sigue contando como el pedido de la sala para la oficina: no
-     * le mueve otro pedido de ese día. (Al vendedor no lo frena: ReglasVendedorTest.)
+     * P7 (30/11/2026): lo que volvió a la fábrica y lo que «No se trae» no cuentan como el pedido
+     * de la sala, en ninguna pantalla: la oficina le mueve otro pedido de ese día. (Al vendedor,
+     * lo mismo: ReglasVendedorTest.)
      */
-    public function test_p7_lo_que_volvio_frena_a_la_oficina_al_mover_otro_pedido_a_esa_sala(): void
+    public function test_p7_lo_que_volvio_o_no_se_trae_no_frena_a_la_oficina_al_mover_otro_pedido(): void
     {
-        // cambia en la parte 3 (P7)
+        // parte 3 (P7): la misma regla que el vendedor.
         $this->llevarA($this->pedido(sala: $this->otraSala), EstadoPedidoSala::Volvio);
+        $noSeTrae = $this->nuevaSala('Sala No Se Trae');
+        $this->llevarA($this->pedido(sala: $noSeTrae), EstadoPedidoSala::NoSeTrae);
         $pedido = $this->pedido();
 
-        $this->corregir($pedido, extra: ['cliente_sucursal_id' => $this->otraSala->id])->assertSessionHasErrors([
-            'cliente_sucursal_id' => '«Tienda Inventada Norte» ya tiene su pedido del 30/11/2026, de Carlos Inventado. Si es el mismo, anulá uno de los dos.',
-        ]);
-        $this->assertSame($this->sala->id, $pedido->refresh()->cliente_sucursal_id);
+        $this->corregir($pedido, extra: ['cliente_sucursal_id' => $this->otraSala->id])->assertSessionHasNoErrors();
+        $this->assertSame($this->otraSala->id, $pedido->refresh()->cliente_sucursal_id);
+        $this->corregir($pedido, extra: ['cliente_sucursal_id' => $noSeTrae->id])->assertSessionHasNoErrors();
+        $this->assertSame($noSeTrae->id, $pedido->refresh()->cliente_sucursal_id);
+    }
+
+    /**
+     * P7: tampoco frenan al enlazar los demás pedidos de una tienda nueva a su sala. El que va en
+     * el mismo viaje que un pedido de la sala que volvió se enlaza igual.
+     */
+    public function test_p7_lo_que_volvio_no_frena_enlazar_la_tienda_nueva(): void
+    {
+        $viaje = SalidaRuta::create(['ruta_id' => $this->ruta->id, 'fecha_inicio' => self::HOY, 'estado' => EstadoSalidaRuta::EnCurso]);
+        $this->llevarA($this->pedido(sala: $this->otraSala, extra: ['salida_ruta_id' => $viaje->id, 'fecha' => '2026-11-29']), EstadoPedidoSala::Volvio);
+        $tienda = ['cliente_sucursal_id' => null, 'ruta_id' => null, 'sala_nueva_nombre' => 'Tienda Nueva Inventada'];
+        $abierto = $this->pedido(extra: $tienda);
+        $enElViaje = $this->pedido(extra: $tienda + ['salida_ruta_id' => $viaje->id, 'fecha' => '2026-11-28']);
+
+        $this->post(route('facturacion.pedidos.tienda.enlazar', $abierto), ['cliente_sucursal_id' => $this->otraSala->id])->assertSessionHasNoErrors()
+            ->assertSessionHas('status', fn (string $s) => str_contains($s, 'También quedó enlazado 1 pedido más') && ! str_contains($s, 'No se enlazaron'));
+        $this->assertSame([$this->otraSala->id, $this->otraSala->id], [$abierto->refresh()->cliente_sucursal_id, $enElViaje->refresh()->cliente_sucursal_id]);
     }
 
     /**
