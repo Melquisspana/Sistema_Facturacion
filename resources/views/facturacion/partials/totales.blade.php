@@ -34,13 +34,11 @@
     $ventas = $dte->ventasAntesDelDescuento();
     $baseNetaGravada = (float) $dte->baseGravadaNeta();
 
-    // NC: ¿la retención estuvo EN JUEGO para esta nota? Solo si el CCF relacionado
-    // retuvo y el tipo de nota hereda esa decisión (productos/avería). Sirve para
-    // explicar un $0.00 que se debe al umbral, sin inventar la fila en las notas donde
-    // la retención nunca pudo existir (CCF sin retención, o NC por monto).
-    $ncPudoRetener = $esNc
-        && (($dte->tipo_nota_credito?->esPorProductos() ?? false) || ($dte->tipo_nota_credito?->esPorAveria() ?? false))
-        && (bool) $dte->dteRelacionado?->aplica_retencion_iva;
+    // NC: ¿la retención estuvo EN JUEGO para esta nota? Solo si el CCF relacionado retuvo,
+    // sea cual sea la modalidad: desde el commit 9225b826 (03/09/2026) también la de pronto
+    // pago y las demás por monto. Sirve para explicar un $0.00 que se debe al umbral, sin
+    // inventar la fila en las notas donde la retención nunca pudo existir (CCF sin retención).
+    $ncPudoRetener = $esNc && (bool) $dte->dteRelacionado?->aplica_retencion_iva;
 
     $totalLabel = $esNc ? 'Total a acreditar' : 'Total a pagar';
 @endphp
@@ -119,9 +117,9 @@
                         </div>
                     @elseif ($ncPudoRetener && $baseNetaGravada > 0)
                         {{-- NC sobre un CCF que SÍ retuvo, pero cuya propia base gravada neta no
-                             alcanza el umbral: se explica el $0.00 en vez de dejar un hueco. En
-                             las notas donde la retención nunca estuvo en juego (CCF sin retención,
-                             NC por monto) la fila se omite por completo. --}}
+                             alcanza el umbral: se explica el $0.00 en vez de dejar un hueco. Si el
+                             CCF no retuvo, la retención nunca estuvo en juego y la fila se omite
+                             por completo. --}}
                         <div class="flex justify-between text-gray-400">
                             <dt>Retención IVA 1%</dt><dd class="font-mono">$0.00</dd>
                         </div>
