@@ -312,7 +312,10 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $this->assertNull(ReglasPedidoSala::porQueNoAbreElVendedor($this->companero, $pedido));
     }
 
-    /** Facturación, el jefe de vendedores y el administrador; P8: también el pedido web. */
+    /**
+     * Facturación, el jefe de vendedores y el administrador. P8: el pedido web pasa la policy, pero
+     * no se corrige ni se anula: lo dice el aviso, no un 403.
+     */
     public function test_la_oficina_corrige_segun_el_rol_y_el_estado(): void
     {
         $pedido = $this->pedido();
@@ -325,6 +328,9 @@ class ReglasPedidoSalaModuloTest extends TestCase
         $anulado = $this->llevarA($this->pedido(sala: $this->nuevaSala('Sala Anulada')), EstadoPedidoSala::Anulado);
         $this->assertFalse(ReglasPedidoSala::oficinaPuedeCorregir($this->oficina, $volvio));
         $this->assertFalse(ReglasPedidoSala::oficinaPuedeCorregir($this->oficina, $anulado));
-        $this->assertTrue(ReglasPedidoSala::oficinaPuedeCorregir($this->oficina, $this->pedidoWeb()));
+        $web = $this->pedidoWeb()->load('envios.dte');
+        $this->assertTrue(ReglasPedidoSala::oficinaPuedeCorregir($this->oficina, $web));
+        $this->assertSame([PedidosOficina::PEDIDO_WEB, PedidosOficina::PEDIDO_WEB, PedidosOficina::PEDIDO_WEB],
+            [ReglasPedidoSala::porQueNoCorrigeLaOficina($web), ReglasPedidoSala::porQueNoAnulaLaOficina($web), ReglasPedidoSala::porQueNoCierraLaOficina($web)]);
     }
 }

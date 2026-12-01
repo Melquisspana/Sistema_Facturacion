@@ -27,6 +27,7 @@ use Illuminate\Validation\ValidationException;
  *  - Lo facturado no se toca, pero lo que todavía no salió sí (P6, 30/11/2026): con un envío
  *    en un CCF, aunque sea en borrador, la sala no cambia y no se anula (va por nota de
  *    crédito o eliminando el borrador); lo que falta se sigue corrigiendo y cerrando.
+ *  - El pedido web, nunca (P8, 30/11/2026): se resuelve en «Pedidos web».
  *  - Siempre con motivo, y la auditoría guarda el antes y el después.
  *
  * CANDADOS, como {@see PedidosSala} y {@see PedidosFabrica}: la sala nueva primero (como al
@@ -42,6 +43,9 @@ class PedidosOficina
     public const EN_BORRADOR = 'Este pedido ya tiene un CCF en borrador. Eliminá el borrador antes de corregirlo.';
 
     public const CON_ENVIO = 'Ya salió una parte de este pedido: no se anula. Si lo que falta no se va a mandar, tocá «No mandar lo que falta».';
+
+    /** El pedido web no se corrige ni se anula desde la oficina (P8, 30/11/2026). */
+    public const PEDIDO_WEB = 'Los pedidos web se resuelven en Pedidos web.';
 
     /** «No mandar lo que falta» de un pedido del que no salió nada: eso es anularlo. */
     public const NADA_SALIO = 'De este pedido no salió nada: si no va, tocá «Anular».';

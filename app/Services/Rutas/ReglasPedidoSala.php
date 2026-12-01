@@ -3,6 +3,7 @@
 namespace App\Services\Rutas;
 
 use App\Enums\EstadoPedidoSala;
+use App\Enums\OrigenPedidoSala;
 use App\Enums\PermisoSistema;
 use App\Enums\RolSistema;
 use App\Models\ClienteSucursal;
@@ -55,7 +56,6 @@ use Illuminate\Support\Collection;
  *
  * VARIANTES. Donde hoy dos lugares no dicen lo mismo, se conserva así y cada una lleva su
  * nombre; la parte 3 las une:
- *  - P8: la oficina corrige el pedido web y le pone sala ({@see oficinaPuedeCorregir()}).
  *  - El paso del pedido no mira los envíos ({@see fabricaEmpezoSinMirarEnvios()}).
  *  - Los avisos al vendedor dicen cosas distintas en «Tus pedidos de hoy», al abrir el pedido y
  *    al abrir la sala ({@see porQueNoCorrigeElVendedor()}, {@see porQueNoAbreElVendedor()} y
@@ -376,9 +376,8 @@ final class ReglasPedidoSala
      * Tampoco el vendedor ni la PC de pedidos: desde el 28/11/2026 el vendedor tiene
      * `rutas.pedidos.ver` para «Clientes», pero no la oficina. Mientras esté vigente y no haya
      * vuelto a la fábrica (27/11/2026: queda cerrado así y, si la sala lo quiere, se saca otro).
-     * Lo facturado y lo ya mandado lo dicen {@see porQueNoCorrigeLaOficina()} y
-     * {@see porQueNoAnulaLaOficina()}, con un mensaje claro en vez de un 403. El pedido web
-     * también: la parte 3 lo cambia (P8).
+     * Lo facturado, lo ya mandado y el pedido web (P8) lo dicen {@see porQueNoCorrigeLaOficina()}
+     * y {@see porQueNoAnulaLaOficina()}, con un mensaje claro en vez de un 403.
      */
     public static function oficinaPuedeCorregir(User $usuario, PedidoSala $pedido): bool
     {
@@ -400,7 +399,13 @@ final class ReglasPedidoSala
      */
     public static function porQueNoCorrigeLaOficina(PedidoSala $pedido): ?string
     {
-        return self::porMandar($pedido) ? null : self::porQueNoCambiaLaSala($pedido);
+        return match (true) {
+            // P8 (30/11/2026): el pedido web, pagado y facturado por la tienda, no se corrige ni
+            // se anula acá; como dice la fábrica, se resuelve aparte.
+            $pedido->origen === OrigenPedidoSala::Web => PedidosOficina::PEDIDO_WEB,
+            self::porMandar($pedido) => null,
+            default => self::porQueNoCambiaLaSala($pedido),
+        };
     }
 
     /**

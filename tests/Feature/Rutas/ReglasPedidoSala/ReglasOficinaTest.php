@@ -339,23 +339,27 @@ class ReglasOficinaTest extends TestCase
     }
 
     /**
-     * La oficina corrige el pedido web (las cantidades) y le pone sala, como a cualquiera. Con
-     * esa sala, el pedido web cuenta como el pedido del día de la sala: el vendedor ya no saca
-     * el suyo («ya lo sacó hoy otro vendedor»).
+     * P8 (30/11/2026): los pedidos web no se corrigen desde «Corregir» de la oficina: se
+     * resuelven en «Pedidos web», como ya dice la fábrica. El aviso claro en el detalle, al abrir
+     * «Corregir» y al guardar. Sin sala, no frena al vendedor.
      */
-    public function test_p8_la_oficina_corrige_un_pedido_web_y_le_pone_sala(): void
+    public function test_p8_la_oficina_no_corrige_un_pedido_web(): void
     {
-        // cambia en la parte 3 (P8)
+        // parte 3 (P8): ni las cantidades ni la sala.
         $web = $this->pedidoWeb('2');
 
-        $this->get(route('rutas.pedidos.corregir', $web))->assertOk();
-        $this->corregir($web, [$this->galleta->id => '3'], ['cliente_sucursal_id' => $this->sala->id])->assertSessionHasNoErrors()
-            ->assertSessionHas('status', 'Pedido corregido: «Pedido web · Compradora I.».');
+        $this->get(route('rutas.pedidos.show', $web))->assertOk()->assertSee(PedidosOficina::PEDIDO_WEB)
+            ->assertDontSee(route('rutas.pedidos.corregir', $web), false)->assertDontSee(route('rutas.pedidos.anular', $web), false);
+        $this->get(route('rutas.pedidos.corregir', $web))->assertRedirect(route('rutas.pedidos.show', $web))
+            ->assertSessionHas('error', PedidosOficina::PEDIDO_WEB);
+        $this->corregir($web, [$this->galleta->id => '3'], ['cliente_sucursal_id' => $this->sala->id])
+            ->assertSessionHasErrors(['pedido' => 'Los pedidos web se resuelven en Pedidos web.']);
 
         $web->refresh();
-        $this->assertSame([OrigenPedidoSala::Web, $this->sala->id, '3.0000'], [$web->origen, $web->cliente_sucursal_id, $this->cantidad($web, $this->galleta)]);
+        $this->assertSame([OrigenPedidoSala::Web, null, '2.0000'], [$web->origen, $web->cliente_sucursal_id, $this->cantidad($web, $this->galleta)]);
+        $this->assertSame(0, Activity::where('description', PedidosOficina::AUDITORIA_CORRIGE)->count());
         $this->actingAs($this->vendedor)->post(route('rutas.sacar-pedido.store', $this->sala), ['cantidades' => [$this->galleta->id => '4']])
-            ->assertSessionHasErrors(['lineas' => 'El pedido de «Súper Ficticio Centro» ya lo sacó hoy otro vendedor.']);
+            ->assertSessionHasNoErrors();
     }
 
     // ══════════════════════════════ la sala nueva
@@ -462,20 +466,20 @@ class ReglasOficinaTest extends TestCase
     }
 
     /**
-     * El pedido web también lo anula la oficina, sin envíos.
-     *
-     * Posible error: el pedido de la tienda web (ya pagado y facturado por la tienda) queda como
-     * estaba; nadie le avisa a la tienda ni al cliente.
+     * El pedido web, ya pagado y facturado por la tienda, no lo anula la oficina (el «posible
+     * error» de la parte 1, P8): se resuelve en «Pedidos web». Sigue por mandar.
      */
-    public function test_la_oficina_anula_un_pedido_web(): void
+    public function test_la_oficina_no_anula_un_pedido_web(): void
     {
         $web = $this->pedidoWeb();
 
-        $this->anular($web)->assertSessionHasNoErrors();
+        $this->get(route('rutas.pedidos.anular', $web))->assertRedirect(route('rutas.pedidos.show', $web))
+            ->assertSessionHas('error', PedidosOficina::PEDIDO_WEB);
+        $this->anular($web)->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
 
-        $this->assertSame(EstadoPedidoSala::Anulado, $web->refresh()->estado);
+        $this->assertSame(EstadoPedidoSala::Registrado, $web->refresh()->estado);
         $this->assertSame(EstadoPedidoWeb::Facturado, PedidoWeb::query()->where('pedido_sala_id', $web->id)->sole()->estado);
-        $this->assertFalse(app(PedidosFabrica::class)->porMandar()->whereKey($web->id)->exists());
+        $this->assertTrue(app(PedidosFabrica::class)->porMandar()->whereKey($web->id)->exists());
     }
 
     /** La sala que la oficina le pone a un pedido no puede ser una que no existe. */
