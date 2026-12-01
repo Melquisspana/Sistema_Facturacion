@@ -4,6 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    {{-- Con qué versión se dibujó la página (layouts/partials/version-nueva). Sin consultas: sale de la configuración. --}}
+    <meta name="app-version" content="{{ config('app.version') }}">
     <title>@yield('titulo', 'Rutas') · {{ \App\Support\NombreEmpresa::actual() }}</title>
     @include('layouts.partials.instalar-app')
     <script>
@@ -61,5 +63,6 @@
         <x-rutas.avisos />
         @yield('content')
     </main>
+    @include('layouts.partials.version-nueva')
 </body>
 </html>

@@ -49,6 +49,9 @@ services:
       - ${LAN_TLS_DIR:-/srv/facturacion/tls}:/etc/facturacion/tls:ro
     environment:
       TZ: America/El_Salvador
+      # La versión que ve la app del teléfono (App\Support\VersionSistema): con la etiqueta
+      # r-<commit>, cada subida la cambia aunque no toque el CSS ni el JS.
+      APP_IMAGE_TAG: ${APP_IMAGE_TAG:-local}
       APACHE_DOMINIO_PUBLICO: ${APACHE_DOMINIO_PUBLICO:-facturacion.example.com}
       APACHE_HOSTS_EXTRA: ${APACHE_HOSTS_EXTRA:-}
       LAN_HOST: ${WEB_IP_LAN:-}

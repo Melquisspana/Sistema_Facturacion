@@ -42,7 +42,7 @@ Un despliegue cambia la **imagen** completa: ya no se copian archivos sueltos. L
        -v /srv/facturacion/fuente/scripts/linux:/kit:ro web php /kit/permisos-sumar.php
    ```
    Lo que un rol tiene de más solo se lista. Quitar un permiso es otro paso, con su propio «sí».
-7. **Cambiar la imagen:** `APP_IMAGE_TAG=r-<commit>` en `.env.compose`, `docker compose … up -d --wait web worker scheduler`, `exec … web php artisan permission:cache-reset` y `exec … web php artisan up`.
+7. **Cambiar la imagen:** `APP_IMAGE_TAG=r-<commit>` en `.env.compose`, `docker compose … up -d --wait web worker scheduler`, `exec … web php artisan permission:cache-reset` y `exec … web php artisan up`. Si el PR cambió `compose.yaml`, antes se copia el de `/srv/facturacion/fuente`. `web` recibe esa etiqueta (desde el 30/11/2026): con ella la app del teléfono sabe que hay una versión nueva y se recarga sola, también en una subida que solo toca PHP o vistas.
 8. **Comprobar:** `exec -T web curl -s http://localhost/salud -H "Host: facturacion.test"` con `"estado":"ok"`, `/login` en 200, `ps` con los tres contenedores en la imagen nueva y lo que pida el PR en el navegador.
 9. El `CHANGELOG.md` y la etiqueta `vAAAA.MM.DD.n` van en su propio PR, después del despliegue.
 
