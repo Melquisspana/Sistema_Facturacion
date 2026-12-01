@@ -893,7 +893,8 @@ final class PrepararPlanilla
         }
 
         $base = $this->descuentos->baseDeLinea(Dinero::centavos($linea['salario']), $otros)['base'];
-        $calculo = $this->descuentos->calcular($base, $planilla->desde->toDateString(), $this->pagadoEnElMes($planilla, $empleado));
+        $fecha = $planilla->desde->toDateString();
+        $calculo = $this->descuentos->calcular($base, $fecha, $this->pagadoEnElMes($planilla, $empleado));
 
         // Sin parámetros vigentes no se pone nada: {@see reparosParaConfirmar()} lo frena.
         if ($calculo === null) {
@@ -905,10 +906,10 @@ final class PrepararPlanilla
 
         foreach ($calculo['conceptos'] as $clave => $propuesta) {
             if ($clave === 'renta') {
-                // ISSS y AFP ya quedaron arriba, con su corrección a mano si la hubo.
+                // ISSS y AFP ya quedaron arriba, con su corrección a mano si la hubo: la renta
+                // es sobre lo que de verdad se descuenta.
                 $gravado = $base - array_sum(array_map(fn (array $c) => Dinero::centavos($c['importe']), $deLey));
-                $propuesta['centavos'] = $this->rentaRecalculada($planilla, $empleado, $gravado)['centavos']
-                    ?? $propuesta['centavos'];
+                $propuesta['centavos'] = $this->rentaDeLinea($planilla, $empleado, $gravado, $fecha) ?? $propuesta['centavos'];
             }
 
             $importe = $propuesta['centavos'];
@@ -1017,7 +1018,7 @@ final class PrepararPlanilla
     {
         $empleado = $detalle->empleado;
 
-        if ($empleado === null || ! $empleado->con_descuentos_ley || ! $this->descuentos->aplicaA($planilla)) {
+        if (! $empleado instanceof PlanillaEmpleado || ! $empleado->con_descuentos_ley || ! $this->descuentos->aplicaA($planilla)) {
             return [];
         }
 
@@ -1025,7 +1026,8 @@ final class PrepararPlanilla
         $otros = $detalle->conceptos->whereNull('ley')
             ->map(fn (PlanillaConcepto $c) => ['tipo' => $c->tipo, 'concepto' => $c->concepto, 'importe' => (string) $c->importe])->values()->all();
         $base = $this->descuentos->baseDeLinea(Dinero::centavos((string) $detalle->salario), $otros)['base'];
-        $calculo = $this->descuentos->calcular($base, $planilla->desde->toDateString(), $this->pagadoEnElMes($planilla, $empleado, $bloquear));
+        $fecha = $planilla->desde->toDateString();
+        $calculo = $this->descuentos->calcular($base, $fecha, $this->pagadoEnElMes($planilla, $empleado, $bloquear));
 
         if ($calculo === null) {
             return [];
@@ -1038,7 +1040,7 @@ final class PrepararPlanilla
             $centavos = $propuesta['centavos'];
 
             if ($clave === 'renta') {
-                $centavos = $this->rentaRecalculada($planilla, $empleado, $base - $quedan)['centavos'] ?? $centavos;
+                $centavos = $this->rentaDeLinea($planilla, $empleado, $base - $quedan, $fecha) ?? $centavos;
             } else {
                 $guardado = $guardados->get($clave);
                 $quedan += $guardado?->corregidoAMano() ? Dinero::centavos((string) $guardado->importe) : $centavos;
@@ -1095,6 +1097,22 @@ final class PrepararPlanilla
         $fecha = $planilla->esIndividual() && $planilla->fecha_pago !== null ? $planilla->fecha_pago : $planilla->desde;
 
         return CarbonImmutable::parse($fecha->toDateString());
+    }
+
+    /**
+     * La renta de esta línea sobre lo gravado (lo que cotiza menos el ISSS y la AFP que de
+     * verdad se descuentan, corregidos a mano o no): la del recálculo en junio y diciembre;
+     * si no, la de la tabla del pago. La misma regla en la quincena, la mensual y el
+     * recálculo. Null solo si no hay parámetros para la fecha.
+     *
+     * @param  int  $gravado  lo gravado de esta línea: base menos ISSS y AFP
+     * @param  string  $fecha  la de los parámetros de ley: el inicio del período
+     */
+    private function rentaDeLinea(Planilla $planilla, PlanillaEmpleado $empleado, int $gravado, string $fecha): ?int
+    {
+        return $this->rentaRecalculada($planilla, $empleado, $gravado)['centavos']
+            ?? $this->descuentos->rentaDelPago($gravado, $fecha, $this->descuentos->pagosDelMes($planilla))['centavos']
+            ?? null;
     }
 
     /**
@@ -1211,14 +1229,16 @@ final class PrepararPlanilla
 
             // En el recálculo, los avisos de renta son los del recálculo: los del tramo
             // quincenal hablarían de una cuenta que no se usó.
+            $gravado = $this->gravadoDe($detalle, $base['base']);
+
             if ($this->descuentos->esRecalculo($planilla)) {
-                $recalculo = $this->rentaRecalculada($planilla, $detalle->empleado, $this->gravadoDe($detalle, $base['base']));
+                $recalculo = $this->rentaRecalculada($planilla, $detalle->empleado, $gravado);
                 $deRenta = $recalculo === null ? [] : array_merge(
                     ['La renta de '.($planilla->tipo_periodo === 'mensual' ? 'este mes' : 'esta quincena').' sale del recálculo de '.($planilla->hasta->month === 6 ? 'junio' : 'diciembre').' (Decreto 10).'],
                     $recalculo['avisos'],
                 );
             } else {
-                $deRenta = $this->descuentos->calcular($base['base'], $planilla->desde->toDateString(), $this->pagadoEnElMes($planilla, $detalle->empleado))['avisos'] ?? [];
+                $deRenta = $this->descuentos->rentaDelPago($gravado, $planilla->desde->toDateString(), $this->descuentos->pagosDelMes($planilla))['avisos'] ?? [];
             }
 
             foreach (array_merge($base['avisos'], $deRenta) as $aviso) {

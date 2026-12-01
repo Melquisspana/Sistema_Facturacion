@@ -9,6 +9,8 @@ use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\Planilla\PlanillaRentaAcumulado;
 use App\Models\User;
 use App\Services\Planilla\AltaEmpleado;
+use App\Services\Planilla\ConfirmarPlanilla;
+use App\Services\Planilla\PrepararPlanilla;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
@@ -137,6 +139,31 @@ class RentaRecalculoPlanillaTest extends TestCase
         // 24 × 448.75 = 10,770.00 del año: 20 % de 27.14 = 5.43, más 720.00 = 725.43;
         // menos 23 × 30.23 = 695.29 retenidos.
         $this->assertSame('30.14', $this->renta($this->generar('2026-12-16'), $this->ana));
+    }
+
+    public function test_el_recalculo_usa_el_isss_corregido_a_mano(): void
+    {
+        foreach (['2026-11-01', '2026-11-16', '2026-12-01'] as $fecha) {
+            $this->generar($fecha);
+        }
+        $this->confirmarAcumulado()->assertSessionHasNoErrors();
+
+        $diciembre = app(PrepararPlanilla::class)->abrir($this->actor, $this->periodo('2026-12-16'));
+        $detalle = $diciembre->detalles()->sole();
+        app(PrepararPlanilla::class)->guardarLineas($this->actor, $diciembre, [[
+            'planilla_empleado_id' => $this->ana->id, 'salario' => (string) $detalle->salario,
+            'conceptos' => $detalle->conceptos()->get()->map(fn ($c) => [
+                'tipo' => $c->tipo, 'ley' => $c->ley, 'concepto' => $c->concepto, 'destino' => $c->destino, 'tercero' => $c->tercero,
+                'importe' => $c->ley === 'isss' ? '10.00' : (string) $c->importe,
+            ])->all(),
+        ]]);
+
+        // Esta quincena grava 500 − 10.00 − 36.25 = 453.75. Del año: 23 × 448.75 + 453.75 =
+        // 10,775.00: 20 % de 32.14 = 6.43, más 720.00 = 726.43; menos 695.29 retenidos.
+        $this->assertSame('31.14', $this->renta($diciembre, $this->ana));
+
+        app(ConfirmarPlanilla::class)->confirmar($this->actor, $diciembre->fresh());
+        $this->assertSame('31.14', $this->renta($diciembre, $this->ana));
     }
 
     public function test_junio_con_todo_el_semestre_en_el_sistema_no_pide_acumulado(): void

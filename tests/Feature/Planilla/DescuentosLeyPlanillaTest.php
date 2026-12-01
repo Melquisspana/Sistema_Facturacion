@@ -145,6 +145,56 @@ class DescuentosLeyPlanillaTest extends TestCase
         $this->assertSame(1, Activity::where('description', 'corrigió a mano un descuento de ley')->count());
     }
 
+    /** La línea guardada con el ISSS corregido a mano y lo demás como lo propuso el sistema. */
+    private function conIsssCorregido(Planilla $planilla, PlanillaEmpleado $e, string $isss): void
+    {
+        $linea = $this->linea($this->detalleDe($planilla, $e));
+        $i = array_search('isss', array_column($linea['conceptos'], 'ley'), true);
+        $linea['conceptos'][$i]['importe'] = $isss;
+
+        app(PrepararPlanilla::class)->guardarLineas($this->actor, $planilla, [$linea]);
+    }
+
+    public function test_la_renta_de_la_quincena_sale_del_isss_corregido_a_mano(): void
+    {
+        $ana = $this->persona('Ana', true, 'FICTICIO-1', '800.00');
+        $planilla = $this->abrir();
+
+        // Quincena de 400.00: ISSS 12.00, AFP 29.00; gravado 359.00 → 8.83 + 10 % × 84.00 = 17.23.
+        $this->assertSame(['isss' => '12.00', 'afp' => '29.00', 'renta' => '17.23'], $this->importes($this->detalleDe($planilla, $ana)));
+
+        $this->conIsssCorregido($planilla, $ana, '6.00');
+
+        // Se descuentan 6.00 de ISSS: gravado 400 − 6 − 29 = 365.00 → 8.83 + 10 % × 90.00 = 17.83.
+        $this->assertSame(['isss' => '6.00', 'afp' => '29.00', 'renta' => '17.83'], $this->importes($this->detalleDe($planilla, $ana)));
+        $this->assertSame([], app(PrepararPlanilla::class)->reparosParaConfirmar($planilla->fresh()));
+
+        // Confirmar no la vuelve a la cuenta con el ISSS propuesto.
+        app(ConfirmarPlanilla::class)->confirmar($this->actor, $planilla->fresh());
+
+        $this->assertSame(['isss' => '6.00', 'afp' => '29.00', 'renta' => '17.83'], $this->importes($this->detalleDe($planilla, $ana)));
+        $this->assertSame('347.17', (string) $this->detalleDe($planilla, $ana)->a_pagar);
+        $this->assertDatabaseHas('planilla_obligaciones_terceros', ['planilla_id' => $planilla->id, 'tercero' => 'Ministerio de Hacienda', 'importe' => '17.83']);
+    }
+
+    public function test_la_renta_de_la_mensual_sale_del_isss_corregido_a_mano(): void
+    {
+        $ana = $this->persona('Ana', true, 'FICTICIO-1', '800.00');
+        $mes = $this->abrir('mensual');
+
+        // Mensual de 800.00: ISSS 24.00, AFP 58.00; gravado 718.00 → tabla mensual 17.67 + 10 % × 168.00 = 34.47.
+        $this->assertSame(['isss' => '24.00', 'afp' => '58.00', 'renta' => '34.47'], $this->importes($this->detalleDe($mes, $ana)));
+
+        $this->conIsssCorregido($mes, $ana, '12.00');
+
+        // Gravado 800 − 12 − 58 = 730.00 → 17.67 + 10 % × 180.00 = 35.67.
+        $this->assertSame(['isss' => '12.00', 'afp' => '58.00', 'renta' => '35.67'], $this->importes($this->detalleDe($mes, $ana)));
+
+        app(ConfirmarPlanilla::class)->confirmar($this->actor, $mes->fresh());
+
+        $this->assertSame(['isss' => '12.00', 'afp' => '58.00', 'renta' => '35.67'], $this->importes($this->detalleDe($mes, $ana)));
+    }
+
     public function test_viaticos_no_suman_a_la_base_y_comision_si(): void
     {
         $con = $this->persona('Ana', true, 'FICTICIO-1');
