@@ -62,7 +62,8 @@ class PasoPedido
             $pedido->estado === EstadoPedidoSala::NoSeTrae => [self::NO_SE_TRAE, 'No se trae', $sacado],
             // Lo que volvió a la fábrica (27/11/2026) tampoco espera nada: va aparte, con su nombre.
             $pedido->estado === EstadoPedidoSala::Volvio => [self::NO_SE_TRAE, EstadoPedidoSala::Volvio->label(), $sacado],
-            $pedido->estaRegistrado() && $pedido->armando_desde === null => [self::SACADO, null, $sacado],
+            // Sin mirar los envíos, a diferencia de ReglasPedidoSala::fabricaEmpezo(): la parte 3 las une.
+            $pedido->estaRegistrado() && ! ReglasPedidoSala::fabricaEmpezoSinMirarEnvios($pedido) => [self::SACADO, null, $sacado],
             $pedido->estado === EstadoPedidoSala::Listo => [self::EN_FABRICA, EstadoPedidoSala::Listo->label(), $sacado],
             $pedido->estaPorMandar() => [self::EN_FABRICA, $pedido->estaRegistrado() ? 'En armado' : 'Mandado en parte', $sacado],
             default => $this->despuesDeLaFabrica($pedido, $entregados, $sacado),

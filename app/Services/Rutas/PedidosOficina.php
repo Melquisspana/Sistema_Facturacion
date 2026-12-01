@@ -217,7 +217,7 @@ class PedidosOficina
             $nueva = bcadd((string) $cantidades[$linea->id], '0', 4);
             $mandado = $linea->mandado();
             $nombre = $linea->producto?->nombre ?? 'ese producto';
-            if (! $pedido->estaPorMandar()) {
+            if (! ReglasPedidoSala::porMandar($pedido)) {
                 $errores['cantidades.'.$linea->id] = 'El pedido ya está cerrado: la cantidad de '.$nombre.' ya no se corrige.';
             } elseif (bccomp($nueva, $mandado, 4) === -1) {
                 $errores['cantidades.'.$linea->id] = 'De '.$nombre.' ya se mandó '.PedidoSalaLinea::legible($mandado).': no puede quedar en menos.';
@@ -257,14 +257,11 @@ class PedidosOficina
         }
         // Una caja «Listo para salir» con otras cantidades ya no coincide con el pedido: deja de
         // estar lista y la fábrica la revisa de nuevo (24/11/2026). Pendiente sin envíos; con
-        // envíos, en parte, o mandado si ya no falta nada.
-        $conEnvios = $pedido->envios->whereNull('anulado_en')->isNotEmpty();
-        if ($conEnvios || $pedido->estado === EstadoPedidoSala::Listo) {
-            $pedido->update(['estado' => match (true) {
-                ! $conEnvios => EstadoPedidoSala::Registrado,
-                $pedido->faltaAlgo() => EstadoPedidoSala::Parcial,
-                default => EstadoPedidoSala::Enviado,
-            }]);
+        // envíos, en parte, o mandado si ya no falta nada: sin faltante, a diferencia de «No
+        // mandar lo que falta» de la fábrica (la parte 3 las une, P4). Si solo cambió la sala,
+        // no se llega acá y la caja sigue en «Terminados» (la parte 3 lo cambia, P5).
+        if ($pedido->envios->whereNull('anulado_en')->isNotEmpty() || $pedido->estado === EstadoPedidoSala::Listo) {
+            $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido)]);
         }
 
         return $quitadas;

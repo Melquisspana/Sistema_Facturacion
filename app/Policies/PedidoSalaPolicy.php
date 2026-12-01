@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\PedidosSala;
+use App\Services\Rutas\ReglasPedidoSala;
 
 /**
  * Pedidos de sala. La oficina los mira con `rutas.pedidos.ver`. Sacar pedido: quien tiene
@@ -113,7 +114,7 @@ class PedidoSalaPolicy
     /** Mandar todo o una parte, armar la hoja y «No se trae». */
     public function mandar(User $usuario, PedidoSala $pedido): bool
     {
-        return $usuario->can(PermisoSistema::FabricaPedidosMandar->value) && $pedido->estaPorMandar();
+        return $usuario->can(PermisoSistema::FabricaPedidosMandar->value) && ReglasPedidoSala::porMandar($pedido);
     }
 
     /**

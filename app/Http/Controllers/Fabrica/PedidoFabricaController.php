@@ -12,6 +12,7 @@ use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Services\Dte\DtePdfService;
 use App\Services\Rutas\PedidosFabrica;
+use App\Services\Rutas\ReglasPedidoSala;
 use App\Support\HoraNegocio;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -72,7 +73,7 @@ class PedidoFabricaController extends Controller
     /** La hoja «Qué va a <sala>». Si ya no está por mandar, a la lista con un aviso (no un 403). */
     public function show(PedidoSala $pedido): View|RedirectResponse
     {
-        if (! $pedido->estaPorMandar()) {
+        if (! ReglasPedidoSala::porMandar($pedido)) {
             return redirect()->route('fabrica.pedidos.index')->with('status', 'Ese pedido ya está resuelto.');
         }
         Gate::authorize('mandar', $pedido);
@@ -95,7 +96,7 @@ class PedidoFabricaController extends Controller
     public function caja(Request $request, PedidoSala $pedido): View|RedirectResponse
     {
         abort_if($pedido->origen === OrigenPedidoSala::Web, 404);
-        if (! $pedido->estaPorMandar()) {
+        if (! ReglasPedidoSala::porMandar($pedido)) {
             return redirect()->route('fabrica.pedidos.index')->with('status', 'Ese pedido ya está resuelto.');
         }
         Gate::authorize('mandar', $pedido);
