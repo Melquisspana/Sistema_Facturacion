@@ -410,6 +410,24 @@ class CorreoDiarioCierreDelDiaTest extends TestCase
         $this->assertSame(1, $this->auditoria()['adjuntos']);
     }
 
+    public function test_si_no_se_puede_buscar_a_los_vendedores_sale_el_correo_con_aviso(): void
+    {
+        Exceptions::fake();
+        [$ana, $personaAna] = $this->vendedor('Ana Ficticia');
+        $this->marcar($ana);
+        $this->pedido($personaAna);
+        $this->partialMock(DiaVendedor::class, fn (MockInterface $dia) => $dia->shouldReceive('personasConMovimiento')->once()
+            ->andThrow(new \RuntimeException('Falla inventada al buscar')));
+
+        $correo = $this->enviado();
+
+        $this->assertSame(['Pedidos del 09-11-2026.pdf'], array_keys($this->adjuntos($correo)));
+        $texto = $this->texto($correo);
+        $this->assertStringContainsString('No se pudo preparar el PDF «Vendedores del 09-11-2026.pdf». El día de cada vendedor se puede abrir en el sistema, en su viaje.', $texto);
+        $this->assertStringNotContainsString('Hoy ningún vendedor marcó entregas.', $texto);
+        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'Falla inventada al buscar');
+    }
+
     public function test_si_falla_el_pdf_de_vendedores_sale_el_correo_con_aviso(): void
     {
         Exceptions::fake();
