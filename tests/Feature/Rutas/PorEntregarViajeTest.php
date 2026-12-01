@@ -735,10 +735,11 @@ class PorEntregarViajeTest extends TestCase
 
     public function test_el_pdf_del_dia_lleva_las_firmas(): void
     {
-        $html = view('rutas.mi-salida.dia-pdf', [
+        // El documento entero: la hoja de Ana dentro del PDF, con sus estilos.
+        $html = view('rutas.mi-salida.dia-pdf', ['titulo' => 'Resumen del día', 'hojas' => [view('rutas.mi-salida._dia-pdf-hoja', [
             'resumen' => app(DiaVendedor::class)->resumen($this->personaAna, $this->ana, '2026-11-10'),
             'persona' => $this->personaAna, 'empresa' => 'Empresa de prueba', 'generado' => now(),
-        ])->render();
+        ])->render()]])->render();
         // Firmas con línea fina, como el CCF y la hoja de la fábrica.
         $this->assertMatchesRegularExpression('/<span class="flk">Entregó<\/span><span class="fline"><\/span>.*<span class="flk">Recibió<\/span><span class="fline"><\/span>/s', $html);
         $this->assertStringContainsString('el vendedor entrega a la oficina el efectivo, los cheques y los quedan', $html);

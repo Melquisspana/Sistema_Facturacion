@@ -18,6 +18,7 @@ use App\Support\NombreEmpresa;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as HojaPdf;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -197,16 +198,27 @@ class DiaVendedor
             ->orderBy('nombre')->orderBy('id')->get();
     }
 
-    /** El PDF del día de una persona: el mismo para el vendedor, la oficina y el correo diario. */
+    /**
+     * El PDF del día de una persona, para el vendedor y la oficina. El correo diario lleva su
+     * misma hoja, junto con la de los demás ({@see pdfJunto()}).
+     */
     public function pdf(PersonalRuta $persona, ?User $usuario, string $fecha): Response
     {
-        return $this->hoja($persona, $usuario, $fecha)->stream(self::nombrePdf($persona, $fecha));
+        $titulo = 'Resumen del día '.Carbon::parse($fecha)->format('d/m/Y').' · '.$persona->nombre;
+
+        return $this->documento([$this->hoja($persona, $usuario, $fecha)], $titulo)->stream(self::nombrePdf($persona, $fecha));
     }
 
-    /** Ese mismo PDF, en bytes: es el que adjunta el correo diario. */
-    public function pdfBinario(PersonalRuta $persona, ?User $usuario, string $fecha, ?array $resumen = null): string
+    /**
+     * Varias hojas ({@see hoja()}) en un solo PDF, en bytes, cada una desde una página nueva: el
+     * «Vendedores del día» del correo diario (30/11/2026). DomPDF no junta PDF ya hechos: junta
+     * las hojas en un solo documento, con los mismos estilos del PDF de una persona.
+     *
+     * @param  list<string>  $hojas
+     */
+    public function pdfJunto(array $hojas, string $titulo): string
     {
-        return $this->hoja($persona, $usuario, $fecha, $resumen)->output();
+        return $this->documento($hojas, $titulo)->output();
     }
 
     public static function nombrePdf(PersonalRuta $persona, string $fecha): string
@@ -214,16 +226,26 @@ class DiaVendedor
         return 'dia-'.$fecha.'-'.Str::slug($persona->nombre).'.pdf';
     }
 
-    private function hoja(PersonalRuta $persona, ?User $usuario, string $fecha, ?array $resumen = null): HojaPdf
+    /**
+     * La hoja del día de una persona, en HTML: lo que lleva su PDF. Con `$resumen`, el que ya
+     * se calculó ({@see resumen()}); si no, se calcula.
+     */
+    public function hoja(PersonalRuta $persona, ?User $usuario, string $fecha, ?array $resumen = null): string
     {
-        return Pdf::loadView('rutas.mi-salida.dia-pdf', [
+        return view('rutas.mi-salida._dia-pdf-hoja', [
             'resumen' => $resumen ?? $this->resumen($persona, $usuario, $fecha),
             'persona' => $persona,
             'empresa' => NombreEmpresa::actual(),
             // El logo como lo carga el PDF del CCF (data-URI): DomPDF no baja imágenes por URL.
             'logo' => app(DtePdfService::class)->logoSrc(),
             'generado' => HoraNegocio::aLocal(now()),
-        ])->setPaper('letter');
+        ])->render();
+    }
+
+    /** @param  list<string>  $hojas */
+    private function documento(array $hojas, string $titulo): HojaPdf
+    {
+        return Pdf::loadView('rutas.mi-salida.dia-pdf', ['hojas' => $hojas, 'titulo' => $titulo])->setPaper('letter');
     }
 
     /**

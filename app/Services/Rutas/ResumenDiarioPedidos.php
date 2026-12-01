@@ -28,17 +28,18 @@ use Throwable;
  * allá» (primero «Terminados, esperan que los traigan», lo que la fábrica dejó en
  * «Terminados» (28/11/2026) y todavía no salió; después «Armando» y al final «Sin empezar»,
  * cada uno con su día); al final, lo vendido. Desde el 30/11/2026, un renglón corto por
- * pedido, sin N.º ni productos ({@see renglones()}). El PDF adjunto («Pedidos del día») lleva
+ * pedido, sin N.º ni productos ({@see renglones()}). El PDF adjunto «Pedidos del …» lleva
  * el mismo resumen y después la hoja de cada envío, con todo su detalle.
  * Si no hubo nada en una parte, lo dice en una frase («Hoy no salió ningún pedido»).
  *
  * ES EL CIERRE DEL DÍA (11/11/2026): lleva además lo vendido HOY en una línea (el total y
- * cuántas facturas, con la cuenta de la pantalla de Ventas; ni cada CCF ni el mes) y,
- * adjunto, el PDF del día de cada vendedor con movimiento, el mismo de «Terminar el día»,
- * con lo que lleve marcado a esa hora. Es una foto de esa hora y el correo lo dice: lo
- * facturado o marcado después no entra en ningún correo. Si falla la cuenta de ventas o el PDF de alguien, se
- * reporta y el correo sale igual diciendo qué faltó. Lleva dinero: va solo a la lista de
- * Configuración › Rutas.
+ * cuántas facturas, con la cuenta de la pantalla de Ventas; ni cada CCF ni el mes) y, en un
+ * solo PDF adjunto, «Vendedores del …» (30/11/2026), el día de cada vendedor con movimiento,
+ * con la misma hoja de «Terminar el día» y lo que lleve marcado a esa hora. Solo van esos dos
+ * PDF ({@see adjunto()}). Es una foto de esa hora y el correo lo dice: lo
+ * facturado o marcado después no entra en ningún correo. Si falla la cuenta de ventas, la hoja
+ * de alguien o un PDF, se reporta y el correo sale igual diciendo qué faltó. Lleva dinero: va
+ * solo a la lista de Configuración › Rutas.
  *
  * LO DE LA FÁBRICA, DESDE EL CORREO ANTERIOR. Cubre desde el instante hasta el que llegó
  * el último resumen (`hasta` en su auditoría) hasta ahora, no solo el día: lo que la fábrica hace después
@@ -115,6 +116,16 @@ class ResumenDiarioPedidos
         return 'de lunes a viernes a '.self::horaDicha().' y el sábado a '.Str::replaceLast(' de la tarde', '', self::horaDicha(self::HORA_SABADO));
     }
 
+    /**
+     * El nombre con que llega cada PDF (Melqui, 30/11/2026: solo dos, con nombres claros):
+     * «Pedidos del 09-11-2026.pdf» y «Vendedores del 09-11-2026.pdf». `$fecha` es la del correo
+     * (dd/mm/aaaa); el cuerpo los nombra igual.
+     */
+    public static function adjunto(string $que, string $fecha): string
+    {
+        return $que.' del '.str_replace('/', '-', $fecha).'.pdf';
+    }
+
     /** @return list<string> */
     public function destinatarios(): array
     {
@@ -158,17 +169,20 @@ class ResumenDiarioPedidos
         $hasta = now()->startOfSecond();
         $contenido = $this->contenido($this->desdeElAnterior() ?? Carbon::parse($fecha), $hasta)
             + ['ventas' => $this->vendido($fecha)];
-        [$contenido['vendedores'], $pdf] = $this->pdfDeVendedores($fecha);
+        // Solo dos PDF, en este orden y con nombres claros ({@see adjunto()}).
+        $pdf = [];
         $contenido['fabrica_pdf_fallo'] = false;
         if ($contenido['salas'] !== []) {
             try {
-                $pdf['pedidos-del-'.$fecha.'.pdf'] = app(PdfFabricaDiario::class)->binario($contenido);
+                $pdf[self::adjunto('Pedidos', $contenido['fecha'])] = app(PdfFabricaDiario::class)->binario($contenido);
             } catch (Throwable $e) {
                 // No registrar el mensaje del render: podría contener datos del pedido.
                 report(new \RuntimeException('No se pudo adjuntar el PDF de la fábrica ('.get_class($e).')'));
                 $contenido['fabrica_pdf_fallo'] = true;
             }
         }
+        [$contenido['vendedores'], $vendedores] = $this->pdfDeVendedores($fecha, self::adjunto('Vendedores', $contenido['fecha']));
+        $pdf += $vendedores;
         // Es una foto: lo vendido y lo marcado después no entra. El de todos los días es de
         // su hora; el que se manda a mano, de la hora en que sale.
         $contenido['hasta_las'] = self::horaDicha($forzar ? HoraNegocio::ahora()->format('H:i') : $hora);
@@ -501,15 +515,17 @@ class ResumenDiarioPedidos
     }
 
     /**
-     * El PDF del día de cada vendedor con movimiento, el mismo de «Terminar el día»
-     * ({@see DiaVendedor::pdfBinario()}), con lo que lleve marcado hasta ahora. De a uno: si
-     * el de alguien falla, se reporta, el correo lo nombra y siguen los demás. Devuelve los
-     * nombres para el cuerpo (null si no se pudo ni buscar quién tuvo movimiento) y los PDF,
-     * nombre de archivo => contenido.
+     * El día de cada vendedor con movimiento, todos en un solo PDF (`$archivo`, «Vendedores del
+     * día»), cada uno desde una página nueva, en orden de nombre y con la misma hoja de
+     * «Terminar el día» ({@see DiaVendedor::hoja()}), con lo que lleve marcado hasta ahora. Las
+     * hojas se arman de a una: si la de alguien falla, se reporta, el correo lo nombra y siguen
+     * los demás. Si falla el PDF entero, el correo sale sin él y lo dice, como con el de los
+     * pedidos. Devuelve los nombres para el cuerpo (null si no se pudo ni buscar quién tuvo
+     * movimiento) y el PDF, nombre de archivo => contenido (vacío si no hubo nadie o si falló).
      *
-     * @return array{0: array{adjuntos: list<string>, fallaron: list<string>, resumenes: list<array>, cuentas_fallaron: list<string>}|null, 1: array<string, string>}
+     * @return array{0: array{adjuntos: list<string>, fallaron: list<string>, resumenes: list<array>, cuentas_fallaron: list<string>, pdf_fallo: bool}|null, 1: array<string, string>}
      */
-    private function pdfDeVendedores(string $fecha): array
+    private function pdfDeVendedores(string $fecha, string $archivo): array
     {
         try {
             $personas = $this->dia->personasConMovimiento($fecha);
@@ -519,8 +535,8 @@ class ResumenDiarioPedidos
             return [null, []];
         }
 
-        $nombres = ['adjuntos' => [], 'fallaron' => [], 'resumenes' => [], 'cuentas_fallaron' => []];
-        $pdf = [];
+        $nombres = ['adjuntos' => [], 'fallaron' => [], 'resumenes' => [], 'cuentas_fallaron' => [], 'pdf_fallo' => false];
+        $hojas = [];
         foreach ($personas as $persona) {
             $resumen = null;
             try {
@@ -533,20 +549,26 @@ class ResumenDiarioPedidos
                 $nombres['cuentas_fallaron'][] = $persona->nombre;
             }
             try {
-                $archivo = DiaVendedor::nombrePdf($persona, $fecha);
-                // Dos personas con el mismo nombre: la segunda lleva su número.
-                if (isset($pdf[$archivo])) {
-                    $archivo = Str::replaceLast('.pdf', '-'.$persona->id.'.pdf', $archivo);
-                }
-                $pdf[$archivo] = $this->dia->pdfBinario($persona, $persona->user, $fecha, $resumen);
+                $hojas[] = $this->dia->hoja($persona, $persona->user, $fecha, $resumen);
                 $nombres['adjuntos'][] = $persona->nombre;
             } catch (Throwable $e) {
                 report($e);
                 $nombres['fallaron'][] = $persona->nombre;
             }
         }
+        if ($hojas === []) {
+            return [$nombres, []];
+        }
 
-        return [$nombres, $pdf];
+        try {
+            return [$nombres, [$archivo => $this->dia->pdfJunto($hojas, 'Vendedores del '.Carbon::parse($fecha)->format('d/m/Y'))]];
+        } catch (Throwable $e) {
+            // Como el de los pedidos: sin el mensaje del render, que podría llevar datos.
+            report(new \RuntimeException('No se pudo adjuntar el PDF de los vendedores ('.get_class($e).')'));
+            $nombres['pdf_fallo'] = true;
+
+            return [$nombres, []];
+        }
     }
 
     /** Hasta dónde llegó el último resumen, en la hora de la base; null si nunca salió uno. */

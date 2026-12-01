@@ -237,7 +237,7 @@ class CorreoDiarioPedidosTest extends TestCase
             $this->assertStringNotContainsString($viejo, $texto);
         }
         // Dice cuál de los PDF adjuntos es: un día con entregas llega también el de cada vendedor.
-        $this->assertStringContainsString('La hoja de despacho de cada envío, con sus productos, va en el PDF adjunto «Pedidos del 09/11/2026».', $texto);
+        $this->assertStringContainsString('La hoja de despacho de cada envío, con sus productos, va en el PDF adjunto «Pedidos del 09-11-2026.pdf».', $texto);
 
         // El PDF: el resumen con las mismas tres partes, igual de corto, y después la hoja de cada envío.
         $pdf = preg_replace('/\s+/u', ' ', $this->detalle($correo));
@@ -328,7 +328,7 @@ class CorreoDiarioPedidosTest extends TestCase
         $correo = $this->enviado();
         $this->assertSame([], $correo->pdf);
         // Con el mismo nombre que la nota del final, y esa nota no promete un PDF que no fue.
-        $this->assertStringContainsString('No se pudo adjuntar el PDF «Pedidos del 09/11/2026».', $this->texto($correo));
+        $this->assertStringContainsString('No se pudo adjuntar el PDF «Pedidos del 09-11-2026.pdf».', $this->texto($correo));
         $this->assertStringNotContainsString('va en el PDF adjunto', $this->texto($correo));
         Exceptions::assertReported(fn (\RuntimeException $e) => str_contains($e->getMessage(), 'No se pudo adjuntar el PDF de la fábrica')
             && ! str_contains($e->getMessage(), 'datos privados'));
@@ -344,11 +344,12 @@ class CorreoDiarioPedidosTest extends TestCase
         }
         $this->artisan('pedidos:correo-diario')->assertSuccessful();
         $correo = $this->enviado();
-        $pdf = $correo->pdf['pedidos-del-2026-11-09.pdf'];
+        $pdf = $correo->pdf['Pedidos del 09-11-2026.pdf'];
         $this->assertStringStartsWith('%PDF', $pdf);
         // El resumen (unas pocas páginas) y una página por envío.
         $this->assertThat(preg_match_all('/\/Type \/Page\b/', $pdf), $this->logicalAnd($this->greaterThan(30), $this->lessThan(36)));
-        $this->assertLessThan(3 * 1024 * 1024, strlen(base64_encode($pdf)) + strlen($correo->render()));
+        // Todo lo que va adjunto, como viaja (en base64), más el cuerpo.
+        $this->assertLessThan(3 * 1024 * 1024, array_sum(array_map(fn (string $adjunto) => strlen(base64_encode($adjunto)), $correo->pdf)) + strlen($correo->render()));
         $html = app(PdfFabricaDiario::class)->html($correo->contenido);
         $this->assertSame(30, substr_count($html, 'HOJA DE DESPACHO'));
         $this->assertSame(1, substr_count($html, 'RESUMEN DE PEDIDOS'));
@@ -404,8 +405,8 @@ class CorreoDiarioPedidosTest extends TestCase
         $this->assertStringNotContainsString('Galleta de prueba', $texto);
         $this->assertStringNotContainsString('Canilla de prueba', $texto);
         $this->assertMatchesRegularExpression('/Sin empezar\s*Abarrotes Inventados: del 06\/11/', $texto);
-        $this->assertArrayHasKey('pedidos-del-2026-11-09.pdf', $correo->pdf);
-        $this->assertStringStartsWith('%PDF', $correo->pdf['pedidos-del-2026-11-09.pdf']);
+        $this->assertArrayHasKey('Pedidos del 09-11-2026.pdf', $correo->pdf);
+        $this->assertStringStartsWith('%PDF', $correo->pdf['Pedidos del 09-11-2026.pdf']);
         $html = preg_replace('/\s+/u', ' ', $this->detalle($correo));
         $this->assertStringContainsString('HOJA DE DESPACHO', $html);
         $this->assertStringContainsString('Lo que va', $html);

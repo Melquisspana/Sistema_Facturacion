@@ -258,7 +258,7 @@ class QuienLoEntregoTest extends TestCase
         $this->assertSame(['Beto Ficticio'], $dia->personasConMovimiento('2026-11-10')->pluck('nombre')->all());
         // El PDF de Beto dice quién lo anotó.
         $this->actingAs($this->beto)->get(route('rutas.mi-salida.dia.pdf'))->assertOk();
-        $html = view('rutas.mi-salida.dia-pdf', ['resumen' => $dia->resumen($this->personaBeto, $this->beto, '2026-11-10'),
+        $html = view('rutas.mi-salida._dia-pdf-hoja', ['resumen' => $dia->resumen($this->personaBeto, $this->beto, '2026-11-10'),
             'persona' => $this->personaBeto, 'empresa' => 'Empresa de prueba', 'generado' => now()])->render();
         $this->assertStringContainsString('Anotó: '.e($this->ana->name), $html);
     }

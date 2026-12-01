@@ -88,7 +88,11 @@ class PersonalRuta extends Model
 
     // ------------------------------------------------------------- relaciones
 
-    /** Enlace OPCIONAL con el usuario del sistema. Null es lo normal. */
+    /**
+     * Enlace OPCIONAL con el usuario del sistema. Null es lo normal.
+     *
+     * @return BelongsTo<User, $this>
+     */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

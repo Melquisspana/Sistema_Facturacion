@@ -21,6 +21,8 @@
     // Hasta qué hora cuenta lo de hoy: la del envío diario o, a mano, la hora en que salió.
     $hastaLas = $contenido['hasta_las'] ?? $hora;
     $nombres = fn (array $lista) => implode(', ', array_map($literal, $lista));
+    // Los dos PDF, con el nombre con que llegan: «Pedidos del 09-11-2026.pdf» y «Vendedores del …».
+    $adjunto = fn (string $que) => \App\Services\Rutas\ResumenDiarioPedidos::adjunto($que, $contenido['fecha']);
     // Un renglón: la sala en negrita y, si hay algo más, dos puntos y lo demás.
     $renglon = fn (string $sala, array $resto) => '**'.$literal($sala).'**'.($resto !== [] ? ': '.$literal(implode(', ', $resto)) : '');
     // Lo que salió: la hora (y el día, si hace falta distinguirlo) y los avisos, en oraciones.
@@ -77,15 +79,17 @@ Exportación: {{ $dinero($ventas['exportacion']['monto']) }} en {{ $facturas($ve
 @endif
 
 @if ($vendedores === null)
-**No se pudieron preparar los PDF del día de los vendedores.** Se pueden abrir en el sistema, en el viaje de cada uno.
+**No se pudo preparar el PDF «{{ $adjunto('Vendedores') }}».** El día de cada vendedor se puede abrir en el sistema, en su viaje.
+@elseif ($vendedores['pdf_fallo'])
+**No se pudo adjuntar el PDF «{{ $adjunto('Vendedores') }}».** El día de cada vendedor se puede abrir en el sistema, en su viaje.
 @elseif (count($vendedores['adjuntos']) > 0)
-PDF del día adjuntos, con lo marcado hasta {{ $hastaLas }}.
+El día de cada vendedor va en el PDF adjunto «{{ $adjunto('Vendedores') }}», con lo marcado hasta {{ $hastaLas }}.
 @elseif (count($vendedores['fallaron']) === 0)
 Hoy ningún vendedor marcó entregas.
 @endif
 @if ($vendedores !== null && count($vendedores['fallaron']) > 0)
 
-**No se pudo adjuntar el PDF de: {{ $nombres($vendedores['fallaron']) }}.** Se puede abrir en el sistema, en su viaje.
+**No se pudo poner en el PDF el día de: {{ $nombres($vendedores['fallaron']) }}.** Se puede abrir en el sistema, en su viaje.
 @endif
 
 @foreach ($vendedores['resumenes'] ?? [] as $vendedor)
@@ -105,19 +109,19 @@ Hoy ningún vendedor marcó entregas.
 No se pudo calcular el día de {{ $literal($nombre) }}.
 
 @endforeach
-{{-- El PDF de los pedidos con su nombre, igual en el aviso y en la nota: un día con entregas
-     llegan también los PDF de cada vendedor, y hay que saber cuál abrir. El detalle de lo que
+{{-- Cada PDF con el nombre con que llega (30/11/2026: solo dos, «Pedidos del …» y «Vendedores
+     del …»), igual en el aviso y en la nota, para saber cuál abrir. El detalle de lo que
      salió va en la hoja de despacho de cada envío; sin envíos, el PDF es el mismo resumen. --}}
 @if ($contenido['fabrica_pdf_fallo'] ?? false)
-**No se pudo adjuntar el PDF «Pedidos del {{ $contenido['fecha'] }}».**
+**No se pudo adjuntar el PDF «{{ $adjunto('Pedidos') }}».**
 
 @endif
 <x-slot:subcopy>
 @if ($contenido['salas'] !== [] && ! ($contenido['fabrica_pdf_fallo'] ?? false))
 @if (($contenido['envios_ids'] ?? []) !== [])
-La hoja de despacho de cada envío, con sus productos, va en el PDF adjunto «Pedidos del {{ $contenido['fecha'] }}».
+La hoja de despacho de cada envío, con sus productos, va en el PDF adjunto «{{ $adjunto('Pedidos') }}».
 @else
-El mismo resumen va en el PDF adjunto «Pedidos del {{ $contenido['fecha'] }}».
+El mismo resumen va en el PDF adjunto «{{ $adjunto('Pedidos') }}».
 @endif
 
 @endif

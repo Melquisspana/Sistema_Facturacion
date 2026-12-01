@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Fabrica;
 
+use App\Enums\EstadoPedidoSala;
 use App\Mail\Pedidos\ResumenDiarioPedidosCorreo;
 use App\Models\Cliente;
 use App\Models\ClienteSucursal;
@@ -9,6 +10,7 @@ use App\Models\Dte;
 use App\Models\DteLinea;
 use App\Models\Empresa;
 use App\Models\Establecimiento;
+use App\Models\PedidoSala;
 use App\Models\PersonalRuta;
 use App\Models\Producto;
 use App\Models\Ruta;
@@ -27,14 +29,15 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Mockery\MockInterface;
+use Smalot\PdfParser\Parser;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\QuienEntrega;
 use Tests\TestCase;
 
 /**
  * El correo de las 18:00 como cierre del día: además de lo de la fábrica
- * ({@see CorreoDiarioPedidosTest}), lo vendido en el día en una línea y el PDF del día de
- * cada vendedor. Datos inventados y correos de ejemplo.
+ * ({@see CorreoDiarioPedidosTest}), lo vendido en el día en una línea y el día de cada
+ * vendedor, todos en un solo PDF. Datos inventados y correos de ejemplo.
  */
 class CorreoDiarioCierreDelDiaTest extends TestCase
 {
@@ -195,7 +198,7 @@ class CorreoDiarioCierreDelDiaTest extends TestCase
         Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'Falla simulada de ventas');
     }
 
-    // ══════════════════════════════ el PDF del día de cada vendedor
+    // ══════════════════════════════ el día de cada vendedor, en un solo PDF
 
     /** @return array{0: User, 1: PersonalRuta} */
     private function vendedor(string $nombre): array
@@ -222,13 +225,67 @@ class CorreoDiarioCierreDelDiaTest extends TestCase
         })->all();
     }
 
+    /** @return list<string> el texto de cada página del PDF, en una línea */
+    private function paginas(string $pdf): array
+    {
+        $this->assertStringStartsWith('%PDF', $pdf);
+
+        return array_map(fn ($pagina) => trim((string) preg_replace('/\s+/u', ' ', $pagina->getText())), (new Parser)->parseContent($pdf)->getPages());
+    }
+
+    /** Un pedido de hoy: con él va también el PDF «Pedidos del día». */
+    private function pedido(PersonalRuta $sacadoPor): void
+    {
+        PedidoSala::create([
+            'cliente_sucursal_id' => $this->sala->id, 'ruta_id' => $this->sala->ruta_id,
+            'sacado_por_id' => $sacadoPor->id, 'registrado_por' => $sacadoPor->user_id,
+            'fecha' => '2026-11-09', 'estado' => EstadoPedidoSala::Registrado,
+        ])->lineas()->create(['producto_id' => $this->producto->id, 'cantidad' => '2']);
+    }
+
     /** @return array<string, mixed> */
     private function auditoria(): array
     {
         return Activity::where('log_name', 'pedido_sala')->where('description', ResumenDiarioPedidos::AUDITORIA)->sole()->properties->all();
     }
 
-    public function test_adjunta_el_pdf_del_dia_de_cada_vendedor_con_movimiento_y_de_nadie_mas(): void
+    public function test_con_dos_vendedores_van_solo_dos_pdf_y_cada_vendedor_empieza_en_su_pagina(): void
+    {
+        [$ana, $personaAna] = $this->vendedor('Ana Ficticia');
+        [$beto] = $this->vendedor('Beto Ficticio');
+        $this->marcar($ana);
+        $this->marcar($beto, ['resultado' => 'no_entregado', 'motivo_no_entrega' => 'sala_cerrada']);
+        $this->pedido($personaAna);
+
+        $correo = $this->enviado();
+
+        // Solo dos PDF, con nombres claros (Melqui, 30/11/2026): el de los pedidos y el de los vendedores.
+        $adjuntos = $this->adjuntos($correo);
+        $this->assertSame(['Pedidos del 09-11-2026.pdf', 'Vendedores del 09-11-2026.pdf'], array_keys($adjuntos));
+        $this->assertStringStartsWith('%PDF', $adjuntos['Pedidos del 09-11-2026.pdf']);
+        // Cada vendedor desde una página nueva, en el orden de siempre, y cada uno igual a su
+        // PDF de «Terminar el día», que no cambia.
+        $suelto = fn (User $quien) => $this->paginas($this->actingAs($quien)->get(route('rutas.mi-salida.dia.pdf'))->assertOk()->getContent());
+        $paginas = $this->paginas($adjuntos['Vendedores del 09-11-2026.pdf']);
+        $this->assertSame([...$suelto($ana), ...$suelto($beto)], $paginas);
+        $this->assertCount(2, $paginas);
+        $this->assertStringContainsString('Ana Ficticia', $paginas[0]);
+        $this->assertStringNotContainsString('Beto Ficticio', $paginas[0]);
+        $this->assertStringContainsString('Beto Ficticio', $paginas[1]);
+        $this->assertStringNotContainsString('Ana Ficticia', $paginas[1]);
+
+        // El correo los nombra como llegan.
+        $texto = $this->texto($correo);
+        $this->assertStringContainsString('El día de cada vendedor va en el PDF adjunto «Vendedores del 09-11-2026.pdf», con lo marcado hasta las 6 de la tarde.', $texto);
+        $this->assertStringContainsString('El mismo resumen va en el PDF adjunto «Pedidos del 09-11-2026.pdf».', $texto);
+        // La bitácora: cuántos adjuntos fueron. assertEquals: MySQL reordena las claves del JSON.
+        $this->assertEquals(
+            ['fecha' => '2026-11-09', 'estado' => 'enviado', 'destinatarios' => 1, 'hasta' => '2026-11-09 18:00:00', 'adjuntos' => 2],
+            $this->auditoria(),
+        );
+    }
+
+    public function test_el_pdf_de_vendedores_lleva_a_cada_uno_con_movimiento_y_a_nadie_mas(): void
     {
         [$ana] = $this->vendedor('Ana Ficticia');
         [$beto, $personaBeto] = $this->vendedor('Beto Ficticio');
@@ -249,36 +306,36 @@ class CorreoDiarioCierreDelDiaTest extends TestCase
 
         $correo = $this->enviado();
 
-        // A quien está en Configuración › Rutas, como siempre.
+        // A quien está en Configuración › Rutas, como siempre. Sin pedidos, solo el de vendedores.
         $this->assertTrue($correo->hasTo('cierre@example.test'));
         $adjuntos = $this->adjuntos($correo);
-        $this->assertSame(
-            ['dia-2026-11-09-ana-ficticia.pdf', 'dia-2026-11-09-beto-ficticio.pdf', 'dia-2026-11-09-carla-ficticia.pdf'],
-            array_keys($adjuntos),
-        );
-        foreach ($adjuntos as $pdf) {
-            $this->assertStringStartsWith('%PDF', $pdf);
+        $this->assertSame(['Vendedores del 09-11-2026.pdf'], array_keys($adjuntos));
+        $paginas = $this->paginas($adjuntos['Vendedores del 09-11-2026.pdf']);
+        $this->assertCount(3, $paginas);
+        foreach (['Ana Ficticia', 'Beto Ficticio', 'Carla Ficticia'] as $i => $nombre) {
+            $this->assertStringContainsString($nombre, $paginas[$i]);
         }
+        $this->assertStringNotContainsString('Dora', implode(' ', $paginas));
+        $this->assertStringNotContainsString('Eva', implode(' ', $paginas));
         $texto = $this->texto($correo);
         $this->assertStringContainsString('Ana Ficticia: Entregas 1 · Cobrado $142.00', $texto);
         $this->assertStringContainsString('Beto Ficticio: Entregas 0 · Cobrado $0.00', $texto);
         $this->assertStringContainsString('Carla Ficticia: Entregas 0 · No se pudo 1 · Cobrado $0.00', $texto);
-        $this->assertStringContainsString('PDF del día adjuntos, con lo marcado hasta las 6 de la tarde.', $texto);
+        $this->assertStringContainsString('El día de cada vendedor va en el PDF adjunto «Vendedores del 09-11-2026.pdf», con lo marcado hasta las 6 de la tarde.', $texto);
         $this->assertStringNotContainsString('Dora', $texto);
         $this->assertStringNotContainsString('Eva', $texto);
         $this->assertStringNotContainsString('ningún vendedor', $texto);
+        $this->assertStringNotContainsString('No se pudo poner', $texto);
         $this->assertStringNotContainsString('No se pudo adjuntar', $texto);
 
-        // Es el mismo PDF de «Terminar el día», no una copia: mismo nombre y mismo contenido.
+        // La hoja de Ana es la misma de su «Terminar el día», que sigue con su nombre de siempre.
         $pantalla = $this->actingAs($ana)->get(route('rutas.mi-salida.dia.pdf'))->assertOk();
         $this->assertStringContainsString('dia-2026-11-09-ana-ficticia.pdf', (string) $pantalla->headers->get('content-disposition'));
-        // Dos PDF del mismo contenido solo difieren en lo que DomPDF sella en cada uno: la hora y su identificador.
-        $sinSello = fn (string $pdf) => md5((string) preg_replace('/\/(CreationDate|ModDate) \(D:[^)]*\)|\/ID\[<[0-9a-f]+><[0-9a-f]+>\]/', '', $pdf));
-        $this->assertSame($sinSello($pantalla->getContent()), $sinSello($adjuntos['dia-2026-11-09-ana-ficticia.pdf']));
+        $this->assertSame($this->paginas($pantalla->getContent()), [$paginas[0]]);
 
         // La bitácora: cuántos adjuntos fueron, sin nombres ni montos. assertEquals: MySQL reordena las claves del JSON.
         $this->assertEquals(
-            ['fecha' => '2026-11-09', 'estado' => 'enviado', 'destinatarios' => 1, 'hasta' => '2026-11-09 18:00:00', 'adjuntos' => 3],
+            ['fecha' => '2026-11-09', 'estado' => 'enviado', 'destinatarios' => 1, 'hasta' => '2026-11-09 18:00:00', 'adjuntos' => 1],
             $this->auditoria(),
         );
 
@@ -287,36 +344,48 @@ class CorreoDiarioCierreDelDiaTest extends TestCase
         Mail::assertSentCount(1);
     }
 
-    public function test_si_ningun_vendedor_tuvo_movimiento_no_adjunta_nada_y_lo_dice(): void
+    public function test_si_ningun_vendedor_tuvo_movimiento_va_solo_el_pdf_de_pedidos_y_lo_dice(): void
     {
-        [$dora] = $this->vendedor('Dora Ficticia');
+        [$dora, $personaDora] = $this->vendedor('Dora Ficticia');
         $this->travelTo('2026-11-08 10:00:00');
         $this->marcar($dora);
         $this->travelTo('2026-11-09 18:00:00');
+        $this->pedido($personaDora);
 
         $correo = $this->enviado();
 
-        $this->assertSame([], $correo->attachments());
+        $this->assertSame(['Pedidos del 09-11-2026.pdf'], array_keys($this->adjuntos($correo)));
         $texto = $this->texto($correo);
         $this->assertStringContainsString('Hoy ningún vendedor marcó entregas.', $texto);
-        $this->assertStringNotContainsString('Van adjuntos', $texto);
+        $this->assertStringNotContainsString('Vendedores del', $texto);
+        $this->assertSame(1, $this->auditoria()['adjuntos']);
+    }
+
+    public function test_sin_pedidos_ni_vendedores_no_adjunta_nada(): void
+    {
+        $correo = $this->enviado();
+
+        $this->assertSame([], $correo->attachments());
+        $this->assertStringContainsString('Hoy ningún vendedor marcó entregas.', $this->texto($correo));
         $this->assertSame(0, $this->auditoria()['adjuntos']);
     }
 
-    public function test_dos_vendedores_con_el_mismo_nombre_no_pisan_su_pdf(): void
+    public function test_dos_vendedores_con_el_mismo_nombre_van_los_dos(): void
     {
         [$una] = $this->vendedor('Ana Ficticia');
-        [$otra, $personaOtra] = $this->vendedor('Ana Ficticia');
+        [$otra] = $this->vendedor('Ana Ficticia');
         $this->marcar($una);
         $this->marcar($otra);
 
-        $this->assertSame(
-            ['dia-2026-11-09-ana-ficticia.pdf', 'dia-2026-11-09-ana-ficticia-'.$personaOtra->id.'.pdf'],
-            array_keys($this->adjuntos($this->enviado())),
-        );
+        $paginas = $this->paginas($this->adjuntos($this->enviado())['Vendedores del 09-11-2026.pdf']);
+
+        $this->assertCount(2, $paginas);
+        foreach ($paginas as $pagina) {
+            $this->assertStringContainsString('Ana Ficticia', $pagina);
+        }
     }
 
-    public function test_si_falla_el_pdf_de_un_vendedor_el_correo_sale_con_los_demas_y_lo_dice(): void
+    public function test_si_falla_la_hoja_de_un_vendedor_el_pdf_va_con_los_demas_y_lo_dice(): void
     {
         Exceptions::fake();
         [$ana] = $this->vendedor('Ana Ficticia');
@@ -324,18 +393,42 @@ class CorreoDiarioCierreDelDiaTest extends TestCase
         $this->marcar($ana);
         $this->marcar($beto);
         $real = app(DiaVendedor::class);
-        $this->partialMock(DiaVendedor::class, fn (MockInterface $dia) => $dia->shouldReceive('pdfBinario')->twice()
-            ->andReturnUsing(fn (PersonalRuta $persona, ?User $usuario, string $fecha) => $persona->is($personaBeto)
+        $this->partialMock(DiaVendedor::class, fn (MockInterface $dia) => $dia->shouldReceive('hoja')->twice()
+            ->andReturnUsing(fn (PersonalRuta $persona, ?User $usuario, string $fecha, ?array $resumen = null) => $persona->is($personaBeto)
                 ? throw new \RuntimeException('Falla simulada del PDF')
-                : $real->pdfBinario($persona, $usuario, $fecha)));
+                : $real->hoja($persona, $usuario, $fecha, $resumen)));
 
         $correo = $this->enviado();
 
-        $this->assertSame(['dia-2026-11-09-ana-ficticia.pdf'], array_keys($this->adjuntos($correo)));
+        $paginas = $this->paginas($this->adjuntos($correo)['Vendedores del 09-11-2026.pdf']);
+        $this->assertCount(1, $paginas);
+        $this->assertStringContainsString('Ana Ficticia', $paginas[0]);
         $texto = $this->texto($correo);
-        $this->assertStringContainsString('PDF del día adjuntos, con lo marcado hasta las 6 de la tarde.', $texto);
-        $this->assertStringContainsString('No se pudo adjuntar el PDF de: Beto Ficticio.', $texto);
+        $this->assertStringContainsString('El día de cada vendedor va en el PDF adjunto «Vendedores del 09-11-2026.pdf», con lo marcado hasta las 6 de la tarde.', $texto);
+        $this->assertStringContainsString('No se pudo poner en el PDF el día de: Beto Ficticio.', $texto);
         Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === 'Falla simulada del PDF');
+        $this->assertSame(1, $this->auditoria()['adjuntos']);
+    }
+
+    public function test_si_falla_el_pdf_de_vendedores_sale_el_correo_con_aviso(): void
+    {
+        Exceptions::fake();
+        [$ana, $personaAna] = $this->vendedor('Ana Ficticia');
+        $this->marcar($ana);
+        $this->pedido($personaAna);
+        $this->partialMock(DiaVendedor::class, fn (MockInterface $dia) => $dia->shouldReceive('pdfJunto')->once()
+            ->andThrow(new \RuntimeException('Falla inventada con datos privados')));
+
+        $correo = $this->enviado();
+
+        // Como el de los pedidos cuando falla: el correo sale con lo demás y dice qué faltó.
+        $this->assertSame(['Pedidos del 09-11-2026.pdf'], array_keys($this->adjuntos($correo)));
+        $texto = $this->texto($correo);
+        $this->assertStringContainsString('No se pudo adjuntar el PDF «Vendedores del 09-11-2026.pdf».', $texto);
+        $this->assertStringNotContainsString('va en el PDF adjunto «Vendedores', $texto);
+        $this->assertStringContainsString('Ana Ficticia: Entregas 1 · Cobrado $142.00', $texto);
+        Exceptions::assertReported(fn (\RuntimeException $e) => str_contains($e->getMessage(), 'No se pudo adjuntar el PDF de los vendedores')
+            && ! str_contains($e->getMessage(), 'datos privados'));
         $this->assertSame(1, $this->auditoria()['adjuntos']);
     }
 
@@ -372,7 +465,7 @@ class CorreoDiarioCierreDelDiaTest extends TestCase
 
         $texto = $this->texto(Mail::sent(ResumenDiarioPedidosCorreo::class)->sole());
         $this->assertStringContainsString('Vendido hoy hasta las 10:15 de la mañana: $142.00 en 1 factura.', $texto);
-        $this->assertStringContainsString('PDF del día adjuntos, con lo marcado hasta las 10:15 de la mañana.', $texto);
+        $this->assertStringContainsString('El día de cada vendedor va en el PDF adjunto «Vendedores del 09-11-2026.pdf», con lo marcado hasta las 10:15 de la mañana.', $texto);
         $this->assertStringContainsString('Este resumen llega de lunes a viernes a las 6 de la tarde y el sábado a la 1.', $texto);
     }
 
