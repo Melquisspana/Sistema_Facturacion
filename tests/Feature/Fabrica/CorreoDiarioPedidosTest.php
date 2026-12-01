@@ -316,6 +316,56 @@ class CorreoDiarioPedidosTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/<a\b/i', $html);
     }
 
+    public function test_el_correo_se_adapta_al_celular_sin_anchos_fijos(): void
+    {
+        // Melqui, 30/11/2026: en el celular de la dueña, con la letra grande, se veía chiquito y
+        // raro. Gmail achicaba la tarjeta de 600 px fijos para que entrara en la pantalla.
+        Mail::fake();
+        $this->correoReal();
+        config(['mail.logo_url' => 'https://example.test/logo-de-prueba.png']);
+        $this->pedido($this->sala('Súper Ficticio Centro'), [$this->galleta->id => '5']);
+        $this->artisan('pedidos:correo-diario')->assertSuccessful();
+
+        $html = $this->enviado()->render();
+        $dom = new \DOMDocument;
+        $dom->loadHTML('<?xml encoding="utf-8">'.$html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($dom);
+        $estilo = fn (string $clase) => (string) $xpath->query("//*[contains(concat(' ', normalize-space(@class), ' '), ' {$clase} ')]")->item(0)?->getAttribute('style');
+
+        // Nada queda más ancho que un celular de 320 px: ni un ancho fijo en los estilos ni en
+        // las tablas. Un `width="570"` que deja la plantilla común de Laravel solo vale si su
+        // estilo en línea lo deja fluido, que es lo que lee Gmail (sin depender del @media).
+        $this->assertStringNotContainsString('width="600"', $html);
+        foreach ($xpath->query('//*[@style or @width]') as $nodo) {
+            $enLinea = $nodo->getAttribute('style');
+            preg_match_all('/(?<![\w-])(?:min-)?width:\s*(\d+)px/', $enLinea, $anchos);
+            foreach ($anchos[1] as $px) {
+                $this->assertLessThanOrEqual(320, (int) $px, "<{$nodo->nodeName} class=\"{$nodo->getAttribute('class')}\"> fija {$px} px");
+            }
+            if (ctype_digit($nodo->getAttribute('width')) && (int) $nodo->getAttribute('width') > 320) {
+                $this->assertMatchesRegularExpression('/(?<![\w-])width:\s*100%/', $enLinea, "<{$nodo->nodeName} class=\"{$nodo->getAttribute('class')}\"> fija {$nodo->getAttribute('width')} px");
+            }
+        }
+        // La tarjeta, el encabezado y el pie: todo el ancho de la pantalla, hasta 600 px.
+        foreach (['inner-body', 'doc-head', 'footer'] as $clase) {
+            $this->assertStringContainsString('width: 100%', $estilo($clase), $clase);
+            $this->assertStringContainsString('max-width: 600px', $estilo($clase), $clase);
+        }
+        // El encabezado no toca los bordes de la pantalla aunque Gmail no lea el @media.
+        $this->assertMatchesRegularExpression('/padding: \d+px 16px/', $estilo('doc-header'));
+        // El sello del logo sigue de 72 px (a 64 o menos, Gmail lo invierte en modo oscuro).
+        $this->assertStringContainsString('width: 72px', $estilo('doc-logo'));
+        // La letra de 16 px en el texto y en las listas, y sin impedir que el teléfono la agrande.
+        $cuerpo = (string) $xpath->query('//body')->item(0)?->getAttribute('style');
+        $this->assertStringContainsString('font-size: 16px', $cuerpo);
+        $this->assertStringNotContainsString('-webkit-text-size-adjust: none', $cuerpo);
+        $this->assertStringContainsString('font-size: 16px', (string) $xpath->query('//td[contains(@class, "content-cell")]//p')->item(0)?->getAttribute('style'));
+        $this->assertNotSame(0, $xpath->query('//li')->length);
+        foreach ($xpath->query('//li') as $renglon) {
+            $this->assertStringContainsString('font-size: 16px', $renglon->getAttribute('style'));
+        }
+    }
+
     public function test_si_falla_el_pdf_de_fabrica_sale_el_correo_con_aviso(): void
     {
         Mail::fake();
