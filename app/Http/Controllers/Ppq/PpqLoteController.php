@@ -564,7 +564,8 @@ class PpqLoteController extends Controller
         $filas = $parser->parse($archivo->contenido);
 
         // Los mismos clientes que Cobros deja cargar: los de su bandeja.
-        $cliente = $lote->cliente_id !== null && $bandeja->clientes()->contains('id', $lote->cliente_id) ? $lote->cliente : null;
+        $delLote = $lote->cliente;
+        $cliente = $delLote instanceof Cliente && $bandeja->clientes()->contains('id', $delLote->id) ? $delLote : null;
 
         try {
             $reporte = DB::transaction(function () use ($conciliador, $cobros, $lote, $filas, $archivo, $cliente, $request) {
