@@ -25,6 +25,7 @@ use App\Services\Planilla\VacacionesAnuales;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Planilla de control y recibos.
@@ -247,15 +248,61 @@ class PlanillaController extends Controller
     }
 
     /**
-     * Termina un borrador que quedó de antes: guarda lo escrito y lo genera. Lo escrito
-     * queda guardado aunque algo frene la confirmación, para no perderlo al corregir.
+     * «Generar» desde Preparar: guarda lo escrito y lleva a la confirmación, que muestra lo
+     * que calcula el servidor. No confirma: el total que se pregunta no puede salir de una
+     * suma del navegador. Lo escrito queda guardado aunque algo frene la confirmación,
+     * para no perderlo al corregir.
      */
-    public function guardar(Request $request, Planilla $planilla, PrepararPlanilla $preparar, ConfirmarPlanilla $confirmar)
+    public function guardar(Request $request, Planilla $planilla, PrepararPlanilla $preparar)
     {
         abort_unless($request->user()->can('planilla.salarios'), 403);
 
         $planilla = $preparar->guardarLineas($request->user(), $planilla, $request->input('lineas', []));
-        $confirmar->confirmar($request->user(), $planilla);
+
+        // Lo que frena la confirmación se corrige acá mismo, como antes.
+        if ($reparos = $preparar->reparosParaConfirmar($planilla->load('detalles.conceptos', 'detalles.empleado'))) {
+            throw ValidationException::withMessages(['reparos' => $reparos]);
+        }
+
+        return redirect()->route('planilla.confirmar.revisar', $planilla);
+    }
+
+    /**
+     * La confirmación de un borrador: personas y total calculados por el servidor con la
+     * misma cuenta que confirma ({@see ConfirmarPlanilla::revisar()}). Mismo aspecto que la
+     * revisión de «Generar» al abrir un período.
+     */
+    public function revisarBorrador(Request $request, Planilla $planilla, ConfirmarPlanilla $confirmar, TotalesPlanilla $totales)
+    {
+        abort_unless($request->user()->can('planilla.gestionar') && $request->user()->can('planilla.salarios'), 403);
+
+        if (! $planilla->borrador()) {
+            return redirect()->route('planilla.show', $planilla);
+        }
+
+        $revision = $confirmar->revisar($request->user(), $planilla);
+
+        return view('planilla.generar', $revision + [
+            'totales' => $totales,
+            // Lo que había que elegir ya se eligió en «Preparar»: queda en los avisos.
+            'por_preparar' => false,
+            'accion' => route('planilla.confirmar', $planilla),
+            'ocultos' => ['huella' => $revision['huella']],
+            'volver' => route('planilla.preparar', $planilla),
+        ]);
+    }
+
+    /** «Sí, generar»: confirma lo que se mostró, o nada si cambió entre medio. */
+    public function confirmar(Request $request, Planilla $planilla, ConfirmarPlanilla $confirmar)
+    {
+        abort_unless($request->user()->can('planilla.salarios'), 403);
+
+        $huella = $request->validate(
+            ['huella' => ['required', 'string', 'size:64']],
+            ['huella.*' => 'Antes de generar, revisá el total en la confirmación.'],
+        )['huella'];
+
+        $planilla = $confirmar->confirmar($request->user(), $planilla, $huella);
 
         if ($planilla->esIndividual()) {
             return $this->alRecibo($planilla);

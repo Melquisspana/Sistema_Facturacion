@@ -26,6 +26,7 @@ use Tests\TestCase;
  */
 class TopeIsssPorMesTest extends TestCase
 {
+    use GeneraDesdePreparar;
     use RefreshDatabase;
 
     private User $actor;
@@ -149,6 +150,37 @@ class TopeIsssPorMesTest extends TestCase
 
         // Lo propuso el sistema y nadie lo tocó: se ajusta solo. 600 − 43.50 de AFP − 0 de ISSS
         // = 556.50 gravado, tramo III: 30.00 + 20 % × (556.50 − 447.62) = 51.78 de renta.
+        $this->assertSame('0.00', $this->isss($segunda, $ana));
+        $this->assertSame('504.72', (string) PlanillaDetalle::where('planilla_id', $segunda->id)->sole()->a_pagar);
+    }
+
+    /**
+     * Lo que se confirma es lo que se mostró. Si entre la confirmación en pantalla y el clic
+     * otro pago del mes llega al tope del ISSS, no se genera: se avisa y se muestra el total nuevo.
+     */
+    public function test_si_el_total_cambia_despues_de_mostrarlo_no_se_genera_y_avisa(): void
+    {
+        $ana = $this->persona('1200.00');
+        $this->quincena('2026-10-01');
+        $segunda = $this->borrador('2026-10-16');
+
+        // 600 − 15.00 de ISSS − 43.50 de AFP − 48.78 de renta (30.00 + 20 % × 93.88) = 492.72.
+        $huella = $this->actingAs($this->actor)->get(route('planilla.confirmar.revisar', $segunda))
+            ->assertOk()->assertSee('492.72')->viewData('huella');
+
+        // Con la confirmación abierta se pagan las vacaciones: el mes llega a los 30.00.
+        $this->vacaciones($ana, '2026-10-10');
+
+        $this->actingAs($this->actor)->post(route('planilla.confirmar', $segunda), ['huella' => $huella])
+            ->assertSessionHasErrors('huella');
+        $this->assertSame('borrador', $segunda->fresh()->estado);
+        $this->assertSame('15.00', $this->isssDelBorrador($segunda, $ana), 'No se tocó nada.');
+
+        // Ahora se ve lo que de verdad se genera (ISSS 0.00, renta 51.78), y eso se confirma.
+        $this->actingAs($this->actor)->get(route('planilla.confirmar.revisar', $segunda))
+            ->assertOk()->assertSee('504.72')->assertDontSee('492.72');
+        $this->confirmarLoRevisado($this->actor, $segunda)->assertSessionHasNoErrors();
+
         $this->assertSame('0.00', $this->isss($segunda, $ana));
         $this->assertSame('504.72', (string) PlanillaDetalle::where('planilla_id', $segunda->id)->sole()->a_pagar);
     }

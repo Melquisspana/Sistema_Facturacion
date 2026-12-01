@@ -40,6 +40,7 @@ use Tests\TestCase;
  */
 class GenerarYBorrarPlanillaTest extends TestCase
 {
+    use GeneraDesdePreparar;
     use RefreshDatabase;
 
     private User $actor;
@@ -140,11 +141,66 @@ class GenerarYBorrarPlanillaTest extends TestCase
 
         $this->actingAs($this->actor)->get(route('planilla.show', $borrador))->assertOk()->assertSee('Terminar y generar');
 
-        $this->actingAs($this->actor)->put(route('planilla.guardar', $borrador), ['lineas' => [
+        $this->generarDesdePreparar($this->actor, $borrador, [
             ['planilla_empleado_id' => $this->ana->id, 'salario' => '204.40'],
-        ]])->assertRedirect(route('planilla.impresos', $borrador));
+        ])->assertSessionHasNoErrors()->assertRedirect(route('planilla.impresos', $borrador));
 
         $this->assertSame('confirmada', $borrador->fresh()->estado);
+    }
+
+    /**
+     * La pregunta de «Generar» sumaba en el navegador con el ISSS, la AFP y la renta de
+     * antes: con el salario de 400 cambiado a 500 decía 441.77 y quedaba confirmado 418.52.
+     * Ahora «Generar» guarda y muestra lo que calcula el servidor; se confirma eso.
+     */
+    public function test_generar_desde_preparar_muestra_y_confirma_el_total_del_servidor(): void
+    {
+        $carla = app(AltaEmpleado::class)->registrar($this->actor, [
+            'nombres' => 'Carla', 'apellidos' => 'Ficticia', 'documento_tipo' => 'pasaporte', 'dui' => 'FICTICIO-3',
+            'con_descuentos_ley' => true, 'alta_el' => '2026-01-01', 'sueldo_mensual' => '800.00',
+        ]);
+        $borrador = app(PrepararPlanilla::class)->abrir($this->actor, $this->periodo('2026-10-01'));
+        $detalle = PlanillaDetalle::where('planilla_id', $borrador->id)->where('planilla_empleado_id', $carla->id)->sole();
+        // 400 − 12.00 − 29.00 − 17.23.
+        $this->assertSame('341.77', (string) $detalle->a_pagar);
+
+        // Lo que manda el formulario: el salario nuevo y los descuentos de ley como estaban.
+        $this->actingAs($this->actor)->put(route('planilla.guardar', $borrador), ['lineas' => [[
+            'planilla_empleado_id' => $carla->id, 'salario' => '500.00',
+            'conceptos' => $detalle->conceptos->map(fn ($c) => [
+                'tipo' => $c->tipo, 'ley' => $c->ley, 'concepto' => $c->concepto, 'importe' => (string) $c->importe,
+                'destino' => $c->destino, 'tercero' => $c->tercero,
+            ])->all(),
+        ]]])->assertSessionHasNoErrors()->assertRedirect(route('planilla.confirmar.revisar', $borrador));
+
+        $this->assertSame('borrador', $borrador->fresh()->estado, 'Guardar no confirma: falta que vea el total.');
+        $this->assertSame(0, Gasto::count());
+
+        // 500 − 15.00 − 36.25 − 30.23 (gravado 448.75, tramo III) = 418.52.
+        $this->actingAs($this->actor)->get(route('planilla.confirmar.revisar', $borrador))
+            ->assertOk()
+            ->assertSee('Se va a generar')
+            ->assertSee('418.52')
+            ->assertDontSee('441.77')
+            ->assertSee('Sí, generar la planilla');
+
+        $this->confirmarLoRevisado($this->actor, $borrador)
+            ->assertSessionHasNoErrors()->assertRedirect(route('planilla.impresos', $borrador));
+
+        $this->assertSame('confirmada', $borrador->fresh()->estado);
+        // Guardar rehace las líneas: se busca la de Carla otra vez.
+        $this->assertSame('418.52', (string) PlanillaDetalle::where('planilla_id', $borrador->id)->where('planilla_empleado_id', $carla->id)->sole()->a_pagar);
+    }
+
+    public function test_confirmar_sin_haber_visto_el_total_no_genera(): void
+    {
+        $borrador = app(PrepararPlanilla::class)->abrir($this->actor, $this->periodo('2026-10-01'));
+
+        $this->actingAs($this->actor)->post(route('planilla.confirmar', $borrador))->assertSessionHasErrors('huella');
+        $this->actingAs($this->actor)->post(route('planilla.confirmar', $borrador), ['huella' => str_repeat('0', 64)])->assertSessionHasErrors('huella');
+
+        $this->assertSame('borrador', $borrador->fresh()->estado);
+        $this->assertSame(0, Gasto::count());
     }
 
     // ─────────────────────── Borrar ───────────────────────
@@ -210,11 +266,11 @@ class GenerarYBorrarPlanillaTest extends TestCase
         ]);
 
         $borrador = app(PrepararPlanilla::class)->abrir($this->actor, $this->periodo('2026-10-01'));
-        $this->actingAs($this->actor)->put(route('planilla.guardar', $borrador), ['lineas' => [
+        $this->generarDesdePreparar($this->actor, $borrador, [
             ['planilla_empleado_id' => $this->ana->id, 'salario' => '204.40', 'conceptos' => [
                 ['tipo' => 'descuento', 'concepto' => 'Anticipo', 'importe' => '30.00', 'destino' => 'anticipo', 'planilla_anticipo_id' => $anticipo->id],
             ]],
-        ]])->assertSessionHasNoErrors();
+        ])->assertSessionHasNoErrors();
 
         $this->assertSame(2000, $anticipo->fresh()->pendiente());
 

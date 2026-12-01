@@ -125,6 +125,9 @@ Route::middleware(['auth', 'modulo.planilla', 'permission:planilla.ver'])
             ->whereNumber('planilla')->middleware($gestionar)->name('preparar');
         Route::put('{planilla}/preparar', [PlanillaController::class, 'guardar'])
             ->whereNumber('planilla')->middleware($gestionar)->name('guardar');
+        // Lo que se va a generar, calculado por el servidor, antes de «Sí, generar».
+        Route::get('{planilla}/confirmar', [PlanillaController::class, 'revisarBorrador'])
+            ->whereNumber('planilla')->middleware($gestionar)->name('confirmar.revisar');
 
         // ── El flujo de una planilla ya preparada ─────────────────────────
         Route::get('{planilla}', [PlanillaFlujoController::class, 'show'])->whereNumber('planilla')->name('show');
@@ -134,8 +137,8 @@ Route::middleware(['auth', 'modulo.planilla', 'permission:planilla.ver'])
         // Confirmar CREA OBLIGACIONES. Anular las extingue con un AJUSTE INTERNO —una
         // corrección de importe, nunca una nota de crédito fiscal: acá no se le emite
         // un documento tributario a nadie— y exige motivo. Las dos son de
-        // `planilla.gestionar`.
-        Route::post('{planilla}/confirmar', [PlanillaFlujoController::class, 'confirmar'])
+        // `planilla.gestionar`. Confirmar pide la huella de lo que se mostró.
+        Route::post('{planilla}/confirmar', [PlanillaController::class, 'confirmar'])
             ->whereNumber('planilla')->middleware($gestionar)->name('confirmar');
         Route::post('{planilla}/anular', [PlanillaFlujoController::class, 'anular'])
             ->whereNumber('planilla')->middleware($gestionar)->name('anular');

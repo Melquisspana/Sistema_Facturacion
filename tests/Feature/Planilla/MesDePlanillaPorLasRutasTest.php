@@ -31,6 +31,7 @@ use Tests\TestCase;
  */
 class MesDePlanillaPorLasRutasTest extends TestCase
 {
+    use GeneraDesdePreparar;
     use RefreshDatabase;
 
     private const MOTIVO = 'Se preparó con el período equivocado.';
@@ -103,7 +104,7 @@ class MesDePlanillaPorLasRutasTest extends TestCase
         $planilla = Planilla::latest('id')->firstOrFail();
         $this->assertSame('borrador', $planilla->estado, 'Con un anticipo por descontar, la planilla espera a que alguien lo elija.');
 
-        $this->actingAs($this->oficina)->put(route('planilla.guardar', $planilla), $this->lineasConAnticipo($anticipo))
+        $this->generarDesdePreparar($this->oficina, $planilla, $this->lineasConAnticipo($anticipo)['lineas'])
             ->assertSessionHasNoErrors()->assertRedirect(route('planilla.impresos', $planilla));
 
         return $planilla->fresh();
@@ -329,6 +330,7 @@ class MesDePlanillaPorLasRutasTest extends TestCase
             $this->actingAs($quien);
             $this->post(route('planilla.store'), $this->periodo('2026-11-01'))->assertForbidden();
             $this->put(route('planilla.guardar', $borrador), ['lineas' => [['planilla_empleado_id' => $this->sinDescuentos->id, 'salario' => '204.40']]])->assertForbidden();
+            $this->get(route('planilla.confirmar.revisar', $borrador))->assertForbidden();
             $this->post(route('planilla.confirmar', $borrador))->assertForbidden();
             $this->delete(route('planilla.destroy', $borrador))->assertForbidden();
             $this->post(route('planilla.anular', $confirmada), ['motivo' => self::MOTIVO])->assertForbidden();

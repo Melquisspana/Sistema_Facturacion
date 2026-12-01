@@ -130,15 +130,18 @@
             </section>
             @endunless
 
-            <form method="POST" action="{{ route('planilla.store') }}"
+            {{-- La misma pantalla confirma un período nuevo (`planilla.store`, con los datos del
+                 período) y un borrador que viene de «Preparar» (`accion`, con la huella de lo
+                 que se ve acá: si cambió al confirmar, no se genera). --}}
+            <form method="POST" action="{{ $accion ?? route('planilla.store') }}"
                   class="flex flex-col gap-3 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
                 @csrf
-                @foreach ($datos as $campo => $valor)
+                @foreach ($ocultos ?? $datos as $campo => $valor)
                     <input type="hidden" name="{{ $campo }}" value="{{ $valor }}">
                 @endforeach
-                <a href="{{ $planilla->esVacaciones() ? route('planilla.vacaciones')
+                <a href="{{ $volver ?? ($planilla->esVacaciones() ? route('planilla.vacaciones')
                     : ($planilla->esIndemnizacion() ? route('planilla.empleados.indemnizacion', $planilla->individual_de)
-                    : route('planilla.create', ['tipo' => $datos['tipo_periodo'] ?? null])) }}" class="{{ $secundario }}">Cancelar</a>
+                    : route('planilla.create', ['tipo' => $datos['tipo_periodo'] ?? null]))) }}" class="{{ $secundario }}">Cancelar</a>
                 @if ($por_preparar)
                     <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
                         {{ $planilla->esIndividual() ? 'Seguir a revisar el pago' : 'Seguir a revisar la planilla' }}
