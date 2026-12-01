@@ -82,7 +82,8 @@ class ReporteContadoraExcel
             $hoja->setCellValueExplicit([7, $fila], (string) ($dte->codigo_generacion ?? ''), DataType::TYPE_STRING);
             $hoja->setCellValueExplicit([8, $fila], (string) ($dte->sello_recepcion ?? ''), DataType::TYPE_STRING);
             $hoja->setCellValue([9, $fila], $pendiente ? 'PENDIENTE DE SELLO' : ($invalidado ? 'INVALIDADO' : $dte->estado?->label()));
-            $hoja->setCellValue([10, $fila], $invalidado || $pendiente ? 0 : (float) $dte->total_gravado);
+            // Base neta de descuento: así la fila cuadra (base + IVA − retención = total).
+            $hoja->setCellValue([10, $fila], $invalidado || $pendiente ? 0 : (float) $dte->baseGravadaNeta());
             $hoja->setCellValue([11, $fila], $invalidado || $pendiente ? 0 : (float) $dte->iva);
             $hoja->setCellValue([12, $fila], $invalidado || $pendiente ? 0 : (float) $dte->iva_retenido);
             $hoja->setCellValue([13, $fila], $invalidado || $pendiente ? 0 : (float) $dte->total_pagar);
@@ -116,12 +117,19 @@ class ReporteContadoraExcel
 
             // Fila de totales separada por una fila vacía, para que un SUM de la columna
             // hecho a mano sobre los datos no la incluya. Suma solo aceptados: con «Estado: Todos» el
-            // reporte también lista borradores o rechazados, que no son venta.
+            // reporte también lista borradores o rechazados, que no son venta. Cada fila muestra
+            // los montos de su documento; en el total la nota de crédito resta.
             $vigentes = $dtes->filter(fn (Dte $dte) => $dte->estado === EstadoDte::Aceptado);
             $total = $fila + 1;
-            $hoja->setCellValue([9, $total], 'TOTAL aceptados (sin invalidados)');
-            foreach ([10 => 'total_gravado', 11 => 'iva', 12 => 'iva_retenido', 13 => 'total_pagar'] as $col => $campo) {
-                $hoja->setCellValue([$col, $total], round((float) $vigentes->sum($campo), 2));
+            $hoja->setCellValue([9, $total], 'TOTAL aceptados (sin invalidados; las NC restan)');
+            $montos = [
+                10 => fn (Dte $dte) => $dte->baseGravadaNeta(),
+                11 => fn (Dte $dte) => $dte->iva,
+                12 => fn (Dte $dte) => $dte->iva_retenido,
+                13 => fn (Dte $dte) => $dte->total_pagar,
+            ];
+            foreach ($montos as $col => $monto) {
+                $hoja->setCellValue([$col, $total], round((float) $vigentes->sum(fn (Dte $dte) => $dte->signoEnVentas() * (float) $monto($dte)), 2));
             }
             $hoja->getStyle('I'.$total.':M'.$total)->getFont()->setBold(true);
             $hoja->getStyle('I'.$total.':M'.$total)->getBorders()->getTop()->setBorderStyle(Border::BORDER_THIN);

@@ -179,7 +179,7 @@ class PaqueteContabilidadTest extends TestCase
         $this->assertSame('FEE2E2', $hoja->getStyle('A3')->getFill()->getStartColor()->getRGB());
         // Total separado por una fila vacía; solo suma la aceptada. Encabezado fijo.
         $this->assertSame([[null, null, null, null, null]], $hoja->rangeToArray('I4:M4'));
-        $this->assertSame('TOTAL aceptados (sin invalidados)', $hoja->getCell('I5')->getValue());
+        $this->assertSame('TOTAL aceptados (sin invalidados; las NC restan)', $hoja->getCell('I5')->getValue());
         $this->assertEquals(200, $hoja->getCell('M5')->getValue());
         $this->assertSame('A2', $hoja->getFreezePane());
         $ruta = $excel->generar(collect([$aceptada]));
@@ -420,6 +420,20 @@ class PaqueteContabilidadTest extends TestCase
 
         $this->assertSame(1, $resumen['compras_cantidad']);
         $this->assertSame(100.0, $resumen['compras_total']);
+    }
+
+    /** El total de ventas del paquete (pantalla y correo) resta las NC, igual que el Excel. */
+    public function test_resumen_de_ventas_resta_las_notas_de_credito(): void
+    {
+        $this->seed(DatosInicialesNegritaSeeder::class);
+        $ccf = $this->venta('2026-07-05', 107.35);
+        $nc = $this->venta('2026-07-06', 11.30);
+        $nc->forceFill(['tipo_dte' => '05', 'numero_control' => str_replace('DTE-03-', 'DTE-05-', $nc->numero_control)])->saveQuietly();
+
+        $resumen = app(PeriodoPaquete::class)->resumenVentas(collect([$ccf, $nc->refresh()]));
+
+        $this->assertSame(2, $resumen['ventas_cantidad']);
+        $this->assertSame(96.05, $resumen['ventas_total']); // 107.35 − 11.30, no 118.65
     }
 
     /**

@@ -68,7 +68,8 @@ class PeriodoPaquete
             'ventas_cantidad' => $vigentes->count(),
             'ventas_invalidadas' => $ventas->filter(fn (Dte $dte) => ReporteContadoraQuery::esInvalidadoRealMh($dte))->count(),
             'ventas_pendientes_sello' => $ventas->filter(fn (Dte $dte) => ReporteContadoraQuery::esPendienteDeSello($dte))->count(),
-            'ventas_total' => round((float) $vigentes->sum('total_pagar'), 2),
+            // Igual que el total del Excel: la nota de crédito resta.
+            'ventas_total' => round((float) $vigentes->sum(fn (Dte $dte) => $dte->signoEnVentas() * (float) $dte->total_pagar), 2),
         ];
     }
 
