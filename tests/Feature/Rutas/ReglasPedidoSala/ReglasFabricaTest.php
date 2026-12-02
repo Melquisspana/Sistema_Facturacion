@@ -4,9 +4,11 @@ namespace Tests\Feature\Rutas\ReglasPedidoSala;
 
 use App\Enums\EstadoDte;
 use App\Enums\EstadoPedidoSala;
+use App\Enums\EstadoSalidaRuta;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\Producto;
+use App\Models\SalidaRuta;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -402,6 +404,38 @@ class ReglasFabricaTest extends TestCase
             $this->assertSame(EstadoPedidoSala::Registrado, $noSeTrae->refresh()->estado, $estado->value);
             $noSeTrae->update(['estado' => EstadoPedidoSala::NoSeTrae]);
         }
+    }
+
+    /**
+     * Lo mismo con el otro pedido en el mismo viaje y otro día (un viaje de varios días): frena
+     * por el viaje, no por la fecha. La tienda nueva todavía sin sala no tiene con qué
+     * compararse: se reabre como antes. Y si la oficina le cambió la sala mientras la fábrica
+     * miraba, no se reabre a ciegas: se revisa de nuevo.
+     */
+    public function test_reabrir_un_no_se_trae_mira_el_viaje_y_la_sala_de_ahora(): void
+    {
+        $viaje = SalidaRuta::create(['ruta_id' => $this->ruta->id, 'fecha_inicio' => '2026-11-28', 'estado' => EstadoSalidaRuta::EnCurso]);
+        $noSeTrae = $this->llevarA($this->pedido(extra: ['fecha' => '2026-11-28', 'salida_ruta_id' => $viaje->id]), EstadoPedidoSala::NoSeTrae);
+        $this->pedido(extra: ['fecha' => '2026-11-29', 'salida_ruta_id' => $viaje->id]);
+
+        $this->reabrir($noSeTrae)->assertSessionHasErrors(['pedido' => '«Súper Ficticio Centro» ya tiene otro pedido del 29/11/2026, de Carlos Inventado: este no vuelve a pendiente. Si este es el que va, avisá a la oficina.']);
+        $this->assertSame(EstadoPedidoSala::NoSeTrae, $noSeTrae->refresh()->estado);
+
+        // Tienda nueva sin sala, aunque ese día haya otros pedidos.
+        $tienda = $this->llevarA($this->pedido(extra: ['cliente_sucursal_id' => null, 'ruta_id' => null, 'sala_nueva_nombre' => 'Tienda Nueva Inventada']), EstadoPedidoSala::NoSeTrae);
+        $this->reabrir($tienda)->assertSessionHasNoErrors()->assertSessionHas('status', 'El pedido de Tienda Nueva Inventada (tienda nueva) volvió a pendiente.');
+        $this->assertSame(EstadoPedidoSala::Registrado, $tienda->refresh()->estado);
+
+        // La oficina lo pasó a otra sala después de que la fábrica lo vio.
+        $visto = PedidoSala::findOrFail($this->llevarA($this->pedido(sala: $this->otraSala), EstadoPedidoSala::NoSeTrae)->id);
+        PedidoSala::whereKey($visto->id)->update(['cliente_sucursal_id' => $this->nuevaSala('Sala Cambiada')->id]);
+        try {
+            app(PedidosFabrica::class)->reabrir($visto, $this->fabrica);
+            $this->fail('Reabrió un «No se trae» comparando con la sala que ya no tiene.');
+        } catch (ValidationException $e) {
+            $this->assertSame([PedidosFabrica::CAMBIO], $e->errors()['pedido']);
+        }
+        $this->assertSame(EstadoPedidoSala::NoSeTrae, $visto->refresh()->estado);
     }
 
     /**
