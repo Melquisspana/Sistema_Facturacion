@@ -8,6 +8,7 @@ use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\Producto;
 use App\Services\Rutas\PedidosFabrica;
+use App\Services\Rutas\PedidosOficina;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -489,14 +490,14 @@ class ReglasFabricaTest extends TestCase
         $this->marcar($web, [$this->galleta->id => '1'])->assertUnprocessable()
             ->assertJsonValidationErrors(['pedido' => 'Los pedidos web se mandan completos, sin borrador.']);
         $this->imprimirSinMandar($web)->assertSessionHasErrors(['pedido' => 'Los pedidos web se mandan apenas tienen su factura.']);
-        $this->cerrar($web)->assertSessionHasErrors(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+        $this->cerrar($web)->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
         $this->mandar($web, [$this->galleta->id => '2'])->assertSessionHasErrors(['pedido' => 'Esperando factura. La caja no sale sin su factura aceptada.']);
 
         // Un envío ya hecho tampoco se deshace ni se corrige desde acá.
         $envio = $this->envioAMano($web, '2');
         $web->update(['estado' => EstadoPedidoSala::Enviado]);
-        $this->deshacer($web, $envio)->assertSessionHasErrors(['pedido' => 'Los pedidos web se resuelven en la oficina']);
-        $this->corregirEnvio($web, $envio)->assertSessionHasErrors(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+        $this->deshacer($web, $envio)->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
+        $this->corregirEnvio($web, $envio)->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
         $this->assertTrue($envio->refresh()->estaVigente());
     }
 

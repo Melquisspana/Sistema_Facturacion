@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Services\Rutas\PasoPedido;
 use App\Services\Rutas\PdfFabricaDiario;
 use App\Services\Rutas\PedidosFabrica;
+use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\PedidosYEntregas;
 use App\Services\Rutas\ResumenDiarioPedidos;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -256,7 +257,7 @@ class VolvioALaFabricaTest extends TestCase
         $pedido = $this->pedido([$this->galleta->id => '2'], origen: 'web');
         $envio = $this->envio($pedido, [$this->galleta->id => '2']);
 
-        $this->volvio($pedido)->assertSessionHasErrors(['pedido' => PedidosFabrica::VOLVIO_WEB]);
+        $this->volvio($pedido)->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
 
         $this->assertSame(EstadoPedidoSala::Enviado, $pedido->refresh()->estado);
         $this->assertNull($envio->refresh()->anulado_en);

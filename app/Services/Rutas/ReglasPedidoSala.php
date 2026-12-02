@@ -385,7 +385,7 @@ final class ReglasPedidoSala
     {
         return match (true) {
             // P8 (30/11/2026): el pedido web, pagado y facturado por la tienda, no se corrige ni
-            // se anula acá; como dice la fábrica, se resuelve aparte.
+            // se anula acá: se resuelve en «Pedidos web». La fábrica dice el mismo aviso.
             $pedido->origen === OrigenPedidoSala::Web => PedidosOficina::PEDIDO_WEB,
             self::porMandar($pedido) => null,
             default => self::porQueNoCambiaLaSala($pedido),

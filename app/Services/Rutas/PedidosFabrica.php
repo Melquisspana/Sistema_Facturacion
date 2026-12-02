@@ -104,8 +104,6 @@ class PedidosFabrica
 
     public const VOLVIO_EN_BORRADOR = 'Este pedido ya tiene un CCF en borrador. Eliminá el borrador antes.';
 
-    public const VOLVIO_WEB = 'Los pedidos web se resuelven aparte.';
-
     public const VOLVIO_SIN_ENVIOS = 'De este pedido no salió nada.';
 
     public const VOLVIO_SIN_MOTIVO = 'Escribí por qué volvió a la fábrica.';
@@ -617,7 +615,7 @@ class PedidosFabrica
     public function cerrar(PedidoSala $pedido, string $version, User $usuario, string $motivo): ?EstadoPedidoSala
     {
         if ($pedido->origen === OrigenPedidoSala::Web) {
-            throw ValidationException::withMessages(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+            throw ValidationException::withMessages(['pedido' => PedidosOficina::PEDIDO_WEB]);
         }
         $motivo = trim($motivo);
         if ($motivo === '') {
@@ -766,7 +764,7 @@ class PedidosFabrica
         $facturacion = ReglasPedidoSala::facturacion($pedido);
 
         return match (true) {
-            $pedido->origen === OrigenPedidoSala::Web => self::VOLVIO_WEB,
+            $pedido->origen === OrigenPedidoSala::Web => PedidosOficina::PEDIDO_WEB,
             $pedido->estado === EstadoPedidoSala::Anulado => self::ANULADO,
             $pedido->estado === EstadoPedidoSala::Volvio => self::CERRADO,
             $pedido->envios->whereNull('anulado_en')->isEmpty() => self::VOLVIO_SIN_ENVIOS,
@@ -920,7 +918,7 @@ class PedidosFabrica
     private function anularBloqueado(PedidoSala $pedido, PedidoSalaEnvio $envio, User $usuario): ?PedidoSalaEnvio
     {
         if ($pedido->origen === OrigenPedidoSala::Web) {
-            throw ValidationException::withMessages(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+            throw ValidationException::withMessages(['pedido' => PedidosOficina::PEDIDO_WEB]);
         }
         $lineas = $pedido->lineas()->orderBy('id')->lockForUpdate()->get();
         $envio = $pedido->envios()->whereKey($envio->id)->lockForUpdate()->firstOrFail()->setRelation('pedido', $pedido);
