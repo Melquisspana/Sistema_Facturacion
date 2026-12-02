@@ -33,9 +33,11 @@ use Spatie\Activitylog\Models\Activity;
  * SQLite y no lo pueden comprobar: lo confirma la CI con MySQL.
  *
  * Orden fijo: pedido → líneas → envíos. La fábrica NUNCA bloquea la salida; el vendedor
- * bloquea salida → pedido, así que no se forma un ciclo. Solo {@see reabrir()} bloquea antes
- * la sala (sala → pedido, el orden del vendedor y de la oficina): también es un bloqueo, y la
- * vista de lectura se sigue creando después.
+ * bloquea salida → pedido, así que no se forma un ciclo. Solo {@see reabrir()} de un «No se
+ * trae» bloquea antes la sala (sala → pedido, el orden del vendedor y de la oficina): también
+ * es un bloqueo, y la vista de lectura se sigue creando después. «Facturar» va al revés
+ * (pedido → sala, al crear el CCF que la nombra), pero nunca toca un «No se trae»: no salió
+ * nada. Por eso «Mandar lo que faltó», que sí se puede estar facturando, no bloquea la sala.
  *
  * Cantidades con bcmath a escala 4. Nunca float.
  */
@@ -680,13 +682,14 @@ class PedidosFabrica
      *
      * El «No se trae» no es el pedido de la sala y, reabierto, vuelve a serlo: si la sala ya
      * tiene otro de ese día o de ese viaje ({@see ReglasPedidoSala::yaHayPedido()}), no se
-     * reabre (02/12/2026), para que no queden dos. Para que nadie saque otro a la vez, la sala
-     * se bloquea antes que el pedido, como al sacar pedido y en la oficina. El de una tienda
-     * nueva todavía sin sala no tiene con qué compararse. El mandado con faltantes ya cuenta.
+     * reabre (02/12/2026), para que no queden dos. Para que nadie saque otro a la vez, su sala
+     * se bloquea antes que el pedido, como al sacar pedido y en la oficina; la de ningún otro
+     * (ver CANDADOS arriba). El de una tienda nueva todavía sin sala no tiene con qué
+     * compararse. El mandado con faltantes ya cuenta.
      */
     public function reabrir(PedidoSala $pedido, User $usuario): bool
     {
-        $salaId = $pedido->cliente_sucursal_id;
+        $salaId = $pedido->estado === EstadoPedidoSala::NoSeTrae ? $pedido->cliente_sucursal_id : null;
 
         return DB::transaction(function () use ($pedido, $usuario, $salaId) {
             $sala = $salaId === null ? null : ClienteSucursal::withTrashed()->whereKey($salaId)->lockForUpdate()->first();
@@ -712,7 +715,8 @@ class PedidosFabrica
 
     /**
      * Para {@see reabrir()}, con la sala y el pedido bloqueados: la sala no tiene otro pedido.
-     * Si la oficina le cambió la sala mientras tanto, se revisa de nuevo.
+     * Si la oficina le cambió la sala mientras tanto, o al tocar el botón no era «No se trae» (y
+     * su sala no se bloqueó), se revisa de nuevo.
      */
     private function exigirSinOtroPedido(PedidoSala $pedido, ?int $salaId, ?ClienteSucursal $sala): void
     {

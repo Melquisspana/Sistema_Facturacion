@@ -12,6 +12,8 @@ use App\Services\Rutas\PedidosOficina;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
+use Tests\Concerns\ConsultasConCandado;
 use Tests\TestCase;
 
 /**
@@ -28,6 +30,7 @@ use Tests\TestCase;
  */
 class ReglasFabricaTest extends TestCase
 {
+    use ConsultasConCandado;
     use EscenarioPedidoSala;
     use RefreshDatabase;
 
@@ -399,6 +402,57 @@ class ReglasFabricaTest extends TestCase
             $this->assertSame(EstadoPedidoSala::Registrado, $noSeTrae->refresh()->estado, $estado->value);
             $noSeTrae->update(['estado' => EstadoPedidoSala::NoSeTrae]);
         }
+    }
+
+    /**
+     * Los candados al reabrir (02/12/2026). Solo el «No se trae» bloquea antes su sala (sala →
+     * pedido, como al sacar pedido y en la oficina), para que nadie saque otro a la vez. «Mandar
+     * lo que faltó» no la bloquea: ese pedido se puede estar facturando, y «Facturar» bloquea el
+     * pedido y después espera la sala (al crear el CCF que la nombra). Con la sala primero, cada
+     * uno esperaría al otro y MySQL cortaría uno. Después, el orden de siempre: pedido → líneas →
+     * envíos.
+     */
+    public function test_reabrir_solo_bloquea_la_sala_de_un_no_se_trae(): void
+    {
+        $noSeTrae = $this->llevarA($this->pedido(), EstadoPedidoSala::NoSeTrae);
+        $conFaltante = $this->en(EstadoPedidoSala::Parcial, 'Sala Faltante');
+        app(PedidosFabrica::class)->cerrar($conFaltante, $this->version($conFaltante), $this->fabrica, 'No hay producto');
+
+        $pedidoLineasEnvios = ['pedidos_sala', 'pedido_sala_lineas', 'pedido_sala_envios'];
+        $this->assertSame(['cliente_sucursales', ...$pedidoLineasEnvios], $this->candadosAlReabrir($noSeTrae));
+        $this->assertSame($pedidoLineasEnvios, $this->candadosAlReabrir($conFaltante));
+
+        // Si al tocar el botón no era «No se trae» y ya lo es, su sala no quedó bloqueada: no se
+        // reabre a ciegas, se revisa de nuevo.
+        $visto = PedidoSala::findOrFail($this->llevarA($this->pedido(sala: $this->nuevaSala('Sala Vista')), EstadoPedidoSala::NoSeTrae)->id);
+        $visto->estado = EstadoPedidoSala::Enviado;
+        try {
+            app(PedidosFabrica::class)->reabrir($visto, $this->fabrica);
+            $this->fail('Reabrió un «No se trae» sin bloquear su sala.');
+        } catch (ValidationException $e) {
+            $this->assertSame([PedidosFabrica::CAMBIO], $e->errors()['pedido']);
+        }
+        $this->assertSame(EstadoPedidoSala::NoSeTrae, $visto->refresh()->estado);
+    }
+
+    /**
+     * Las tablas que bloquea «Volver a pendiente» / «Mandar lo que faltó», en orden.
+     *
+     * @return list<string>
+     */
+    private function candadosAlReabrir(PedidoSala $pedido): array
+    {
+        $consultas = $this->consultasEnTransaccion();
+        $this->assertTrue(app(PedidosFabrica::class)->reabrir(PedidoSala::findOrFail($pedido->id), $this->fabrica));
+
+        $tablas = [];
+        foreach ($consultas as ['sql' => $sql]) {
+            if (str_starts_with($sql, 'select') && $this->llevaCandado($sql) && preg_match('/from [`"]([a-z_]+)[`"]/', $sql, $m) === 1) {
+                $tablas[] = $m[1];
+            }
+        }
+
+        return array_values(array_unique($tablas));
     }
 
     // ══════════════════════════════ deshacer y corregir un envío
