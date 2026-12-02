@@ -87,7 +87,14 @@
                 </div>
                 @can('corregirEnOficina', $pedido)
                     @if ($noSeCorrige !== null)
-                        <p class="mt-3 text-sm text-gray-600">{{ $noSeCorrige }}</p>
+                        {{-- El pedido web (P8) lleva a «Pedidos web», solo para quien la abre (02/12/2026). --}}
+                        <p class="mt-3 text-sm text-gray-600">{{ $noSeCorrige }}
+                            @if ($pedido->origen === \App\Enums\OrigenPedidoSala::Web)
+                                @can('dte.ver')
+                                    <a href="{{ route('facturacion.pedidos-web.index') }}" class="text-indigo-600 underline">Ir a Pedidos web</a>
+                                @endcan
+                            @endif
+                        </p>
                     @endif
                 @endcan
                 @if ($llegoDespues)
