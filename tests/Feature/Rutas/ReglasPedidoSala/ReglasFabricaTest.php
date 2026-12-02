@@ -375,6 +375,32 @@ class ReglasFabricaTest extends TestCase
         $this->assertSame(EstadoPedidoSala::Parcial, $conFaltante->refresh()->estado);
     }
 
+    /**
+     * 02/12/2026: un «No se trae» no se reabre si la sala ya tiene otro pedido de ese día o de
+     * ese viaje (ReglasPedidoSala::yaHayPedido()): quedarían dos. Se dice por qué en «Hechos»,
+     * donde está el botón. Lo que volvió a la fábrica o tampoco se trae no cuenta.
+     */
+    public function test_reabrir_no_deja_dos_pedidos_de_la_sala(): void
+    {
+        $noSeTrae = $this->llevarA($this->pedido(), EstadoPedidoSala::NoSeTrae);
+        $otro = $this->pedido(extra: ['sacado_por_id' => $this->otraPersona->id]);
+        $hechos = route('fabrica.pedidos.index', ['ver' => 'hechos']);
+        $aviso = '«Súper Ficticio Centro» ya tiene otro pedido del 30/11/2026, de Ana Ficticia: este no se reabre. Si este es el que va, avisá a la oficina.';
+
+        $this->from($hechos)->patch(route('fabrica.pedidos.reabrir', $noSeTrae))->assertRedirect($hechos)
+            ->assertSessionHasErrors(['pedido' => $aviso]);
+        $this->get($hechos)->assertOk()->assertSee($aviso);
+        $this->assertSame(EstadoPedidoSala::NoSeTrae, $noSeTrae->refresh()->estado);
+
+        foreach ([EstadoPedidoSala::Volvio, EstadoPedidoSala::NoSeTrae] as $estado) {
+            $otro->update(['estado' => $estado]);
+            $this->reabrir($noSeTrae)->assertSessionHasNoErrors()
+                ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro volvió a pendiente.');
+            $this->assertSame(EstadoPedidoSala::Registrado, $noSeTrae->refresh()->estado, $estado->value);
+            $noSeTrae->update(['estado' => EstadoPedidoSala::NoSeTrae]);
+        }
+    }
+
     // ══════════════════════════════ deshacer y corregir un envío
 
     /**

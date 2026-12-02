@@ -204,7 +204,8 @@ final class ReglasPedidoSala
      * ese pedido ({@see PedidosOficina}); el enlace de otro pedido de una tienda nueva, solo su
      * viaje: los de la misma tienda del mismo día se enlazan juntos
      * ({@see PedidosSala::enlazarTiendaNueva()}), y el «Ojo» que avisa después, solo la fecha y
-     * sin contar los que se enlazaron juntos (TiendaNuevaController::listo(); no frena).
+     * sin contar los que se enlazaron juntos (TiendaNuevaController::listo(); no frena); la
+     * fábrica que reabre un «No se trae», los de ese pedido ({@see PedidosFabrica::reabrir()}).
      *
      * @param  int|list<int>|null  $sinContar  uno o varios pedidos
      */
