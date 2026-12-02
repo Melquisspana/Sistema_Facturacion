@@ -16,7 +16,8 @@ use Illuminate\Support\Collection;
 
 /**
  * Lo que el TXT del último PPQ NO pagó, de los lotes que ese TXT concilió: CCF que no
- * vinieron, CCF pagados de menos (posible devolución AC04) y NC que Calleja no descontó.
+ * vinieron, CCF pagados de menos (posible devolución AC04) y NC que Calleja no descontó: ni
+ * en su propia línea ni en la línea neta de su CCF ({@see NcDescontadaEnPagoNeto}).
  * Un TXT por PPQ (regla del usuario): lo que no vino en él, de ese lote, no se pagó.
  *
  * Un renglón sin `dte_id` se cruza por número de control + ejercicio (#121): desde 2027 el
@@ -38,6 +39,7 @@ class PendientesDelTxt
         $lotes = $lotes->unique('id')->filter(fn ($lote) => (int) $lote->cliente_id === (int) $cliente->id);
         $itemsPorLote = $lotes->mapWithKeys(fn ($lote) => [$lote->id => $lote->items()->with('dte')->orderBy('id')->get()]);
         $items = $itemsPorLote->flatten(1);
+        $descontadasEnPagoNeto = app(NcDescontadaEnPagoNeto::class)->enLotes($items);
         // Solo los documentos de estos lotes (por DTE, por número o como CCF de sus NC).
         $documentos = CobroDocumento::deCliente($cliente->id)->with('albaran')
             ->where(fn ($q) => $q->whereIn('dte_id', $items->pluck('dte_id')->merge($items->pluck('dte.dte_relacionado_id'))->filter()->all())
@@ -86,7 +88,8 @@ class PendientesDelTxt
                     if (! $item->dte_id) {
                         $nc = $nc->filter($mismaNota);
                     }
-                    if ($nc->count() === 1) {
+                    // Sin línea propia en el TXT, pero ya descontada en la línea neta de su CCF: no vuelve a ir.
+                    if ($nc->count() === 1 && ! isset($descontadasEnPagoNeto[$nc->first()->id])) {
                         $ccf = $nc->first()->dte_relacionado_id ? $documentos->firstWhere('dte_id', $nc->first()->dte_relacionado_id) : null;
                         if (! $ccf?->tienePagosEnRevision()) {
                             $item->setRelation('dte', $nc->first());

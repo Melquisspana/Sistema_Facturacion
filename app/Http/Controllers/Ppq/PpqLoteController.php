@@ -22,7 +22,9 @@ use App\Models\NcExportacion;
 use App\Models\NcExportacionItem;
 use App\Models\PpqItem;
 use App\Models\PpqLote;
+use App\Services\Cobros\BandejaCobros;
 use App\Services\Cobros\LiberarCcfDeLoteBorrado;
+use App\Services\Cobros\PuestaAlDiaPagos;
 use App\Services\Cobros\ReporteCasoCalleja;
 use App\Services\Cobros\SoltarCcfDelQuedan;
 use App\Services\Ppq\ActualizarPpqConTxt;
@@ -533,6 +535,11 @@ class PpqLoteController extends Controller
      * huella: es la prueba de que el cliente reportó esos pagos. Subir dos veces el mismo
      * archivo no vuelve a aplicar nada.
      *
+     * En la misma transacción lo registra también en Cobros, igual que si se subiera desde allá
+     * ({@see PuestaAlDiaPagos::aplicarArchivo()}, con el mismo permiso `ppq.gestionar`): si no,
+     * el lector de correos lo daba por aplicado y Cobros nunca registraba esos pagos. Un cliente
+     * sin seguimiento de Cobros (sin perfil documental activo) solo concilia el lote.
+     *
      * NO modifica el Excel oficial del cliente.
      */
     public function conciliar(
@@ -540,6 +547,8 @@ class PpqLoteController extends Controller
         PpqLote $lote,
         ConciliacionTxtParser $parser,
         ConciliadorPpq $conciliador,
+        PuestaAlDiaPagos $cobros,
+        BandejaCobros $bandeja,
     ): View|RedirectResponse {
         $request->validate([
             'archivo' => ['required', 'file', 'max:5120'],
@@ -554,8 +563,19 @@ class PpqLoteController extends Controller
         $archivo = ArchivoConciliacion::desdeSubida($request->file('archivo'));
         $filas = $parser->parse($archivo->contenido);
 
+        // Los mismos clientes que Cobros deja cargar: los de su bandeja.
+        $delLote = $lote->cliente;
+        $cliente = $delLote instanceof Cliente && $bandeja->clientes()->contains('id', $delLote->id) ? $delLote : null;
+
         try {
-            $reporte = $conciliador->conciliar($lote, $filas, $request->user(), $archivo);
+            $reporte = DB::transaction(function () use ($conciliador, $cobros, $lote, $filas, $archivo, $cliente, $request) {
+                $reporte = $conciliador->conciliar($lote, $filas, $request->user(), $archivo);
+                if ($cliente !== null) {
+                    $cobros->aplicarArchivo($cliente, $filas, $archivo, $request->user());
+                }
+
+                return $reporte;
+            });
         } catch (ConciliacionYaProcesadaException $e) {
             // No es un error del usuario ni un fallo: es la respuesta correcta a subir dos
             // veces el mismo archivo. Se dice cuándo se procesó y no se cambia nada.

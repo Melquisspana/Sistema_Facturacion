@@ -5,6 +5,7 @@ namespace App\Services\Cobros;
 use App\Exceptions\Ppq\ArchivoConciliacionInconsistenteException;
 use App\Exceptions\Ppq\ArchivoProveedorInvalidoException;
 use App\Models\Cliente;
+use App\Models\PpqLote;
 use App\Models\User;
 use App\Services\Ppq\ActualizarPpqConTxt;
 use App\Services\Ppq\ArchivoConciliacion;
@@ -54,10 +55,9 @@ class PuestaAlDiaPagos
                             $archivo = $subida instanceof ArchivoConciliacion ? $subida : ($soloRevisar
                                 ? ArchivoConciliacion::desdeContenido($preparado['contenido'], $resultado['nombre'])
                                 : ArchivoConciliacion::desdeSubida($subida));
-                            $informe = app(AplicadorPagosTxt::class)->aplicar($cliente, $preparado['filas'], $archivo, $usuario, $fechaPago);
-                            $lotes = app(ActualizarPpqConTxt::class)->aplicar($preparado['filas'], $archivo, $usuario);
 
-                            return array_replace($resultado, ['estado' => 'aplicado', 'informe' => $informe, 'lotes' => $lotes]);
+                            return array_replace($resultado, ['estado' => 'aplicado']
+                                + $this->aplicarArchivo($cliente, $preparado['filas'], $archivo, $usuario, $fechaPago));
                         });
                     } catch (ArchivoConciliacionInconsistenteException|ArchivoProveedorInvalidoException $e) {
                         $resultado['mensaje'] = $e->getMessage();
@@ -79,5 +79,21 @@ class PuestaAlDiaPagos
                 DB::rollBack();
             }
         }
+    }
+
+    /**
+     * Registra un TXT en Cobros y concilia los PPQ que paga. Es lo mismo subirlo aquí que en
+     * la ficha de un lote: si no, el lector de correos lo da por aplicado y Cobros nunca
+     * registra esos pagos. Idempotente por huella y línea.
+     *
+     * @param  array<int, array<string, mixed>>  $filas  del ConciliacionTxtParser
+     * @return array{informe: array<string, mixed>, lotes: array<int, array{lote: PpqLote, pagado: bool}>}
+     */
+    public function aplicarArchivo(Cliente $cliente, array $filas, ArchivoConciliacion $archivo, ?User $usuario, ?Carbon $fechaPago = null): array
+    {
+        return DB::transaction(fn () => [
+            'informe' => app(AplicadorPagosTxt::class)->aplicar($cliente, $filas, $archivo, $usuario, $fechaPago),
+            'lotes' => app(ActualizarPpqConTxt::class)->aplicar($filas, $archivo, $usuario),
+        ]);
     }
 }

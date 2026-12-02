@@ -34,6 +34,7 @@ class EstadoCobroDesdeInicio
             ->where(fn ($q) => $q->whereNull('sello_invalidacion')->orWhere('sello_invalidacion', '')->orWhereRaw('UPPER(sello_invalidacion) LIKE ?', ['MOCK%']))
             ->when($inicio, fn ($q) => $q->whereDate('fecha_emision', '>=', $inicio))->with('dteRelacionado')->orderBy('fecha_emision')->orderBy('id')->get();
         $items = PpqItem::whereHas('lote', fn ($q) => $q->where('cliente_id', $cliente->id))->with('lote')->get();
+        $descontadasEnPagoNeto = app(NcDescontadaEnPagoNeto::class)->enLotes($items);
         $porDte = $items->whereNotNull('dte_id')->groupBy('dte_id');
         $porNumero = $items->groupBy(fn ($i) => EjercicioControl::llave($i->numeroNormalizado(), $i->ejercicio_control));
         $itemsDe = fn ($modelo) => $porDte->get($modelo instanceof Dte ? $modelo->id : $modelo->dte_id, collect())
@@ -68,8 +69,10 @@ class EstadoCobroDesdeInicio
             }
             $doc = $documentos->firstWhere('dte_id', $nota->id);
             $deNota = $itemsDe($nota);
+            // Descontada: en su propia línea del TXT, con un pago en su seguimiento o en la línea neta de su CCF.
             $estado = $nota->tipo_nota_credito === TipoNotaCredito::ProntoPago ? 'pronto_pago'
-                : (($deNota->contains('conciliacion_estado', 'aplicada') || ($doc && Dinero::comparar($doc->monto_pagado ?? '0', '0') > 0)) ? 'descontada' : 'no_descontada');
+                : (($deNota->contains('conciliacion_estado', 'aplicada') || ($doc && Dinero::comparar($doc->monto_pagado ?? '0', '0') > 0)
+                    || isset($descontadasEnPagoNeto[$nota->id])) ? 'descontada' : 'no_descontada');
             $nc[] = ['nc' => $nota, 'ccf' => $nota->dteRelacionado?->numero_control, 'estado' => $estado, 'txt' => $txtDe($doc), 'ppq' => $deNota->pluck('lote.referencia')->unique()->values()->all()];
         }
         $totales = ['ccf' => array_replace(array_fill_keys(['pagado', 'diferencia', 'no_pagado', 'en_revision'], 0), collect($ccf)->countBy('estado')->all()),
