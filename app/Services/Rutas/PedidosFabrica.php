@@ -730,7 +730,7 @@ class PedidosFabrica
         if ($otro !== null) {
             $quien = $otro->sacadoPor?->getAttribute('nombre');
             throw ValidationException::withMessages(['pedido' => '«'.$sala->nombre.'» ya tiene otro pedido del '.$otro->fecha->format('d/m/Y')
-                .($quien ? ', de '.$quien : '').': este no se reabre. Si este es el que va, avisá a la oficina.']);
+                .($quien ? ', de '.$quien : '').': este no vuelve a pendiente. Si este es el que va, avisá a la oficina.']);
         }
     }
 

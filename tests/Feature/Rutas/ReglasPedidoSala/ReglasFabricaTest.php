@@ -388,7 +388,7 @@ class ReglasFabricaTest extends TestCase
         $noSeTrae = $this->llevarA($this->pedido(), EstadoPedidoSala::NoSeTrae);
         $otro = $this->pedido(extra: ['sacado_por_id' => $this->otraPersona->id]);
         $hechos = route('fabrica.pedidos.index', ['ver' => 'hechos']);
-        $aviso = '«Súper Ficticio Centro» ya tiene otro pedido del 30/11/2026, de Ana Ficticia: este no se reabre. Si este es el que va, avisá a la oficina.';
+        $aviso = '«Súper Ficticio Centro» ya tiene otro pedido del 30/11/2026, de Ana Ficticia: este no vuelve a pendiente. Si este es el que va, avisá a la oficina.';
 
         $this->from($hechos)->patch(route('fabrica.pedidos.reabrir', $noSeTrae))->assertRedirect($hechos)
             ->assertSessionHasErrors(['pedido' => $aviso]);
