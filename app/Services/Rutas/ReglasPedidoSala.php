@@ -203,16 +203,19 @@ final class ReglasPedidoSala
      * {@see salasConPedidoParaVendedor()}); la oficina que le pone la sala a otro pedido, los de
      * ese pedido ({@see PedidosOficina}); el enlace de otro pedido de una tienda nueva, solo su
      * viaje: los de la misma tienda del mismo día se enlazan juntos
-     * ({@see PedidosSala::enlazarTiendaNueva()}).
+     * ({@see PedidosSala::enlazarTiendaNueva()}), y el «Ojo» que avisa después, solo la fecha y
+     * sin contar los que se enlazaron juntos (TiendaNuevaController::listo(); no frena).
+     *
+     * @param  int|list<int>|null  $sinContar  uno o varios pedidos
      */
-    public static function yaHayPedido(ClienteSucursal $sala, ?string $fecha, ?int $viaje, ?int $sinContar = null): ?PedidoSala
+    public static function yaHayPedido(ClienteSucursal $sala, ?string $fecha, ?int $viaje, int|array|null $sinContar = null): ?PedidoSala
     {
         if ($fecha === null && $viaje === null) {
             return null;
         }
 
         return self::cuentan($fecha, $viaje)->where('cliente_sucursal_id', $sala->id)
-            ->when($sinContar, fn (Builder $q, int $id) => $q->whereKeyNot($id))
+            ->when($sinContar, fn (Builder $q, int|array $ids) => $q->whereKeyNot($ids))
             ->with('sacadoPor:id,nombre,user_id')->latest('id')->first();
     }
 

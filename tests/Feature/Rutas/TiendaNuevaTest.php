@@ -264,6 +264,31 @@ class TiendaNuevaTest extends TestCase
         $this->assertSame($sala->id, $segundo->refresh()->cliente_sucursal_id);
     }
 
+    /**
+     * El «Ojo» cuenta con la regla única de «ya hay pedido» (ReglasPedidoSala::yaHayPedido(),
+     * 02/12/2026): lo que volvió a la fábrica y lo que «No se trae» no son el pedido de la sala.
+     */
+    public function test_el_ojo_no_cuenta_lo_que_volvio_ni_lo_que_no_se_trae(): void
+    {
+        $norte = $this->salaDePrueba();
+        $sur = $norte->cliente->sucursales()->create(['nombre' => 'Sala de prueba Sur', 'codigo' => '9003', 'ruta_id' => $this->ruta->id]);
+        $otro = PersonalRuta::create(['nombre' => 'Otro vendedor de prueba']);
+        $deLaSala = fn (ClienteSucursal $sala, EstadoPedidoSala $estado) => PedidoSala::create([
+            'cliente_sucursal_id' => $sala->id, 'sacado_por_id' => $otro->id, 'registrado_por' => $this->vendedor->id,
+            'fecha' => '2026-11-09', 'estado' => $estado,
+        ]);
+        $deLaSala($norte, EstadoPedidoSala::Volvio);
+        $deLaSala($norte, EstadoPedidoSala::NoSeTrae);
+        $deLaSala($sur, EstadoPedidoSala::Registrado);
+        $this->actingAs($this->oficina);
+
+        $this->post(route('facturacion.pedidos.tienda.enlazar', $this->pedidoConEnvio('Tienda Nueva de Prueba')), ['cliente_sucursal_id' => $norte->id])
+            ->assertSessionHasNoErrors()->assertSessionHas('status', fn (string $s) => ! str_contains($s, 'Ojo'));
+        $this->post(route('facturacion.pedidos.tienda.enlazar', $this->pedidoConEnvio('Tiendita Sur de Prueba')), ['cliente_sucursal_id' => $sur->id])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', fn (string $s) => str_contains($s, 'Ojo: «Sala de prueba Sur» ya tiene otro pedido del 09/11/2026, de Otro vendedor de prueba.'));
+    }
+
     public function test_no_se_enlaza_dos_veces_ni_a_una_sala_inactiva_ni_un_pedido_anulado(): void
     {
         $pedido = $this->pedidoConEnvio();
