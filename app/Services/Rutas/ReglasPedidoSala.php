@@ -3,6 +3,7 @@
 namespace App\Services\Rutas;
 
 use App\Enums\EstadoPedidoSala;
+use App\Enums\OrigenPedidoSala;
 use App\Enums\PermisoSistema;
 use App\Enums\RolSistema;
 use App\Models\ClienteSucursal;
@@ -11,16 +12,16 @@ use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\PersonalRuta;
 use App\Models\User;
-use App\Policies\PedidoSalaEnvioPolicy;
 use App\Policies\PedidoSalaPolicy;
 use App\Support\HoraNegocio;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Las reglas de la vida de un pedido de sala, en un solo lugar (Melqui, 30/11/2026). Es la
- * parte 2: se juntaron acá sin cambiar nada de lo que se ve. Las pruebas de la parte 1
- * (tests/Feature/Rutas/ReglasPedidoSala) fijan cómo funciona y no se tocaron.
+ * Las reglas de la vida de un pedido de sala, en un solo lugar (Melqui, 30/11/2026). En la
+ * parte 2 se juntaron acá sin cambiar nada de lo que se ve; en la parte 3 se unieron las
+ * variantes que Melqui aprobó (P4 a P8 y los avisos del vendedor). Las pruebas de la parte 1
+ * (tests/Feature/Rutas/ReglasPedidoSala) fijan cómo funciona; lo de la parte 3 va marcado.
  *
  * DISEÑO. Funciones estáticas, sin estado y sin candados, que contestan preguntas. Casi todas
  * se responden con el pedido y lo que ya trae cargado (cada una dice qué); las que consultan
@@ -36,39 +37,29 @@ use Illuminate\Support\Collection;
  *     consulta, {@see soloPorMandar()} y {@see soloEnParte()}.
  *  3. Si la fábrica ya lo tocó: {@see fabricaEmpezo()}.
  *  4. Qué está facturado o en borrador: {@see facturacion()}.
- *  5. Si la sala ya tiene un pedido vigente: {@see yaHayPedidoParaVendedor()},
- *     {@see yaHayPedidoParaOficina()} y sus variantes.
+ *  5. Si la sala ya tiene su pedido, con una sola regla para todas las pantallas:
+ *     {@see yaHayPedido()} (la del vendedor, {@see yaHayPedidoParaVendedor()}, y su insignia) y,
+ *     para la tienda nueva, {@see yaHayTiendaNueva()}.
  *  6. Si lo corrige o lo anula el vendedor, y por qué no: {@see vendedorPuedeCorregir()} (la
- *     policy `corregir`) y los avisos de cada pantalla.
- *  7. Si lo corrige o lo anula la oficina, y por qué no: {@see oficinaPuedeCorregir()} (la
- *     policy `corregirEnOficina`), {@see porQueNoCorrigeLaOficina()} y
- *     {@see porQueNoAnulaLaOficina()}.
+ *     policy `corregir`) y un solo aviso por motivo en todas sus pantallas:
+ *     {@see porQueNoCorrigeElVendedor()} y, si la sala ya tiene su pedido, {@see porQueNoSacaOtro()}.
+ *  7. Si lo corrige, le cambia la sala, cierra lo que falta o lo anula la oficina, y por qué no:
+ *     {@see oficinaPuedeCorregir()} (la policy `corregirEnOficina`),
+ *     {@see porQueNoCorrigeLaOficina()}, {@see porQueNoCambiaLaSala()},
+ *     {@see porQueNoCierraLaOficina()} y {@see porQueNoAnulaLaOficina()}.
  *
  * Lo que usa sin repetirlo: qué estados están por mandar lo nombra
  * {@see EstadoPedidoSala::porMandar()}; que UN envío cuente como facturado,
  * {@see PedidoSalaEnvio::estaFacturado()} (sobre `Dte::cuentaComoFacturado()`, que también usa
- * Facturación), y es lo que frena a la fábrica al deshacer ese envío; cómo va la facturación
+ * Facturación; el borrador cuenta), y es lo que frena a la fábrica al deshacer ese envío y a la
+ * oficina al cambiar la sala o anular (P6); cómo va la facturación
  * del pedido, {@see FacturarPedido::estado()}. Los nombres de siempre del modelo
  * (`PedidoSala::estaPorMandar()`, `enParte()`, `fabricaEmpezo()` y el scope `porMandar()`)
  * quedan y llaman acá. Los textos que ya tenían su constante la conservan donde estaba
  * (`PedidosSala::EN_FABRICA`, `PedidosOficina::FACTURADO`…): los nombran las pruebas.
  *
- * VARIANTES. Donde hoy dos lugares no dicen lo mismo, se conserva así y cada una lleva su
- * nombre; la parte 3 las une:
- *  - P4: «No mandar lo que falta» de la fábrica cierra con el faltante ({@see estadoSegunEnvios()}
- *    con `cerrar`); la oficina, bajando cada producto a lo mandado, lo borra ({@see PedidosOficina}).
- *  - P5: la oficina que cambia solo la sala de una caja en «Terminados» la deja ahí ({@see PedidosOficina}).
- *  - P6: con un envío facturado, la oficina no toca nada ({@see porQueNoCorrigeLaOficina()});
- *    la fábrica solo deja de tocar ese envío ({@see PedidoSalaEnvio::estaFacturado()}).
- *  - P7: «ya hay pedido»: al vendedor lo frena «No se trae» y no lo que volvió a la fábrica
- *    ({@see yaHayPedidoParaVendedor()}); a la oficina, a la tienda nueva repetida y al enlazar,
- *    también lo que volvió.
- *  - P8: la oficina corrige el pedido web y le pone sala ({@see oficinaPuedeCorregir()}).
- *  - La insignia «Pedido sacado» del buscador mira solo el día, no el viaje ({@see salasConPedidoDeHoy()}).
- *  - El paso del pedido no mira los envíos ({@see fabricaEmpezoSinMirarEnvios()}).
- *  - Los avisos al vendedor dicen cosas distintas en «Tus pedidos de hoy», al abrir el pedido y
- *    al abrir la sala ({@see porQueNoCorrigeElVendedor()}, {@see porQueNoAbreElVendedor()} y
- *    {@see porQueNoAbreLaSala()}).
+ * VARIANTE que queda: el paso del pedido no mira los envíos
+ * ({@see fabricaEmpezoSinMirarEnvios()}). No entró en lo aprobado el 30/11/2026.
  */
 final class ReglasPedidoSala
 {
@@ -173,8 +164,8 @@ final class ReglasPedidoSala
 
     /**
      * Lo mismo sin mirar los envíos: solo el estado y el armado. Lo usa el paso del pedido
-     * ({@see PasoPedido}): un pendiente con un envío ya deshecho sigue «Sacado». La parte 3 las
-     * une (el paso del pedido).
+     * ({@see PasoPedido}): un pendiente con un envío ya deshecho sigue «Sacado». Queda así: no
+     * entró en lo aprobado el 30/11/2026.
      */
     public static function fabricaEmpezoSinMirarEnvios(PedidoSala $pedido): bool
     {
@@ -201,87 +192,87 @@ final class ReglasPedidoSala
     // ══════════════════════════════ 5. ya hay pedido de esa sala
 
     /**
-     * El pedido vigente que frena que el vendedor saque otro en la sala: el de hoy, lo haya
-     * sacado quien sea (dos vendedores en la misma sala mandarían dos pedidos a la fábrica), o
-     * el del viaje del vendedor que todavía suma pedidos. Con quién lo sacó. Consulta la base.
+     * La regla única de «ya hay pedido» (P7, Melqui 30/11/2026): el pedido que ya tiene la sala,
+     * de esa fecha o de ese viaje, sin contar `$sinContar`. Con quién lo sacó. Consulta la base.
+     * Sin fecha ni viaje no hay con qué comparar: null.
      *
-     * Lo que volvió a la fábrica no frena: quedó cerrado sin entregarse y, si la sala lo
-     * quiere, se saca otro (27/11/2026); «No se trae», sí. A la oficina sí la frena lo que
-     * volvió ({@see yaHayPedidoParaOficina()}): la parte 3 las une (P7).
+     * Cuenta lo vigente que la sala recibe o va a recibir. Lo que volvió a la fábrica (quedó
+     * cerrado sin entregarse) y lo que «No se trae» nunca frenan, en ninguna pantalla: si la
+     * sala lo quiere, se saca otro. La fecha y el viaje los pone quien pregunta: el vendedor, hoy
+     * y su viaje que todavía suma ({@see yaHayPedidoParaVendedor()} y la insignia
+     * {@see salasConPedidoParaVendedor()}); la oficina que le pone la sala a otro pedido, los de
+     * ese pedido ({@see PedidosOficina}); el enlace de otro pedido de una tienda nueva, solo su
+     * viaje: los de la misma tienda del mismo día se enlazan juntos
+     * ({@see PedidosSala::enlazarTiendaNueva()}).
      */
-    public static function yaHayPedidoParaVendedor(ClienteSucursal $sala, User $usuario): ?PedidoSala
+    public static function yaHayPedido(ClienteSucursal $sala, ?string $fecha, ?int $viaje, ?int $sinContar = null): ?PedidoSala
     {
-        $persona = PedidosSala::persona($usuario);
-        $viajes = app(Viajes::class);
-        $viaje = $persona ? $viajes->abierto($persona) : null;
-        $viajeId = $viaje !== null && $viajes->sigueSumando($viaje) ? $viaje->id : null;
+        if ($fecha === null && $viaje === null) {
+            return null;
+        }
 
-        return self::vigentes(cuentaLoQueVolvio: false)->where('cliente_sucursal_id', $sala->id)
-            ->where(fn (Builder $q) => $q->whereDate('fecha', HoraNegocio::fechaHoy())
-                ->when($viajeId, fn (Builder $q) => $q->orWhere('salida_ruta_id', $viajeId)))
+        return self::cuentan($fecha, $viaje)->where('cliente_sucursal_id', $sala->id)
+            ->when($sinContar, fn (Builder $q, int $id) => $q->whereKeyNot($id))
             ->with('sacadoPor:id,nombre,user_id')->latest('id')->first();
     }
 
     /**
-     * La insignia «Pedido sacado» del buscador: de estas salas, las que ya tienen un pedido
-     * vigente de hoy, sin contar lo que volvió ([sala_id => posición], para `has()`). Consulta
-     * la base. Solo mira el día, no el viaje como {@see yaHayPedidoParaVendedor()}: la parte 3
-     * las une (la insignia del buscador).
+     * El que frena que el vendedor saque otro en la sala: el de hoy, lo haya sacado quien sea
+     * (dos vendedores en la misma sala mandarían dos pedidos a la fábrica), o el de su viaje que
+     * todavía suma pedidos.
+     */
+    public static function yaHayPedidoParaVendedor(ClienteSucursal $sala, User $usuario): ?PedidoSala
+    {
+        return self::yaHayPedido($sala, HoraNegocio::fechaHoy(), self::viajeQueSuma($usuario));
+    }
+
+    /**
+     * La insignia «Pedido sacado» del buscador: de estas salas, las que ya tienen su pedido para
+     * quien busca, con el mismo criterio que el freno ({@see yaHayPedidoParaVendedor()}): de hoy
+     * o de su viaje que todavía suma. [sala_id => posición], para `has()`. Consulta la base.
      *
      * @param  iterable<int>  $salaIds
      * @return Collection<int, int>
      */
-    public static function salasConPedidoDeHoy(iterable $salaIds): Collection
+    public static function salasConPedidoParaVendedor(iterable $salaIds, User $usuario): Collection
     {
-        return self::vigentes(cuentaLoQueVolvio: false)->whereIn('cliente_sucursal_id', $salaIds)
-            ->whereDate('fecha', HoraNegocio::fechaHoy())->pluck('cliente_sucursal_id')->flip();
+        return self::cuentan(HoraNegocio::fechaHoy(), self::viajeQueSuma($usuario))
+            ->whereIn('cliente_sucursal_id', $salaIds)->pluck('cliente_sucursal_id')->flip();
     }
 
     /**
-     * El pedido vigente que ya tiene la sala que la oficina le pone a otro: de ese mismo día o
-     * de su mismo viaje, sin contar el propio. Con quién lo sacó. Consulta la base. Lo que
-     * volvió a la fábrica también frena: la parte 3 las une (P7).
+     * El doble toque de la tienda nueva: el pedido de hoy de quien lo saca, todavía sin sala y
+     * con el mismo nombre ({@see PedidosSala::nombreTienda()}), de los que cuentan como en
+     * {@see yaHayPedido()}. Consulta la base.
      */
-    public static function yaHayPedidoParaOficina(PedidoSala $pedido, ClienteSucursal $sala): ?PedidoSala
+    public static function yaHayTiendaNueva(PersonalRuta $persona, string $nombre): ?PedidoSala
     {
-        return self::vigentes(cuentaLoQueVolvio: true)->where('cliente_sucursal_id', $sala->id)->whereKeyNot($pedido->id)
-            ->where(fn (Builder $q) => $q->whereDate('fecha', $pedido->fecha)
-                ->when($pedido->salida_ruta_id, fn (Builder $q, $viaje) => $q->orWhere('salida_ruta_id', $viaje)))
-            ->with('sacadoPor:id,nombre')->first();
+        return self::cuentan(HoraNegocio::fechaHoy(), null)->where('origen', 'sala')->whereNull('cliente_sucursal_id')
+            ->where('sacado_por_id', $persona->id)->latest('id')->get()
+            ->first(fn (PedidoSala $p) => PedidosSala::nombreTienda($p->sala_nueva_nombre) === PedidosSala::nombreTienda($nombre));
+    }
+
+    /** El viaje del vendedor que todavía suma pedidos, o null. Consulta la base. */
+    private static function viajeQueSuma(User $usuario): ?int
+    {
+        $persona = PedidosSala::persona($usuario);
+        $viajes = app(Viajes::class);
+        $viaje = $persona ? $viajes->abierto($persona) : null;
+
+        return $viaje !== null && $viajes->sigueSumando($viaje) ? $viaje->id : null;
     }
 
     /**
-     * ¿Quien saca el pedido ya sacó hoy el de esa tienda nueva? El doble toque: vigente,
-     * todavía sin sala y con el mismo nombre ({@see PedidosSala::nombreTienda()}). Consulta la
-     * base. Lo que volvió a la fábrica también cuenta: la parte 3 las une (P7).
-     */
-    public static function yaHayTiendaNuevaDelVendedor(PersonalRuta $persona, string $nombre): bool
-    {
-        return self::vigentes(cuentaLoQueVolvio: true)->where('origen', 'sala')->whereNull('cliente_sucursal_id')->where('sacado_por_id', $persona->id)
-            ->whereDate('fecha', HoraNegocio::fechaHoy())->pluck('sala_nueva_nombre')
-            ->contains(fn (?string $n) => PedidosSala::nombreTienda($n) === PedidosSala::nombreTienda($nombre));
-    }
-
-    /**
-     * ¿La sala ya tiene otro pedido vigente en el viaje de este? Al enlazar los demás pedidos
-     * de una tienda nueva ({@see PedidosSala::enlazarTiendaNueva()}): serían dos pedidos de la
-     * sala en el mismo viaje. Sin viaje, no. Consulta la base. Lo que volvió también cuenta,
-     * como para la oficina (P7).
-     */
-    public static function yaHayPedidoEnElViaje(PedidoSala $pedido, ClienteSucursal $sala): bool
-    {
-        return $pedido->salida_ruta_id !== null && self::vigentes(cuentaLoQueVolvio: true)->where('cliente_sucursal_id', $sala->id)
-            ->where('salida_ruta_id', $pedido->salida_ruta_id)->whereKeyNot($pedido->id)->exists();
-    }
-
-    /**
-     * Los pedidos vigentes (todo menos anulado), con o sin lo que volvió a la fábrica.
+     * Los pedidos que cuentan como «el pedido de la sala», de esa fecha o de ese viaje:
+     * vigentes, sin lo que volvió a la fábrica ni lo que «No se trae». Con fecha o viaje.
      *
      * @return Builder<PedidoSala>
      */
-    private static function vigentes(bool $cuentaLoQueVolvio): Builder
+    private static function cuentan(?string $fecha, ?int $viaje): Builder
     {
-        return PedidoSala::vigentes()->when(! $cuentaLoQueVolvio, fn (Builder $q) => $q->where('estado', '!=', EstadoPedidoSala::Volvio->value));
+        return PedidoSala::vigentes()->whereNotIn('estado', [EstadoPedidoSala::Volvio->value, EstadoPedidoSala::NoSeTrae->value])
+            ->where(fn (Builder $q) => $q->when($fecha, fn (Builder $q, string $f) => $q->whereDate('fecha', $f))
+                ->when($viaje, fn (Builder $q, int $v) => $q->orWhere('salida_ruta_id', $v)));
     }
 
     // ══════════════════════════════ 6. el vendedor
@@ -322,56 +313,40 @@ final class ReglasPedidoSala
     }
 
     /**
-     * Por qué quien lo sacó ya no lo corrige, para decírselo en «Tus pedidos de hoy». Null si
-     * no hay un motivo que decir (anulado, o todavía se corrige). Distinto de los avisos al
-     * abrir ({@see porQueNoAbreElVendedor()}): la parte 3 las une (los mensajes del vendedor).
+     * Por qué quien lo sacó ya no lo corrige: un solo aviso por motivo, el mismo en todas sus
+     * pantallas (Melqui, 30/11/2026): «Tus pedidos de hoy», al abrir su pedido, al abrir la sala
+     * ({@see porQueNoSacaOtro()}) y al guardar con una pantalla vieja ({@see PedidosSala}). Null
+     * si no hay un motivo que decir (anulado, o todavía se corrige). Nunca le pide lo que no
+     * puede hacer. `$conCandado`, como en {@see fabricaEmpezo()}.
      */
-    public static function porQueNoCorrigeElVendedor(PedidoSala $pedido): ?string
+    public static function porQueNoCorrigeElVendedor(PedidoSala $pedido, bool $conCandado = false): ?string
     {
         return match (true) {
             ! $pedido->estaVigente() => null,
-            $pedido->estado === EstadoPedidoSala::Volvio => 'Volvió a la fábrica: si la sala lo quiere, sacá otro pedido.',
+            $pedido->estado === EstadoPedidoSala::Volvio => PedidosSala::VOLVIO,
+            $pedido->estado === EstadoPedidoSala::NoSeTrae => PedidosSala::NO_SE_TRAE,
             // En «Terminados» (28/11/2026): la caja está terminada allá, todavía no salió.
-            $pedido->estado === EstadoPedidoSala::Listo => 'Terminado en la fábrica, espera que lo traigan: si cambió algo, avisá a la oficina.',
-            self::fabricaEmpezo($pedido) => 'Ya está en despacho: si cambió algo, avisá a la oficina.',
-            self::sacoElSiguiente($pedido) => 'Ya sacaste otro pedido: este lo corrige la oficina.',
+            $pedido->estado === EstadoPedidoSala::Listo => PedidosSala::TERMINADO,
+            self::fabricaEmpezo($pedido, $conCandado) => PedidosSala::EN_FABRICA,
+            self::sacoElSiguiente($pedido) => PedidosSala::SACASTE_OTRO,
             default => null,
         };
     }
 
     /**
-     * Al abrir su pedido para corregirlo (con una pantalla vieja o volviendo de un error al
-     * guardar): el aviso en vez del 403, o null y decide la policy. Solo si es suyo y vigente.
-     * Acá lo que volvió o está en «Terminados» dice «en despacho», no como en la lista
-     * ({@see porQueNoCorrigeElVendedor()}): la parte 3 las une (los mensajes del vendedor).
+     * La sala (o la tienda nueva `$nombre`) ya tiene su pedido (`$sacado`, de
+     * {@see yaHayPedidoParaVendedor()} o {@see yaHayTiendaNueva()}) y quien la abre o guarda no
+     * saca otro: el aviso, el mismo al abrirla y al guardar. Si lo sacó otro, quién; si es suyo,
+     * el de su motivo ({@see porQueNoCorrigeElVendedor()}), o que lo corrija si todavía puede.
      */
-    public static function porQueNoAbreElVendedor(User $usuario, PedidoSala $pedido): ?string
+    public static function porQueNoSacaOtro(PedidoSala $sacado, string $nombre, User $usuario): string
     {
-        if (! $pedido->estaVigente() || ! self::loSaco($usuario, $pedido)) {
-            return null;
+        if (! self::loSaco($usuario, $sacado)) {
+            return 'El pedido de «'.$nombre.'» ya lo sacó hoy '.($sacado->sacadoPor?->getAttribute('nombre') ?? 'otro vendedor').'.';
         }
 
-        return match (true) {
-            self::fabricaEmpezo($pedido) => self::enDespacho($pedido->nombreSala()),
-            // Ya sacó el de la sala siguiente: desde ahí lo corrige la oficina.
-            self::sacoElSiguiente($pedido) => 'Ya sacaste el pedido de otra sala: este lo corrige la oficina.',
-            default => null,
-        };
-    }
-
-    /**
-     * La sala ya tiene su pedido ({@see yaHayPedidoParaVendedor()}) y quien la abre no lo puede
-     * corregir: el aviso para volver a la búsqueda. Sin «Ya sacaste otro…» ni «Terminado»: la
-     * parte 3 las une (los mensajes del vendedor).
-     */
-    public static function porQueNoAbreLaSala(PedidoSala $sacado, ClienteSucursal $sala): string
-    {
-        return self::fabricaEmpezo($sacado) ? self::enDespacho($sala->nombre) : 'El pedido de «'.$sala->nombre.'» ya está sacado.';
-    }
-
-    private static function enDespacho(string $sala): string
-    {
-        return 'El pedido de «'.$sala.'» ya está en despacho. Si cambió algo, avisá a la oficina.';
+        return self::porQueNoCorrigeElVendedor($sacado) ?? 'El pedido de «'.$nombre.'» ya está sacado'
+            .(self::vendedorPuedeCorregir($usuario, $sacado) ? '. Si cambió algo, corregilo.' : ': si cambió algo, avisá a la oficina.');
     }
 
     // ══════════════════════════════ 7. la oficina
@@ -385,9 +360,8 @@ final class ReglasPedidoSala
      * Tampoco el vendedor ni la PC de pedidos: desde el 28/11/2026 el vendedor tiene
      * `rutas.pedidos.ver` para «Clientes», pero no la oficina. Mientras esté vigente y no haya
      * vuelto a la fábrica (27/11/2026: queda cerrado así y, si la sala lo quiere, se saca otro).
-     * Lo facturado y lo ya mandado lo dicen {@see porQueNoCorrigeLaOficina()} y
-     * {@see porQueNoAnulaLaOficina()}, con un mensaje claro en vez de un 403. El pedido web
-     * también: la parte 3 lo cambia (P8).
+     * Lo facturado, lo ya mandado y el pedido web (P8) lo dicen {@see porQueNoCorrigeLaOficina()}
+     * y {@see porQueNoAnulaLaOficina()}, con un mensaje claro en vez de un 403.
      */
     public static function oficinaPuedeCorregir(User $usuario, PedidoSala $pedido): bool
     {
@@ -400,12 +374,31 @@ final class ReglasPedidoSala
     }
 
     /**
-     * Por qué la oficina no lo corrige, o null: ya se facturó (un CCF de alguno de sus envíos
-     * vigentes: va por nota de crédito) o tiene un CCF en borrador. Con `envios.dte` cargados.
-     * Frena todo el pedido, también lo que falta mandar; a la fábrica solo la frena el envío
-     * facturado ({@see PedidoSalaEnvioPolicy}, {@see PedidosFabrica}): la parte 3 las une (P6).
+     * Por qué la oficina no corrige nada del pedido, o null. Lo facturado no se toca, pero lo que
+     * todavía no salió sí se corrige (P6, 30/11/2026): la frena solo lo que ya está en un CCF
+     * ({@see porQueNoCambiaLaSala()}), y entonces nada más si además ya no queda nada por mandar
+     * (cerrado: sus cantidades ya no se corrigen). Es la misma regla de la fábrica, que solo deja
+     * de tocar el envío facturado ({@see PedidoSalaEnvio::estaFacturado()}). Con `envios.dte`
+     * cargados.
      */
     public static function porQueNoCorrigeLaOficina(PedidoSala $pedido): ?string
+    {
+        return match (true) {
+            // P8 (30/11/2026): el pedido web, pagado y facturado por la tienda, no se corrige ni
+            // se anula acá; como dice la fábrica, se resuelve aparte.
+            $pedido->origen === OrigenPedidoSala::Web => PedidosOficina::PEDIDO_WEB,
+            self::porMandar($pedido) => null,
+            default => self::porQueNoCambiaLaSala($pedido),
+        };
+    }
+
+    /**
+     * Por qué la oficina no le cambia la sala, o null: lo que salió ya está en un CCF (aceptado:
+     * va por nota de crédito; o en borrador: se elimina antes), y el CCF lleva la sala. Un envío
+     * está en un CCF según {@see PedidoSalaEnvio::estaFacturado()}, como para la fábrica. Con
+     * `envios.dte` cargados.
+     */
+    public static function porQueNoCambiaLaSala(PedidoSala $pedido): ?string
     {
         $facturacion = self::facturacion($pedido);
 
@@ -417,12 +410,28 @@ final class ReglasPedidoSala
     }
 
     /**
-     * Por qué la oficina no lo anula, o null: lo de {@see porQueNoCorrigeLaOficina()} o que ya
-     * salió algo (con envíos vigentes se corrige lo que falta). Con `envios.dte` cargados.
+     * Por qué la oficina no lo anula, o null: lo que ya está en un CCF
+     * ({@see porQueNoCambiaLaSala()}) o que ya salió algo (con envíos vigentes se cierra lo que
+     * falta). Con `envios.dte` cargados.
      */
     public static function porQueNoAnulaLaOficina(PedidoSala $pedido): ?string
     {
-        return self::porQueNoCorrigeLaOficina($pedido)
+        return self::porQueNoCorrigeLaOficina($pedido) ?? self::porQueNoCambiaLaSala($pedido)
             ?? ($pedido->envios->whereNull('anulado_en')->isNotEmpty() ? PedidosOficina::CON_ENVIO : null);
+    }
+
+    /**
+     * Por qué la oficina no cierra lo que falta («No mandar lo que falta», P4), o null: lo de
+     * {@see porQueNoCorrigeLaOficina()}, que no salió nada (eso es «Anular») o que ya está
+     * cerrado. Se cierra lo mandado en parte, también el resto que espera en «Terminados»,
+     * como en la fábrica. Con `envios.dte` cargados.
+     */
+    public static function porQueNoCierraLaOficina(PedidoSala $pedido): ?string
+    {
+        return self::porQueNoCorrigeLaOficina($pedido) ?? match (true) {
+            self::enParte($pedido) => null,
+            self::porMandar($pedido) => PedidosOficina::NADA_SALIO,
+            default => PedidosFabrica::CERRADO,
+        };
     }
 }

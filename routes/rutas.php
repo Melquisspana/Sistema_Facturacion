@@ -243,6 +243,9 @@ Route::middleware(['auth', 'permission:rutas.ver'])
             Route::put('{pedido}/corregir', [PedidoSalaController::class, 'guardarCorreccion'])->name('corregir.guardar');
             Route::get('{pedido}/anular', [PedidoSalaController::class, 'confirmarAnular'])->middleware($sinCopia)->name('anular');
             Route::patch('{pedido}/anular', [PedidoSalaController::class, 'anular'])->name('anular.guardar');
+            // «No mandar lo que falta» (30/11/2026), como el de la fábrica. Los mismos permisos.
+            Route::get('{pedido}/no-mandar', [PedidoSalaController::class, 'confirmarNoMandar'])->middleware($sinCopia)->name('no-mandar');
+            Route::patch('{pedido}/no-mandar', [PedidoSalaController::class, 'noMandar'])->name('no-mandar.guardar');
         });
 
         /*

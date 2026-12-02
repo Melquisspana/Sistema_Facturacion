@@ -20,10 +20,14 @@ use Illuminate\Validation\ValidationException;
  *
  *  - Corregir: la sala (si el vendedor se equivocó; la nueva pasa las reglas de sacar pedido)
  *    y las cantidades mientras el pedido siga por mandar. Lo ya mandado no se toca y ninguna
- *    cantidad baja de lo que ya salió; en 0, sale del pedido lo que no se mandó. Dejar cada producto en lo mandado es «lo que falta no
- *    se trae»: el pedido queda mandado.
- *  - Anular: solo sin envíos vigentes. Con algo ya mandado, se corrige lo que falta.
- *  - Nunca si ya se facturó (un CCF de alguno de sus envíos): va por nota de crédito.
+ *    cantidad baja de lo que ya salió; en 0, sale del pedido lo que no se mandó.
+ *  - «No mandar lo que falta» (P4, 30/11/2026): el cierre de la fábrica, con el faltante a la
+ *    vista ({@see noMandarLoQueFalta()}).
+ *  - Anular: solo sin envíos vigentes. Con algo ya mandado, se cierra lo que falta.
+ *  - Lo facturado no se toca, pero lo que todavía no salió sí (P6, 30/11/2026): con un envío
+ *    en un CCF, aunque sea en borrador, la sala no cambia y no se anula (va por nota de
+ *    crédito o eliminando el borrador); lo que falta se sigue corrigiendo y cerrando.
+ *  - El pedido web, nunca (P8, 30/11/2026): se resuelve en «Pedidos web».
  *  - Siempre con motivo, y la auditoría guarda el antes y el después.
  *
  * CANDADOS, como {@see PedidosSala} y {@see PedidosFabrica}: la sala nueva primero (como al
@@ -38,7 +42,13 @@ class PedidosOficina
 
     public const EN_BORRADOR = 'Este pedido ya tiene un CCF en borrador. Eliminá el borrador antes de corregirlo.';
 
-    public const CON_ENVIO = 'Ya salió una parte de este pedido: no se anula. Para que no se traiga lo que falta, tocá «Corregir» y dejá cada producto en lo que ya se mandó.';
+    public const CON_ENVIO = 'Ya salió una parte de este pedido: no se anula. Si lo que falta no se va a mandar, tocá «No mandar lo que falta».';
+
+    /** El pedido web no se corrige ni se anula desde la oficina (P8, 30/11/2026). */
+    public const PEDIDO_WEB = 'Los pedidos web se resuelven en Pedidos web.';
+
+    /** «No mandar lo que falta» de un pedido del que no salió nada: eso es anularlo. */
+    public const NADA_SALIO = 'De este pedido no salió nada: si no va, tocá «Anular».';
 
     public const TODO_EN_CERO = 'Así el pedido queda sin nada. Para eso tocá «Anular» y escribí el motivo.';
 
@@ -46,7 +56,7 @@ class PedidosOficina
 
     public const AUDITORIA_ANULA = 'la oficina anuló el pedido';
 
-    public function __construct(private readonly Viajes $viajes) {}
+    public function __construct(private readonly Viajes $viajes, private readonly PedidosFabrica $fabrica) {}
 
     /**
      * La versión del formulario: la misma de la PC de pedidos (estado, sala, líneas y envíos
@@ -78,10 +88,20 @@ class PedidosOficina
             $estadoAntes = $pedido->estado;
 
             if ($salaNueva !== null && $salaNueva->id !== $pedido->cliente_sucursal_id) {
+                // Lo que ya está en un CCF lleva la sala: no se cambia (P6).
+                if (($porQue = ReglasPedidoSala::porQueNoCambiaLaSala($pedido)) !== null) {
+                    throw ValidationException::withMessages(['pedido' => $porQue]);
+                }
                 $this->exigirSalaParaPedido($pedido, $salaNueva, $sinPedidos);
                 $pedido->update(['cliente_sucursal_id' => $salaNueva->id, 'ruta_id' => $this->viajes->zona($salaNueva)?->id]);
             }
             $quitadas = $this->corregirCantidades($pedido, $datos['cantidades'] ?? []);
+            // Cualquier cambio de la oficina, también solo el de la sala, saca la caja de
+            // «Terminados» (P5, 30/11/2026): la fábrica la revisa e imprime el papel nuevo. Lo
+            // marcado queda; vuelve al estado que dicen sus envíos.
+            if ($pedido->estado === EstadoPedidoSala::Listo) {
+                $pedido->update(['estado' => ReglasPedidoSala::estadoSinListo($pedido)]);
+            }
 
             $pedido->refresh()->load(['sala:id,nombre', 'lineas' => fn ($q) => $q->orderBy('id'), 'lineas.producto:id,nombre']);
             $despues = $this->foto($pedido);
@@ -120,9 +140,30 @@ class PedidosOficina
     }
 
     /**
+     * «No mandar lo que falta» (Melqui, 30/11/2026, P4): lo mismo que el de la fábrica, con el
+     * cierre de {@see PedidosFabrica::cerrarBloqueado()}. El pedido mandado en parte queda
+     * mandado con su faltante a la vista: la F en la hoja, «Cerrados con faltantes», el correo
+     * del día con el motivo, y la fábrica lo reabre. Lo pedido no se toca. Con los permisos,
+     * los candados y la versión de «Corregir»; cuándo se puede, {@see ReglasPedidoSala::porQueNoCierraLaOficina()}.
+     */
+    public function noMandarLoQueFalta(PedidoSala $pedido, string $version, string $motivo, User $usuario): void
+    {
+        Gate::forUser($usuario)->authorize('corregirEnOficina', $pedido);
+
+        DB::transaction(function () use ($pedido, $version, $motivo, $usuario) {
+            $pedido = $this->bloquear($pedido, $usuario, $version);
+            if (($porQue = ReglasPedidoSala::porQueNoCierraLaOficina($pedido)) !== null) {
+                throw ValidationException::withMessages(['pedido' => $porQue]);
+            }
+            $this->fabrica->cerrarBloqueado($pedido, $usuario, trim($motivo));
+        }, 3);
+    }
+
+    /**
      * El pedido bloqueado con sus líneas y envíos (pedido → líneas → envíos, el orden de
      * {@see PedidosFabrica}), y lo que frena antes de cambiar nada: el permiso con la fila
-     * fresca, anulado, facturado y la versión vieja.
+     * fresca, anulado, lo que no deja corregir ({@see ReglasPedidoSala::porQueNoCorrigeLaOficina()})
+     * y la versión vieja.
      */
     private function bloquear(PedidoSala $pedido, User $usuario, string $version): PedidoSala
     {
@@ -160,7 +201,7 @@ class PedidosOficina
         if (in_array($sala->id, $sinPedidos, true)) {
             throw ValidationException::withMessages(['cliente_sucursal_id' => 'En «'.$sala->nombre.'» no se sacan pedidos: elegí otra sala.']);
         }
-        $otro = ReglasPedidoSala::yaHayPedidoParaOficina($pedido, $sala);
+        $otro = ReglasPedidoSala::yaHayPedido($sala, $pedido->fecha->toDateString(), $pedido->salida_ruta_id, $pedido->id);
         if ($otro !== null) {
             throw ValidationException::withMessages(['cliente_sucursal_id' => '«'.$sala->nombre.'» ya tiene su pedido del '.$otro->fecha->format('d/m/Y')
                 .($otro->sacadoPor ? ', de '.$otro->sacadoPor->nombre : '').'. Si es el mismo, anulá uno de los dos.']);
@@ -172,8 +213,7 @@ class PedidosOficina
      * ya mandado: 0 solo en lo que no salió nada (el producto anotado de más, 13/11/2026), y
      * no todo el pedido en 0 (eso es «Anular»). Lo marcado por la PC de pedidos que ya no
      * entra baja a lo que falta, y el estado sigue la regla de {@see PedidosFabrica}: sin nada
-     * por mandar, queda mandado; listo para salir, deja de estarlo (la caja ya no coincide).
-     * Devuelve lo quitado, para el después de la auditoría.
+     * por mandar, queda mandado. Devuelve lo quitado, para el después de la auditoría.
      *
      * @param  array<int|string, string>  $cantidades
      * @return list<array{producto_id: int, producto: ?string, cantidad: string}>
@@ -234,12 +274,10 @@ class PedidosOficina
                 'motivo_no_enviado' => bccomp($pendiente, '0', 4) === 1 ? $linea->motivo_no_enviado : null,
             ]);
         }
-        // Una caja «Listo para salir» con otras cantidades ya no coincide con el pedido: deja de
-        // estar lista y la fábrica la revisa de nuevo (24/11/2026). Pendiente sin envíos; con
-        // envíos, en parte, o mandado si ya no falta nada: sin faltante, a diferencia de «No
-        // mandar lo que falta» de la fábrica (la parte 3 las une, P4). Si solo cambió la sala,
-        // no se llega acá y la caja sigue en «Terminados» (la parte 3 lo cambia, P5).
-        if ($pedido->envios->whereNull('anulado_en')->isNotEmpty() || $pedido->estado === EstadoPedidoSala::Listo) {
+        // Con envíos, en parte, o mandado si ya no falta nada (lo pedido bajó a lo mandado: no
+        // faltó nada). Para cerrar con el faltante está «No mandar lo que falta» (P4). La caja en
+        // «Terminados» sale de ahí en corregir(), con cualquier cambio (P5).
+        if ($pedido->envios->whereNull('anulado_en')->isNotEmpty()) {
             $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido)]);
         }
 

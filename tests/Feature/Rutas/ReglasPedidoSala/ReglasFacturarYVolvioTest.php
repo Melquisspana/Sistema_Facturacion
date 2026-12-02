@@ -16,9 +16,8 @@ use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * Parte 1 del 30/11/2026: pruebas que fijan las reglas de HOY del pedido de sala, antes de
- * juntarlas en un solo módulo (partes 2 y 3). No cambian nada de la aplicación. Lo marcado
- * «posible error» se dejó como funciona hoy para que alguien lo decida.
+ * Parte 1 del 30/11/2026: pruebas que fijan las reglas del pedido de sala, antes de juntarlas
+ * en un solo módulo (partes 2 y 3). El «posible error» de la parte 1 se arregló en la parte 3.
  *
  * Acá, lo que hace la oficina desde «Llegó de pedidos»: «Facturar» y «Volvió a la fábrica», por
  * rol y en cada estado. Facturar va por partes y «Volvió» en un pedido mandado en parte cierra
@@ -158,11 +157,9 @@ class ReglasFacturarYVolvioTest extends TestCase
     }
 
     /**
-     * El pedido web se factura por la tienda, nunca como CCF.
-     *
-     * Posible error: sin sala (como llega de la tienda), «Facturar» dice que la sala «ya no está
-     * en Clientes (la borraron)», en vez del aviso de pedido web. Con la sala que le puso la
-     * oficina (P8), sí dice que es un pedido web.
+     * El pedido web se factura por la tienda, nunca como CCF. Sin sala (como llega de la tienda)
+     * «Facturar» también dice que es un pedido web, no que la sala «la borraron» (el «posible
+     * error» de la parte 1). Con sala, lo mismo.
      */
     public function test_el_pedido_web_no_se_factura_como_ccf(): void
     {
@@ -170,7 +167,7 @@ class ReglasFacturarYVolvioTest extends TestCase
         $this->envioAMano($web, '2');
         $web->update(['estado' => EstadoPedidoSala::Enviado]);
 
-        $this->facturar($web)->assertSessionHasErrors(['pedido' => FacturarPedido::SALA_BORRADA]);
+        $this->facturar($web)->assertSessionHasErrors(['pedido' => FacturarPedido::PEDIDO_WEB]);
         $web->update(['cliente_sucursal_id' => $this->sala->id]);
         $this->facturar($web)->assertSessionHasErrors(['pedido' => FacturarPedido::PEDIDO_WEB]);
         $this->assertSame(0, Dte::count());

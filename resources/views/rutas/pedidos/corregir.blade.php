@@ -22,6 +22,8 @@
         $principal = 'inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700';
         $porMandar = $pedido->estaPorMandar();
         $salaElegida = (int) old('cliente_sucursal_id', $pedido->cliente_sucursal_id);
+        // Lo que ya salió está en un CCF (P6, 30/11/2026): el CCF lleva la sala y no se cambia.
+        $salaFija = \App\Services\Rutas\ReglasPedidoSala::porQueNoCambiaLaSala($pedido);
     @endphp
 
     <div class="py-6 sm:py-8">
@@ -35,6 +37,8 @@
                 <h2 id="sala-titulo" class="text-base font-semibold text-gray-800">Sala</h2>
                 @if ($pedido->esTiendaNueva())
                     <p class="mt-1 text-sm text-gray-600">Es una tienda nueva: su sala se enlaza con «Dar de alta la tienda».</p>
+                @elseif ($salaFija !== null)
+                    <p class="mt-1 text-sm text-gray-600">{{ $pedido->nombreSala() }}. La sala ya no se cambia: lo que salió está en un CCF. {{ $salaFija }}</p>
                 @else
                     <p class="mt-1 text-sm text-gray-600">Si el vendedor se equivocó de sala, buscá la correcta y elegila abajo.</p>
                     <form id="buscar-sala-form" method="GET" action="{{ route('rutas.pedidos.corregir', $pedido) }}" class="mt-3" role="search">
@@ -55,7 +59,7 @@
                 @csrf @method('PUT')
                 <input type="hidden" name="version" value="{{ \App\Services\Rutas\PedidosOficina::version($pedido) }}">
 
-                @unless ($pedido->esTiendaNueva())
+                @unless ($pedido->esTiendaNueva() || $salaFija !== null)
                     <fieldset class="{{ $caja }}">
                         <legend class="sr-only">Sala del pedido</legend>
                         <ul class="divide-y divide-gray-100 rounded-lg border border-gray-200">
@@ -88,7 +92,7 @@
                     <h2 id="productos-titulo" class="text-base font-semibold text-gray-800">Productos</h2>
                     <p class="mt-1 text-xs text-gray-500">
                         {{ $porMandar
-                            ? 'Cambiá lo que pide la sala. No puede quedar en menos de lo que ya se mandó. Para que no se traiga lo que falta, dejalo en lo mandado. Para quitar un producto que no se mandó, poné 0.'
+                            ? 'Cambiá lo que pide la sala. No puede quedar en menos de lo que ya se mandó. Para quitar un producto que no se mandó, poné 0. Si lo que falta no se va a mandar, usá «No mandar lo que falta» en el pedido.'
                             : 'El pedido ya está cerrado: las cantidades ya no se corrigen. Sí se puede cambiar la sala.' }}
                     </p>
                     <ul class="mt-2 divide-y divide-gray-100">

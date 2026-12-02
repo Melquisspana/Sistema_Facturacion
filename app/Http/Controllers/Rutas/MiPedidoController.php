@@ -61,8 +61,8 @@ class MiPedidoController extends Controller
             'preguntarSiSigue' => $viaje !== null && $this->viajes->preguntarSiSigue($viaje, $request->session()->get(Viajes::SESION_SIGUE.$viaje->id)),
             'texto' => $texto,
             'salas' => $salas,
-            // «Pedido sacado»: lo que volvió a la fábrica no cuenta.
-            'sacadas' => $salas === null ? collect() : ReglasPedidoSala::salasConPedidoDeHoy($salas->pluck('id')),
+            // «Pedido sacado»: lo mismo que frena sacar otro (lo que volvió o no se trae no cuenta).
+            'sacadas' => $salas === null ? collect() : ReglasPedidoSala::salasConPedidoParaVendedor($salas->pluck('id'), $request->user()),
             'ritmos' => $salas === null ? [] : $this->ritmos($salas),
             'pedidosHoy' => $pedidosHoy,
         ]);
@@ -109,7 +109,7 @@ class MiPedidoController extends Controller
                 return redirect()->route('rutas.sacar-pedido.edit', $sacado);
             }
 
-            return redirect()->route('rutas.sacar-pedido.index')->with('error', ReglasPedidoSala::porQueNoAbreLaSala($sacado, $sucursal));
+            return redirect()->route('rutas.sacar-pedido.index')->with('error', ReglasPedidoSala::porQueNoSacaOtro($sacado, $sucursal->nombre, $request->user()));
         }
 
         return $this->formulario($request, $sucursal, null);
@@ -214,8 +214,9 @@ class MiPedidoController extends Controller
 
     public function edit(Request $request, PedidoSala $pedido): View|RedirectResponse
     {
-        // Con una pantalla vieja (o volviendo de un error al guardar): un aviso, no un 403.
-        if (($aviso = ReglasPedidoSala::porQueNoAbreElVendedor($request->user(), $pedido)) !== null) {
+        // Con una pantalla vieja (o volviendo de un error al guardar): a quien lo sacó, el aviso
+        // de su motivo, el mismo de «Tus pedidos de hoy», no un 403.
+        if (ReglasPedidoSala::loSaco($request->user(), $pedido) && ($aviso = ReglasPedidoSala::porQueNoCorrigeElVendedor($pedido)) !== null) {
             return redirect()->route('rutas.sacar-pedido.index')->with('error', $aviso);
         }
         Gate::authorize('corregir', $pedido);

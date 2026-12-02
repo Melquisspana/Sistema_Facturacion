@@ -14,6 +14,7 @@ use App\Services\Rutas\FacturarPedido;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\PedidosSala;
+use App\Services\Rutas\ReglasPedidoSala;
 use App\Support\OrdenCompra;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -169,9 +170,14 @@ class PedidoSalaController extends Controller
      * «Corregir»: la sala (con un buscador `?q=` que recarga, como en la tienda nueva) y las
      * cantidades de lo que falta mandar. Lo que se puede, lo dice {@see PedidosOficina}.
      */
-    public function corregir(Request $request, PedidoSala $pedido, PedidosFabrica $fabrica): View
+    public function corregir(Request $request, PedidoSala $pedido, PedidosFabrica $fabrica): View|RedirectResponse
     {
         Gate::authorize('corregirEnOficina', $pedido);
+        $pedido = $this->paraFormulario($pedido, $fabrica);
+        // Lo que no se corrige (el pedido web, o cerrado y facturado): de vuelta con el porqué.
+        if (($porQue = ReglasPedidoSala::porQueNoCorrigeLaOficina($pedido)) !== null) {
+            return redirect()->route('rutas.pedidos.show', $pedido)->with('error', $porQue);
+        }
         $texto = trim((string) ($request->validate(['q' => ['nullable', 'string', 'max:100']])['q'] ?? ''));
         $salas = mb_strlen($texto) >= 2 && ! $pedido->esTiendaNueva()
             ? ClienteSucursal::query()->buscarTexto($texto)->where('activo', true)
@@ -180,7 +186,7 @@ class PedidoSalaController extends Controller
             : collect();
 
         return view('rutas.pedidos.corregir', [
-            'pedido' => $this->paraFormulario($pedido, $fabrica),
+            'pedido' => $pedido,
             'texto' => $texto,
             'salas' => $salas,
         ]);
@@ -195,12 +201,16 @@ class PedidoSalaController extends Controller
             ->with('status', trim('Pedido corregido: «'.$pedido->nombreSala().'».'.($avisos ? ' '.implode(' ', $avisos) : '')));
     }
 
-    /** «Anular»: el motivo y la confirmación. */
-    public function confirmarAnular(PedidoSala $pedido, PedidosFabrica $fabrica): View
+    /** «Anular»: el motivo y la confirmación. Si no se anula, de vuelta al pedido con el porqué. */
+    public function confirmarAnular(PedidoSala $pedido, PedidosFabrica $fabrica): View|RedirectResponse
     {
         Gate::authorize('corregirEnOficina', $pedido);
+        $pedido = $this->paraFormulario($pedido, $fabrica);
+        if (($porQue = ReglasPedidoSala::porQueNoAnulaLaOficina($pedido)) !== null) {
+            return redirect()->route('rutas.pedidos.show', $pedido)->with('error', $porQue);
+        }
 
-        return view('rutas.pedidos.anular', ['pedido' => $this->paraFormulario($pedido, $fabrica)]);
+        return view('rutas.pedidos.anular', ['pedido' => $pedido]);
     }
 
     public function anular(Request $request, PedidoSala $pedido, PedidosOficina $oficina): RedirectResponse
@@ -217,6 +227,38 @@ class PedidoSalaController extends Controller
         $oficina->anular($pedido, $datos['version'], $datos['motivo'], $request->user());
 
         return redirect()->route('rutas.pedidos.show', $pedido)->with('status', 'Pedido de «'.$pedido->nombreSala().'» anulado.');
+    }
+
+    /**
+     * «No mandar lo que falta» (30/11/2026, P4): el motivo, con lo que falta a la vista. Si no
+     * se puede, de vuelta al pedido con el porqué.
+     */
+    public function confirmarNoMandar(PedidoSala $pedido, PedidosFabrica $fabrica): View|RedirectResponse
+    {
+        Gate::authorize('corregirEnOficina', $pedido);
+        $pedido = $this->paraFormulario($pedido, $fabrica);
+        if (($porQue = ReglasPedidoSala::porQueNoCierraLaOficina($pedido)) !== null) {
+            return redirect()->route('rutas.pedidos.show', $pedido)->with('error', $porQue);
+        }
+
+        return view('rutas.pedidos.no-mandar', ['pedido' => $pedido]);
+    }
+
+    public function noMandar(Request $request, PedidoSala $pedido, PedidosOficina $oficina): RedirectResponse
+    {
+        Gate::authorize('corregirEnOficina', $pedido);
+        $datos = $request->validate([
+            'version' => ['required', 'string', 'size:64'],
+            'motivo' => ['required', 'string', 'max:200'],
+        ], [
+            'version.*' => 'Volvé a abrir el pedido y probá de nuevo.',
+            'motivo.required' => 'Escribí por qué no se manda lo que falta.',
+            'motivo.string' => 'Escribí por qué no se manda lo que falta.',
+            'motivo.max' => PedidosFabrica::MOTIVO_LARGO,
+        ]);
+        $oficina->noMandarLoQueFalta($pedido, $datos['version'], $datos['motivo'], $request->user());
+
+        return redirect()->route('rutas.pedidos.show', $pedido)->with('status', 'Lo que falta del pedido de «'.$pedido->nombreSala().'» no se manda.');
     }
 
     /** Con lo que piden los formularios: las líneas con lo mandado, los envíos con su CCF y la versión. */

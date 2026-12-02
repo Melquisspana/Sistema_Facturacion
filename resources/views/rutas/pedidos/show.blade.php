@@ -12,7 +12,8 @@
      misma regla que «Llegó de pedidos», 24/11/2026). Con un borrador abierto no sale y se dice
      por qué: lo nuevo va en ese mismo CCF. Lleva `desde=pedido` para que «Cancelar» vuelva a
      esta ficha. «Corregir» y «Anular» (13/11/2026)
-     solo para quien puede (`corregirEnOficina`) y mientras no se haya facturado. --}}
+     y «No mandar lo que falta» (30/11/2026) solo para quien puede (`corregirEnOficina`) y cuando
+     ReglasPedidoSala lo deja. --}}
 <x-app-layout>
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -35,6 +36,8 @@
         // La oficina corrige o anula (13/11/2026): no si ya se facturó; anular, solo sin envíos vigentes.
         $noSeCorrige = \App\Services\Rutas\ReglasPedidoSala::porQueNoCorrigeLaOficina($pedido);
         $noSeAnula = \App\Services\Rutas\ReglasPedidoSala::porQueNoAnulaLaOficina($pedido);
+        // «No mandar lo que falta» (30/11/2026): lo mandado en parte, como en la fábrica.
+        $noSeCierra = \App\Services\Rutas\ReglasPedidoSala::porQueNoCierraLaOficina($pedido);
     @endphp
 
     <div class="py-6 sm:py-8">
@@ -70,6 +73,10 @@
                             @if ($noSeCorrige === null)
                                 <a href="{{ route('rutas.pedidos.corregir', $pedido) }}"
                                    class="inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">Corregir</a>
+                                @if ($noSeCierra === null)
+                                    <a href="{{ route('rutas.pedidos.no-mandar', $pedido) }}"
+                                       class="inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">No mandar lo que falta</a>
+                                @endif
                                 @if ($noSeAnula === null)
                                     <a href="{{ route('rutas.pedidos.anular', $pedido) }}"
                                        class="inline-flex min-h-11 items-center justify-center rounded-md bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700">Anular</a>

@@ -172,6 +172,11 @@ class PedidosSala
     {
         Gate::forUser($usuario)->authorize('create', PedidoSala::class);
         $personaId = self::persona($usuario)?->id ?? abort(403);
+        // Corrige solo quien lo sacó: el pedido web (sin vendedor) o el de otro, 403 antes que
+        // cualquier aviso del formulario (antes «Escribí el nombre de la tienda»).
+        if ($pedido !== null && ! ReglasPedidoSala::loSaco($usuario, $pedido)) {
+            abort(403);
+        }
         // Antes de la transacción: adentro, lo primero son los candados.
         $sinPedidos = self::salasSinPedidos();
 
@@ -205,7 +210,7 @@ class PedidosSala
                 if ($sala !== null && in_array($sala->id, $sinPedidos, true)) {
                     throw ValidationException::withMessages(['lineas' => self::SALA_SIN_PEDIDOS]);
                 }
-                $sala !== null ? $this->exigirSinSacar($sala, $usuario) : $this->exigirTiendaSinSacar($persona, $campos['sala_nueva_nombre']);
+                $sala !== null ? $this->exigirSinSacar($sala, $usuario) : $this->exigirTiendaSinSacar($persona, $campos['sala_nueva_nombre'], $usuario);
                 $confirmadas = $this->exigirCantidadesConfirmadas($sala, $datos);
                 $viaje = $this->viajes->paraPedido($persona, $sala, $usuario);
                 $pedido = $viaje->pedidos()->create($campos + [
@@ -374,7 +379,7 @@ class PedidosSala
                 if (self::nombreTienda($pedido->sala_nueva_nombre) !== $mismaTienda) {
                     throw ValidationException::withMessages(['pedido' => 'le cambiaron el nombre de la tienda.']);
                 }
-                if (ReglasPedidoSala::yaHayPedidoEnElViaje($pedido, $sala)) {
+                if (ReglasPedidoSala::yaHayPedido($sala, null, $pedido->salida_ruta_id, $pedido->id) !== null) {
                     throw ValidationException::withMessages(['pedido' => '«'.$sala->nombre.'» ya tiene otro pedido en ese viaje.']);
                 }
             }
@@ -398,21 +403,18 @@ class PedidosSala
             return;
         }
 
-        throw ValidationException::withMessages(['lineas' => ReglasPedidoSala::loSaco($usuario, $sacado)
-            ? 'El pedido de «'.$sala->nombre.'» ya está sacado. Si cambió algo, corregilo.'
-            : 'El pedido de «'.$sala->nombre.'» ya lo sacó hoy '.($sacado->sacadoPor?->nombre ?? 'otro vendedor').'.']);
+        throw ValidationException::withMessages(['lineas' => ReglasPedidoSala::porQueNoSacaOtro($sacado, $sala->nombre, $usuario)]);
     }
 
     /**
      * El doble toque en «Guardar pedido» de una tienda nueva: el mismo vendedor, hoy, con un
      * pedido vigente y todavía sin sala del mismo nombre
-     * ({@see ReglasPedidoSala::yaHayTiendaNuevaDelVendedor()}), no crea otro. Con la persona
-     * ya bloqueada.
+     * ({@see ReglasPedidoSala::yaHayTiendaNueva()}), no crea otro. Con la persona ya bloqueada.
      */
-    private function exigirTiendaSinSacar(PersonalRuta $persona, string $nombre): void
+    private function exigirTiendaSinSacar(PersonalRuta $persona, string $nombre, User $usuario): void
     {
-        if (ReglasPedidoSala::yaHayTiendaNuevaDelVendedor($persona, $nombre)) {
-            throw ValidationException::withMessages(['lineas' => 'El pedido de «'.$nombre.'» ya está sacado. Si cambió algo, corregilo.']);
+        if (($sacado = ReglasPedidoSala::yaHayTiendaNueva($persona, $nombre)) !== null) {
+            throw ValidationException::withMessages(['lineas' => ReglasPedidoSala::porQueNoSacaOtro($sacado, $nombre, $usuario)]);
         }
     }
 
@@ -449,7 +451,20 @@ class PedidosSala
         });
     }
 
-    public const EN_FABRICA = 'Este pedido ya está en despacho; ya no se puede corregir. Avisá a la oficina.';
+    /**
+     * Los avisos al vendedor (Melqui, 30/11/2026): uno por motivo, el mismo en «Tus pedidos de
+     * hoy», al abrir su pedido, al abrir la sala y al guardar con una pantalla vieja
+     * ({@see ReglasPedidoSala::porQueNoCorrigeElVendedor()}). Ninguno le pide lo que no puede hacer.
+     */
+    public const EN_FABRICA = 'Ya está en despacho: si cambió algo, avisá a la oficina.';
+
+    public const TERMINADO = 'Terminado en la fábrica, espera que lo traigan: si cambió algo, avisá a la oficina.';
+
+    public const VOLVIO = 'Volvió a la fábrica: si la sala lo quiere, sacá otro pedido.';
+
+    public const NO_SE_TRAE = 'No se trae: si la sala lo quiere, sacá otro pedido.';
+
+    public const SACASTE_OTRO = 'Ya sacaste el pedido de otra sala: este lo corrige la oficina.';
 
     /**
      * Freno del vendedor: si la fábrica ya empezó ({@see ReglasPedidoSala::fabricaEmpezo()}:
@@ -462,7 +477,8 @@ class PedidosSala
     private function exigirSinFabrica(PedidoSala $pedido): void
     {
         if (ReglasPedidoSala::fabricaEmpezo($pedido, conCandado: true)) {
-            throw ValidationException::withMessages(['lineas' => self::EN_FABRICA]);
+            // El aviso de su motivo, el mismo de sus pantallas (volvió, en «Terminados», en despacho…).
+            throw ValidationException::withMessages(['lineas' => ReglasPedidoSala::porQueNoCorrigeElVendedor($pedido, conCandado: true) ?? self::EN_FABRICA]);
         }
     }
 
