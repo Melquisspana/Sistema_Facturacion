@@ -289,6 +289,32 @@ class TiendaNuevaTest extends TestCase
             ->assertSessionHas('status', fn (string $s) => str_contains($s, 'Ojo: «Sala de prueba Sur» ya tiene otro pedido del 09/11/2026, de Otro vendedor de prueba.'));
     }
 
+    /**
+     * Como toda la regla única, el «Ojo» mira la fecha y también el viaje (02/12/2026): en un
+     * viaje de varios días, la sala ya tenía su pedido del día anterior. Dice la fecha de ese.
+     */
+    public function test_el_ojo_avisa_si_la_sala_ya_tiene_pedido_en_el_mismo_viaje(): void
+    {
+        $norte = $this->salaDePrueba();
+        $viaje = SalidaRuta::create([
+            'ruta_id' => $this->ruta->id, 'fecha_inicio' => '2026-11-08', 'estado' => EstadoSalidaRuta::EnCurso,
+            'proposito' => PropositoSalida::Ambos, 'automatica' => true, 'suma_pedidos' => true, 'created_by' => $this->vendedor->id,
+        ]);
+        PedidoSala::create([
+            'cliente_sucursal_id' => $norte->id, 'salida_ruta_id' => $viaje->id, 'sacado_por_id' => PersonalRuta::create(['nombre' => 'Otro vendedor de prueba'])->id,
+            'registrado_por' => $this->vendedor->id, 'fecha' => '2026-11-08', 'estado' => EstadoPedidoSala::Registrado,
+        ]);
+        $tienda = $this->pedidoConEnvio();
+        $tienda->update(['salida_ruta_id' => $viaje->id]);
+        $this->actingAs($this->oficina);
+
+        $this->post(route('facturacion.pedidos.tienda.enlazar', $tienda), ['cliente_sucursal_id' => $norte->id])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', fn (string $s) => str_contains($s, 'Ojo: «Sala de prueba Norte» ya tiene otro pedido del 08/11/2026, de Otro vendedor de prueba.'));
+        // Solo avisa: el enlace se hace igual.
+        $this->assertSame($norte->id, $tienda->refresh()->cliente_sucursal_id);
+    }
+
     public function test_no_se_enlaza_dos_veces_ni_a_una_sala_inactiva_ni_un_pedido_anulado(): void
     {
         $pedido = $this->pedidoConEnvio();

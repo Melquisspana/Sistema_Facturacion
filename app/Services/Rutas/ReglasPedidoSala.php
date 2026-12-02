@@ -203,7 +203,7 @@ final class ReglasPedidoSala
      * {@see salasConPedidoParaVendedor()}); la oficina que le pone la sala a otro pedido, los de
      * ese pedido ({@see PedidosOficina}); el enlace de otro pedido de una tienda nueva, solo su
      * viaje: los de la misma tienda del mismo día se enlazan juntos
-     * ({@see PedidosSala::enlazarTiendaNueva()}), y el «Ojo» que avisa después, solo la fecha y
+     * ({@see PedidosSala::enlazarTiendaNueva()}), y el «Ojo» que avisa después, los de ese pedido
      * sin contar los que se enlazaron juntos (TiendaNuevaController::listo(); no frena); la
      * fábrica que reabre un «No se trae», los de ese pedido ({@see PedidosFabrica::reabrir()}).
      *

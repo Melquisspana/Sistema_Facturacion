@@ -64,10 +64,10 @@ class TiendaNuevaController extends Controller
      * El aviso al volver a facturar, también desde el alta de la sala en Clientes, con lo que
      * devuelve {@see PedidosSala::enlazarTiendaNueva()}: los otros pedidos de la tienda que se
      * enlazaron con él y los que quedaron afuera, con el motivo. Si la sala ya tenía su pedido
-     * ese día (fuera de los de esta tienda), lo dice: dos vendedores pudieron escribir la misma
-     * tienda con nombres distintos. Cuenta con la regla única ({@see ReglasPedidoSala::yaHayPedido()}):
-     * lo que volvió a la fábrica y lo que «No se trae» no avisan. Solo avisa; facturar o no, lo
-     * decide la oficina.
+     * ese día o en ese viaje (fuera de los de esta tienda), lo dice, con la fecha de ese: dos
+     * vendedores pudieron escribir la misma tienda con nombres distintos. Cuenta con la regla
+     * única ({@see ReglasPedidoSala::yaHayPedido()}): lo que volvió a la fábrica y lo que «No se
+     * trae» no avisan. Solo avisa; facturar o no, lo decide la oficina.
      *
      * @param  array{pedido: PedidoSala, enlazados: Collection<int, PedidoSala>, afuera: list<string>}  $enlace
      */
@@ -76,7 +76,7 @@ class TiendaNuevaController extends Controller
         ['pedido' => $pedido, 'enlazados' => $enlazados, 'afuera' => $afuera] = $enlace;
         $sala = $pedido->sala;
         $otro = $sala instanceof ClienteSucursal
-            ? ReglasPedidoSala::yaHayPedido($sala, $pedido->fecha->toDateString(), null, $enlazados->pluck('id')->push($pedido->id)->all())
+            ? ReglasPedidoSala::yaHayPedido($sala, $pedido->fecha->toDateString(), $pedido->salida_ruta_id, $enlazados->pluck('id')->push($pedido->id)->all())
             : null;
         $n = $enlazados->count();
 
@@ -84,7 +84,7 @@ class TiendaNuevaController extends Controller
             .($n === 0 ? '' : ($n === 1 ? ' También quedó enlazado 1 pedido más' : ' También quedaron enlazados '.$n.' pedidos más')
                 .' de «'.$pedido->sala_nueva_nombre.'»: N.º '.$enlazados->pluck('id')->join(', ', ' y ').'.')
             .($afuera === [] ? '' : ' No se enlazaron: '.implode(' ', $afuera).' Revisalos en Pedidos.')
-            .($otro === null ? '' : ' Ojo: «'.$sala->nombre.'» ya tiene otro pedido del '.$pedido->fecha->format('d/m/Y')
+            .($otro === null ? '' : ' Ojo: «'.$sala->nombre.'» ya tiene otro pedido del '.$otro->fecha->format('d/m/Y')
                 .($otro->sacadoPor ? ', de '.$otro->sacadoPor->nombre : '').'. Revisá que no sea el mismo antes de facturar los dos.');
     }
 }
