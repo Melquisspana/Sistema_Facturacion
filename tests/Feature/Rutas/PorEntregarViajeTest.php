@@ -532,6 +532,38 @@ class PorEntregarViajeTest extends TestCase
         $this->assertStringContainsString('href="'.route('rutas.por-entregar.hoja', $conHoja).'"', $html);
     }
 
+    public function test_terminar_el_dia_abre_el_pdf_de_cada_dia_en_otra_ventana_y_lo_comparte(): void
+    {
+        $this->sacar('San Miguel', $this->personaAna, $this->ana);
+        $this->entregar($this->ana, $this->ccf($this->salas['San Miguel'], '142.00'));
+        $this->travelTo('2026-11-12 09:00:00');
+        $this->entregar($this->ana, $this->ccf($this->salas['San Miguel'], '20.00'), 'cheque');
+
+        // Hoy y el día anterior de la lista: cada uno con «Ver PDF» y «Compartir».
+        $html = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia'))->assertOk()->getContent();
+        $dias = [
+            '12/11/2026' => [route('rutas.mi-salida.dia.pdf'), 'dia-2026-11-12-ana-ficticia.pdf'],
+            '10/11/2026' => [route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']), 'dia-2026-11-10-ana-ficticia.pdf'],
+        ];
+        foreach ($dias as $dia => [$url, $archivo]) {
+            $this->assertStringContainsString('href="'.e($url).'" target="_blank" rel="noopener"', $html);
+            $this->assertStringContainsString('Ver PDF<span class="sr-only"> del día '.$dia.'</span>', $html);
+            $this->assertStringContainsString('<span class="sr-only"> el día '.$dia.'</span>', $html);
+            $this->assertStringContainsString("'".$archivo."'", $html);
+        }
+        $this->assertSame(2, preg_match_all('/x-data="compartirPdf\([^"]*\)"/u', $html));
+        $this->sinDescargas($html);
+
+        // Mirando un día anterior, su PDF también.
+        $this->get(route('rutas.mi-salida.dia', ['fecha' => '2026-11-10']))->assertOk()
+            ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10'])).'" target="_blank" rel="noopener"', false)
+            ->assertSee('Compartir');
+
+        // El PDF se abre en el navegador: «Ver PDF» lo muestra y «Compartir» lo baja de ahí.
+        $pdf = $this->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']))->assertOk();
+        $this->assertStringStartsWith('inline;', (string) $pdf->headers->get('Content-Disposition'));
+    }
+
     public function test_un_dia_solo_con_gastos_tambien_cuenta_como_dia_con_movimiento(): void
     {
         $viaje = $this->sacar('San Miguel', $this->personaAna, $this->ana)->salida;
