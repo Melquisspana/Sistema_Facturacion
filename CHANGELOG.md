@@ -8,6 +8,44 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.02] - 2026-12-02
+
+Montos de Planilla y de Facturación que no cuadraban (#480, #482), dos arreglos de Cobros (#483) y las reglas del pedido de sala en un solo lugar, con los cambios aprobados (#481, #484). Sin migraciones ni cambios de permisos.
+
+### Agregado
+
+- Rutas: la oficina tiene «No mandar lo que falta» en el detalle del pedido, con su motivo. Es el mismo cierre de la fábrica: lo que falta queda a la vista (la F en la hoja, «Cerrados con faltantes» y el correo del día) y la fábrica lo puede reabrir (#484).
+
+### Cambiado
+
+- Planilla: «Generar» desde Preparar ya no confirma en un clic. Muestra «Se va a generar» con el total que calcula el sistema y, si algo cambió mientras tanto, no genera y avisa el total nuevo (#480).
+- Rutas, pedido de sala (#481, #484):
+  - las reglas del pedido quedan en un solo lugar;
+  - cualquier cambio de la oficina saca el pedido de «Terminados», y la fábrica imprime el papel nuevo;
+  - con un envío ya en un CCF, la oficina no cambia la sala ni anula, pero sigue corrigiendo y cerrando lo que falta;
+  - lo que volvió a la fábrica o «No se trae» ya no impide sacar otro pedido para la sala;
+  - los pedidos web no se corrigen ni se anulan desde la oficina: se resuelven en Pedidos web;
+  - el vendedor ve un solo aviso por motivo en todas sus pantallas.
+- Excel de la contadora y paquete mensual: el «Subtotal gravado» es la base neta de descuento, y en los totales las notas de crédito restan (#482).
+
+### Corregido
+
+- Planilla (#480):
+  - la renta se calcula sobre el ISSS y la AFP que de verdad se descuentan, también si se corrigieron a mano;
+  - el adelanto con el pago revertido ya no cuenta como deuda.
+- Facturación (#482):
+  - Factura con exento y descuento global: el JSON ya no resta dos veces el descuento del exento;
+  - exportación con descuento global: `totalGravada` es la suma de los ítems y cuadra con la regla de Hacienda;
+  - el PDF y la pantalla de la Factura muestran los mismos números que el JSON;
+  - la tarjeta de totales explica el $0.00 de retención en las notas de crédito cuyo CCF retuvo.
+- Cobros (#483):
+  - la nota de crédito que el cliente ya descontó en el pago neto del CCF no vuelve al próximo PPQ ni sale como no descontada en el Excel;
+  - el TXT de pagos subido en la ficha del lote PPQ también queda registrado en Facturas por cobrar.
+- Rutas (#484):
+  - lo que volvió a la fábrica ya no dice «en despacho»;
+  - el vendedor no puede corregir un pedido web;
+  - «Facturar» un pedido web sin sala dice que es web.
+
 ## [2026.12.01] - 2026-12-01
 
 El correo del día con solo dos PDF y legible en el celular (#477), y la app del teléfono que se pone al día sola después de una subida (#478). También entran las pruebas de las reglas del pedido de sala (#474), que no cambian nada del sistema. Sin migraciones ni cambios de permisos. `compose.yaml` le pasa `APP_IMAGE_TAG` al contenedor web.
