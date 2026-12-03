@@ -491,6 +491,47 @@ class PorEntregarViajeTest extends TestCase
         $this->assertSame(14200, app(DiaVendedor::class)->resumen($this->personaAna, $this->ana, '2026-11-10')['efectivo']);
     }
 
+    // ---------------------------------------------------------------- el PDF en el iPhone
+
+    /**
+     * En el iPhone, sobre todo con el sistema instalado como app, el PDF descargado se abría a
+     * pantalla completa sin forma de guardarlo, mandarlo ni volver (Melqui, 03/12/2026). Como en
+     * Clientes: «Ver PDF» en una ventana aparte y «Compartir», que abre el menú del teléfono.
+     */
+    private function sinDescargas(string $html): void
+    {
+        $this->assertDoesNotMatchRegularExpression('/<a\s[^>]*\bdownload\b/', $html);
+        // El código de «Compartir» va una sola vez por página, aunque haya varios botones.
+        $this->assertSame(1, substr_count($html, "Alpine.data('compartirPdf'"));
+        // Sin JavaScript «Compartir» no se ve: lleva x-cloak y el layout del vendedor lo esconde.
+        $this->assertStringContainsString('<button type="button" x-cloak @click="compartir()"', $html);
+        $this->assertStringContainsString('[x-cloak] { display: none !important; }', $html);
+    }
+
+    public function test_por_entregar_abre_el_pdf_del_ccf_en_otra_ventana_y_lo_comparte(): void
+    {
+        $conHoja = $this->facturado($this->sacar('San Miguel', $this->personaAna, $this->ana));
+        $suelto = $this->ccf($this->salas['Santa Ana']);
+
+        $respuesta = $this->actingAs($this->ana)->get(route('rutas.por-entregar.index', ['ver' => 'todas']))->assertOk()
+            // Con pedido: la hoja para firmar y, debajo, los dos del PDF.
+            ->assertSeeInOrder(['Sala de prueba Oriente', 'Hoja para firmar', 'Ver PDF', 'Compartir', 'Sala de prueba Occidente', 'Ver PDF', 'Compartir'])
+            ->assertDontSee('PDF del CCF');
+        $html = $respuesta->getContent();
+        foreach ([$conHoja, $suelto] as $dte) {
+            $this->assertStringContainsString('href="'.route('rutas.por-entregar.pdf', $dte).'" target="_blank" rel="noopener"', $html);
+            $this->assertStringContainsString('Ver PDF<span class="sr-only"> del CCF '.$dte->numero_control.'</span>', $html);
+            $this->assertStringContainsString('<span class="sr-only"> el CCF '.$dte->numero_control.'</span>', $html);
+            // El archivo que se comparte se llama como en Clientes.
+            $this->assertStringContainsString("'CCF-".$dte->numero_control.".pdf'", $html);
+        }
+        $this->assertSame(2, preg_match_all('/x-data="compartirPdf\([^"]*\)"/u', $html));
+        $this->sinDescargas($html);
+        // Solo el CCF que salió de un pedido lleva la hoja.
+        $this->assertSame(1, substr_count($html, 'Hoja para firmar<span class="sr-only"> del CCF '));
+        $this->assertStringContainsString('href="'.route('rutas.por-entregar.hoja', $conHoja).'"', $html);
+    }
+
     public function test_un_dia_solo_con_gastos_tambien_cuenta_como_dia_con_movimiento(): void
     {
         $viaje = $this->sacar('San Miguel', $this->personaAna, $this->ana)->salida;

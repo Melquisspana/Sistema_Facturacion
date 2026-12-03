@@ -300,7 +300,7 @@ class PalabrasRutasTest extends TestCase
     {
         $dte = $this->facturado($this->sacar($this->sala));
         $this->actingAs($this->ana)->get(route('rutas.por-entregar.index'))->assertOk()
-            ->assertSeeInOrder(['<h3', 'Sala de prueba Oriente', '</h3>', 'Cliente de prueba', 'Hoja para firmar', 'PDF del CCF'], false)
+            ->assertSeeInOrder(['<h3', 'Sala de prueba Oriente', '</h3>', 'Cliente de prueba', 'Hoja para firmar', 'Ver PDF', 'Compartir'], false)
             ->assertSee(now()->format('d/m/Y'))
             ->assertDontSee('Descargar PDF');
 

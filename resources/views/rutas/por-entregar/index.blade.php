@@ -2,7 +2,8 @@
      para el celular del vendedor. Desde el 10/11/2026, con su viaje en curso, arriba elige
      «Este viaje», «Toda la zona» o «Todas»; al entregar dice cómo le pagaron. Arriba,
      pastillas para mirar una zona (?ruta=, no guarda nada). Cada tarjeta lleva la sala de
-     título, la hoja para firmar (si salió de un pedido) y el PDF del CCF, y
+     título, la hoja para firmar (si salió de un pedido) y el PDF del CCF («Ver PDF» y
+     «Compartir» desde el 03/12/2026), y
      marca «Entregado» o «No se pudo entregar»: el sistema elige el viaje o arma la salida
      (App\Services\Rutas\PorEntregar). Una sala sin zona se entrega igual. Lo marcado hoy
      queda abajo, con «Deshacer». Desde el 12/11/2026 toda tarjeta pregunta «¿Quién lo
@@ -116,19 +117,20 @@
                         <p class="text-sm text-gray-600 dark:text-paper-300">{{ $dte->fecha_emision?->format('d/m/Y') }}</p>
                         <p class="text-sm font-semibold text-gray-800 dark:text-paper-100">${{ number_format((float) $dte->total_pagar, 2) }}</p>
                     </div>
-                    {{-- Los dos botones, del mismo ancho y a la misma altura; el del PDF solo, a todo el ancho. --}}
-                    <div class="mt-2 grid {{ $pedidoDte ? 'grid-cols-2' : 'grid-cols-1' }} gap-2">
-                        @if ($pedidoDte)
-                            <a href="{{ route('rutas.por-entregar.hoja', $dte) }}" target="_blank" rel="noopener"
-                               class="inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-3 text-center text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-ink-500 dark:bg-ink-800 dark:text-paper-100">
-                                Hoja para firmar<span class="sr-only"> del CCF {{ $dte->numero_control }}</span>
-                            </a>
-                        @endif
-                        <a href="{{ route('rutas.por-entregar.pdf', $dte) }}" download
-                           class="inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-3 text-center text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-ink-500 dark:bg-ink-800 dark:text-paper-100">
-                            PDF del CCF<span class="sr-only"> {{ $dte->numero_control }}</span>
+                    {{-- Los botones del CCF (03/12/2026), todos secundarios y de 44 px de alto. Con pedido,
+                         «Hoja para firmar» va arriba, sola y a todo el ancho; debajo, «Ver PDF» y
+                         «Compartir», mitad y mitad (x-rutas.compartir-pdf, el mismo de Clientes). Sin
+                         pedido, solo esos dos. Los tres en una fila no entran a 375 px sin partir
+                         «Hoja para firmar» en dos renglones. El PDF ya no se descarga: en el iPhone se
+                         abría sin forma de guardarlo ni mandarlo. --}}
+                    @if ($pedidoDte)
+                        <a href="{{ route('rutas.por-entregar.hoja', $dte) }}" target="_blank" rel="noopener"
+                           class="mt-2 flex min-h-11 w-full items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-center text-sm font-medium text-gray-700 hover:bg-gray-50">
+                            Hoja para firmar<span class="sr-only"> del CCF {{ $dte->numero_control }}</span>
                         </a>
-                    </div>
+                    @endif
+                    <x-rutas.compartir-pdf class="mt-2" :url="route('rutas.por-entregar.pdf', $dte)" :archivo="'CCF-'.$dte->numero_control.'.pdf'"
+                        :titulo="'CCF '.$corto($dte).' · '.($dte->clienteSucursal?->nombre ?? 'Sala sin identificar')" :que="'CCF '.$dte->numero_control" />
                     @endif
                     @if ($planificada)
                         <p class="mt-3 text-sm text-gray-600 dark:text-paper-300">Va en {{ $camino->salida->conArticulo() }}, que quedó programada y ya no sale: pedile a la oficina que la cancele.</p>

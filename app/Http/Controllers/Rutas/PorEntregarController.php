@@ -272,12 +272,15 @@ class PorEntregarController extends Controller
 
     /**
      * El PDF, solo de un CCF de la lista: cualquier otro documento da 404, también la factura
-     * del pedido web (lleva los datos del comprador y el vendedor no la necesita).
+     * del pedido web (lleva los datos del comprador y el vendedor no la necesita). En el
+     * navegador (`inline`), como en Clientes: «Ver PDF» lo abre en una ventana aparte y
+     * «Compartir» lo baja de acá. Como adjunto, el iPhone lo abría sin forma de guardarlo ni
+     * mandarlo (03/12/2026).
      */
     public function pdf(Dte $dte, DtePdfService $pdf): Response
     {
         abort_if($this->entregas->porEntregar($dte->id)->isEmpty(), 404);
 
-        return $pdf->pdf($dte)->download($pdf->nombre($dte));
+        return $pdf->pdf($dte)->stream($pdf->nombre($dte));
     }
 }
