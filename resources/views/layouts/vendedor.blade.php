@@ -18,7 +18,10 @@
         window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
     </script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    {{-- x-cloak como en los otros layouts (03/12/2026): lo que solo anda con Alpine, como
+         «Compartir» de x-rutas.compartir-pdf, no se ve sin JavaScript ni antes de que arranque. --}}
     <style>
+        [x-cloak] { display: none !important; }
         :where(a, button, input, summary):focus-visible { outline: 3px solid #16a34a; outline-offset: 3px; }
     </style>
 </head>
