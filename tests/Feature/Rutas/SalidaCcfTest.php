@@ -91,10 +91,13 @@ class SalidaCcfTest extends TestCase
         $oficina = User::factory()->create(['activo' => true])->assignRole('facturacion');
         $url = route('rutas.salidas.ccf', [$salida, $entrega]);
 
-        $this->actingAs($oficina)->get(route('rutas.salidas.show', $salida))->assertOk()->assertSee('href="'.$url.'"', false);
+        $html = $this->actingAs($oficina)->get(route('rutas.salidas.show', $salida))->assertOk()->getContent();
+        // Se abre en otra ventana, nunca como descarga: en el iPhone, con el sistema instalado
+        // como app, un PDF descargado queda a pantalla completa sin forma de mandarlo ni volver.
+        $this->assertSame(2, substr_count($html, 'href="'.$url.'" target="_blank" rel="noopener"'));
+        $this->assertDoesNotMatchRegularExpression('/<a\s[^>]*\bdownload\b/', $html);
         $respuesta = $this->actingAs($oficina)->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
-        // Se descarga, no se abre en el navegador (pedido de los vendedores).
-        $this->assertStringStartsWith('attachment;', (string) $respuesta->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('inline;', (string) $respuesta->headers->get('Content-Disposition'));
 
         // Otro CCF que no va en esa salida: 404.
         $otra = $this->salida($this->persona);
