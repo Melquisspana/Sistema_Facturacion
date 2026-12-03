@@ -8,9 +8,10 @@
 
      - «Ver PDF» lo abre en una ventana aparte (target="_blank"), que en el iPhone trae su botón
        de compartir y se cierra para volver. La ruta responde `inline`, no como adjunto.
-     - «Compartir» baja el PDF de la misma ruta y abre el menú de compartir del teléfono
-       (navigator.share con el archivo: Guardar en Archivos, Drive, WhatsApp); donde no se puede
-       compartir (Android, la computadora), lo descarga, como antes.
+     - «Compartir» baja el PDF de la misma ruta y abre el menú de compartir del aparato
+       (navigator.share con el archivo: Guardar en Archivos, Drive, WhatsApp). No solo en el
+       iPhone: Chrome en Android y Chrome o Edge en la computadora también comparten archivos y
+       abren su menú. Solo donde no se puede compartir (Firefox, por ejemplo) lo descarga.
 
      Alpine escrito acá (el JS de producción no se recompila), registrado una sola vez por página
      (@once). El <script> queda en el cuerpo y corre mientras se lee la página, antes que app.js
