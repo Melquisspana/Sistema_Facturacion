@@ -16,8 +16,9 @@
      (@once). El <script> queda en el cuerpo y corre mientras se lee la página, antes que app.js
      (módulo, diferido), así que `alpine:init` se escucha antes de que Alpine arranque. Si el
      teléfono ya no deja compartir después de bajarlo (Safari pide el toque fresco), el archivo
-     queda listo y se pide tocar otra vez. Si se cerró la sesión o el PDF ya no está, lo dice; sin
-     señal, también. Los avisos van en cajas que siempre están (role="alert" el error,
+     queda listo y se pide tocar otra vez. Si se cerró la sesión (401) lo dice; si el PDF ya no
+     está o la ruta redirige (un día que ya no se puede abrir), pide recargar y la página dice
+     por qué; sin señal, también lo dice. Los avisos van en cajas que siempre están (role="alert" el error,
      role="status" el «tocá otra vez»), así el lector de pantalla los lee al cambiar. Sin
      JavaScript «Compartir» no se ve (x-cloak) y «Ver PDF» anda igual.
 
@@ -56,18 +57,20 @@
                     try {
                         let respuesta;
                         try {
-                            respuesta = await fetch(url, { credentials: 'same-origin' });
+                            {{-- Como version-nueva: con X-Requested-With, la sesión cerrada contesta 401 en
+                                 vez de mandar a la página de entrar; y sin seguir redirecciones, porque la de
+                                 un día que ya no se puede abrir lleva el motivo para la página y seguirla lo gastaría. --}}
+                            respuesta = await fetch(url, { credentials: 'same-origin', redirect: 'manual', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
                         } catch (sinSenal) {
                             this.error = 'No se pudo traer el PDF. Revisá la señal y probá de nuevo.';
                             return;
                         }
-                        {{-- Con la sesión vencida, la respuesta es la página de entrar (HTML), no el PDF. --}}
-                        const esPdf = (respuesta.headers.get('Content-Type') || '').includes('pdf');
-                        if (respuesta.redirected || [401, 403, 419].includes(respuesta.status) || (respuesta.ok && ! esPdf)) {
+                        if ([401, 403, 419].includes(respuesta.status)) {
                             this.error = 'Se cerró la sesión. Volvé a entrar y probá de nuevo.';
                             return;
                         }
-                        if (! respuesta.ok) {
+                        {{-- Una redirección o algo que no es el PDF nunca se comparte; al recargar, la página dice por qué. --}}
+                        if (respuesta.type === 'opaqueredirect' || ! respuesta.ok || ! (respuesta.headers.get('Content-Type') || '').includes('pdf')) {
                             this.error = 'Ese PDF ya no está. Recargá la página.';
                             return;
                         }

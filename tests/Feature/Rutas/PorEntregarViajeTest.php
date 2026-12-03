@@ -585,6 +585,31 @@ class PorEntregarViajeTest extends TestCase
         $this->assertStringContainsString('dia-2026-11-10-ana-ficticia.pdf', (string) $pdf->headers->get('Content-Disposition'));
     }
 
+    /**
+     * «Compartir» baja el PDF con fetch. Si el día ya no se puede abrir (la página quedó abierta
+     * de un día para otro), el servidor redirige con el motivo: el fetch no sigue esa redirección,
+     * así el motivo sale al recargar y no se le dice que se cerró la sesión. Con la sesión
+     * cerrada, el servidor contesta 401 en vez de mandar a la página de entrar, y ahí sí lo dice.
+     */
+    public function test_compartir_distingue_la_sesion_cerrada_del_dia_que_ya_no_se_puede_abrir(): void
+    {
+        $html = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia'))->assertOk()->getContent();
+        // Así pide el PDF el componente (solo su script: el layout tiene otro fetch): sin seguir
+        // redirecciones y avisando que lo pide la página.
+        $this->assertSame(1, preg_match("/Alpine\.data\('compartirPdf'.*?<\/script>/su", $html, $script));
+        $this->assertStringContainsString("fetch(url, { credentials: 'same-origin', redirect: 'manual', headers: { 'X-Requested-With': 'XMLHttpRequest' } })", $script[0]);
+        // El Accept del fetch, que no lo cambia: */*.
+        $comoCompartir = ['X-Requested-With' => 'XMLHttpRequest', 'Accept' => '*/*'];
+
+        // Un día que ya pasó de los 15: redirige, y el motivo queda para cuando recargue.
+        $this->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-10-25']), $comoCompartir)
+            ->assertRedirect(route('rutas.mi-salida.dia'));
+        $this->get(route('rutas.mi-salida.dia'))->assertOk()->assertSee('Ese día no se puede abrir');
+
+        auth()->logout();
+        $this->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']), $comoCompartir)->assertUnauthorized();
+    }
+
     public function test_un_dia_solo_con_gastos_tambien_cuenta_como_dia_con_movimiento(): void
     {
         $viaje = $this->sacar('San Miguel', $this->personaAna, $this->ana)->salida;
