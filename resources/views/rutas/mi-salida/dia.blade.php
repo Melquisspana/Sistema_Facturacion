@@ -96,8 +96,9 @@
 
     {{-- El PDF del día: «Ver PDF» en una ventana aparte y «Compartir» (03/12/2026, como en
          Clientes). En el iPhone, abierto en la misma ventana de la app, quedaba trabado sin
-         forma de guardarlo, mandarlo ni volver. --}}
-    <x-rutas.compartir-pdf class="mt-4" :url="route('rutas.mi-salida.dia.pdf', $esHoy ? [] : ['fecha' => $fecha])"
+         forma de guardarlo, mandarlo ni volver. Lleva la fecha también hoy: si la página queda
+         abierta de un día para otro, el PDF que se comparte es el de este día y con su nombre. --}}
+    <x-rutas.compartir-pdf class="mt-4" :url="route('rutas.mi-salida.dia.pdf', ['fecha' => $fecha])"
         :archivo="\App\Services\Rutas\DiaVendedor::nombrePdf($persona, $fecha)" :titulo="'Resumen del día '.$diaCorto($fecha)" :que="'día '.$diaCorto($fecha)" />
     <p class="mt-3 {{ $gris }}">El PDF lleva lo entregado, lo que no se pudo, lo cobrado y tus gastos. Con él entregás a la oficina el efectivo, los cheques y los quedan, y lo firman los dos.</p>
 

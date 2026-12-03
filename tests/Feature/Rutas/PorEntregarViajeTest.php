@@ -396,7 +396,7 @@ class PorEntregarViajeTest extends TestCase
             ->assertSee('2 facturas, $310.80')
             ->assertSee('¿Mañana seguís en la misma zona?')
             ->assertSee('action="'.route('rutas.mi-salida.terminar-dia', $viaje).'"', false)
-            ->assertSee('href="'.route('rutas.mi-salida.dia.pdf').'"', false);
+            ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10'])).'"', false);
 
         $pdf = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia.pdf'));
         $pdf->assertOk()->assertHeader('content-type', 'application/pdf');
@@ -478,7 +478,7 @@ class PorEntregarViajeTest extends TestCase
             ->assertSeeInOrder(['Días anteriores de este viaje', 'Martes 10/11/2026'])
             ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10'])).'"', false)
             ->assertDontSee('Miércoles 11/11/2026')
-            ->assertSee('href="'.route('rutas.mi-salida.dia.pdf').'"', false);
+            ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-12'])).'"', false);
 
         $pdf = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']));
         $pdf->assertOk()->assertHeader('content-type', 'application/pdf');
@@ -542,7 +542,7 @@ class PorEntregarViajeTest extends TestCase
         // Hoy y el día anterior de la lista: cada uno con «Ver PDF» y «Compartir».
         $html = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia'))->assertOk()->getContent();
         $dias = [
-            '12/11/2026' => [route('rutas.mi-salida.dia.pdf'), 'dia-2026-11-12-ana-ficticia.pdf'],
+            '12/11/2026' => [route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-12']), 'dia-2026-11-12-ana-ficticia.pdf'],
             '10/11/2026' => [route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']), 'dia-2026-11-10-ana-ficticia.pdf'],
         ];
         foreach ($dias as $dia => [$url, $archivo]) {
@@ -562,6 +562,27 @@ class PorEntregarViajeTest extends TestCase
         // El PDF se abre en el navegador: «Ver PDF» lo muestra y «Compartir» lo baja de ahí.
         $pdf = $this->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']))->assertOk();
         $this->assertStringStartsWith('inline;', (string) $pdf->headers->get('Content-Disposition'));
+    }
+
+    /**
+     * «Terminar el día» puede quedar abierta de un día para otro: la app del iPhone vuelve tal
+     * como quedó. El PDF de hoy lleva su fecha en la dirección, así que compartido pasada la
+     * medianoche es el del día de la página y se llama como ella, no el del día nuevo con el
+     * nombre de ayer.
+     */
+    public function test_el_pdf_de_hoy_compartido_pasada_la_medianoche_sigue_siendo_el_del_dia_de_la_pagina(): void
+    {
+        $this->sacar('San Miguel', $this->personaAna, $this->ana);
+        $this->travelTo('2026-11-10 23:50:00');
+        $this->entregar($this->ana, $this->ccf($this->salas['San Miguel'], '142.00'));
+
+        $html = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/href="([^"]+)" target="_blank" rel="noopener" class="[^"]*">Ver PDF<span class="sr-only"> del día 10\/11\/2026</u', $html, $ver));
+        $this->assertStringContainsString("'dia-2026-11-10-ana-ficticia.pdf'", $html);
+
+        $this->travelTo('2026-11-11 00:05:00');
+        $pdf = $this->get(html_entity_decode($ver[1]))->assertOk();
+        $this->assertStringContainsString('dia-2026-11-10-ana-ficticia.pdf', (string) $pdf->headers->get('Content-Disposition'));
     }
 
     public function test_un_dia_solo_con_gastos_tambien_cuenta_como_dia_con_movimiento(): void
