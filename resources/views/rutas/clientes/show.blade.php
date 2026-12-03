@@ -5,12 +5,10 @@
      imprimirlo, y «Compartir» abre el menú de compartir del teléfono con el archivo, para mandarlo
      por WhatsApp; donde no se puede compartir, lo descarga.
 
-     «Compartir» es Alpine escrito acá (el JS de producción no se recompila): baja el PDF de la
-     misma ruta y llama a navigator.share con el archivo. Si el teléfono ya no deja compartir
-     después de bajarlo (Safari pide el toque fresco), el archivo queda listo y se pide tocar otra
-     vez. Si se cerró la sesión o el PDF ya no está, lo dice; sin señal, también. Los avisos van en
-     cajas que siempre están (role="alert" el error, role="status" el «tocá otra vez»), así el
-     lector de pantalla los lee al cambiar. Sin JavaScript el botón no se ve y «Ver PDF» anda igual.
+     «Ver PDF» y «Compartir» salen del componente compartido x-rutas.compartir-pdf (03/12/2026:
+     lo usan también «Por entregar» y «Mi salida»): «Ver PDF» abre una ventana aparte y
+     «Compartir» baja el PDF de la misma ruta y llama a navigator.share con el archivo. Cómo
+     maneja la señal, la sesión vencida y el toque fresco de Safari está en el componente.
 
      En el celular, arriba van dos atajos («Pedidos» y «CCF»): para cobrar no hace falta pasar
      los 10 pedidos. «Ver más» lleva al primero de los nuevos. Los saltos dejan 5rem arriba
@@ -116,7 +114,7 @@
                                 $url = route('rutas.clientes.ccf', [$sala, $dte]);
                                 $corto = 'CCF …'.\App\Support\OrdenCompra::ultimosDigitos($dte->numero_control);
                             @endphp
-                            <li id="ccf-{{ $loop->iteration }}" class="{{ $caja }}" style="scroll-margin-top: 5rem" x-data="compartirPdf(@js($url), @js('CCF-'.$dte->numero_control.'.pdf'), @js($corto.' · '.$sala->nombre))">
+                            <li id="ccf-{{ $loop->iteration }}" class="{{ $caja }}" style="scroll-margin-top: 5rem">
                                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                                     <p class="font-mono text-sm font-medium text-gray-800" title="{{ $dte->numero_control }}">
                                         <span aria-hidden="true">{{ $corto }}</span>
@@ -133,14 +131,7 @@
                                         <span class="break-all font-mono text-xs text-gray-500">OC {{ $dte->numero_orden_compra }}</span>
                                     @endif
                                 </div>
-                                <div class="mt-3 grid grid-cols-2 gap-2">
-                                    <a href="{{ $url }}" target="_blank" rel="noopener" class="{{ $secundario }}">Ver PDF<span class="sr-only"> del {{ $corto }}</span></a>
-                                    <button type="button" x-cloak @click="compartir()" :disabled="ocupado" :aria-busy="ocupado ? 'true' : 'false'" class="{{ $secundario }}">
-                                        <span x-text="ocupado ? 'Preparando…' : 'Compartir'">Compartir</span><span class="sr-only"> el {{ $corto }}</span>
-                                    </button>
-                                </div>
-                                <div role="alert"><p x-cloak x-show="error" x-text="error" class="mt-2 text-sm text-red-600"></p></div>
-                                <div role="status"><p x-cloak x-show="listo" x-text="listo" class="mt-2 text-sm text-gray-600"></p></div>
+                                <x-rutas.compartir-pdf class="mt-3" :url="$url" :archivo="'CCF-'.$dte->numero_control.'.pdf'" :titulo="$corto.' · '.$sala->nombre" :que="$corto" />
                             </li>
                         @empty
                             <li class="{{ $caja }} py-10 text-center text-gray-500">Todavía no tiene CCF.</li>
@@ -152,69 +143,4 @@
                 </section>
             </div>
     </div>
-
-    <script>
-        document.addEventListener('alpine:init', () => {
-            Alpine.data('compartirPdf', (url, nombre, titulo) => ({
-                archivo: null,
-                ocupado: false,
-                error: '',
-                listo: '',
-                async compartir() {
-                    if (this.ocupado) return;
-                    this.error = '';
-                    this.listo = '';
-                    if (this.archivo) { this.mandar(); return; }
-                    this.ocupado = true;
-                    try {
-                        let respuesta;
-                        try {
-                            respuesta = await fetch(url, { credentials: 'same-origin' });
-                        } catch (sinSenal) {
-                            this.error = 'No se pudo traer el PDF. Revisá la señal y probá de nuevo.';
-                            return;
-                        }
-                        {{-- Con la sesión vencida, la respuesta es la página de entrar (HTML), no el PDF. --}}
-                        const esPdf = (respuesta.headers.get('Content-Type') || '').includes('pdf');
-                        if (respuesta.redirected || [401, 403, 419].includes(respuesta.status) || (respuesta.ok && ! esPdf)) {
-                            this.error = 'Se cerró la sesión. Volvé a entrar y probá de nuevo.';
-                            return;
-                        }
-                        if (! respuesta.ok) {
-                            this.error = 'Ese PDF ya no está. Recargá la página.';
-                            return;
-                        }
-                        this.archivo = new File([await respuesta.blob()], nombre, { type: 'application/pdf' });
-                    } catch (error) {
-                        this.error = 'No se pudo traer el PDF. Revisá la señal y probá de nuevo.';
-                        return;
-                    } finally {
-                        this.ocupado = false;
-                    }
-                    this.mandar();
-                },
-                {{-- El menú de compartir del teléfono; donde no hay, se descarga. --}}
-                mandar() {
-                    if (navigator.canShare && navigator.canShare({ files: [this.archivo] })) {
-                        navigator.share({ files: [this.archivo], title: titulo }).catch((error) => {
-                            {{-- Cerró el menú (AbortError) o ya había uno abierto (InvalidStateError): no se baja nada. --}}
-                            if (error.name === 'NotAllowedError') this.listo = 'El PDF ya está listo: tocá «Compartir» otra vez.';
-                            else if (error.name !== 'AbortError' && error.name !== 'InvalidStateError') this.bajar();
-                        });
-                    } else {
-                        this.bajar();
-                    }
-                },
-                bajar() {
-                    const enlace = document.createElement('a');
-                    enlace.href = URL.createObjectURL(this.archivo);
-                    enlace.download = this.archivo.name;
-                    document.body.appendChild(enlace);
-                    enlace.click();
-                    enlace.remove();
-                    setTimeout(() => URL.revokeObjectURL(enlace.href), 60000);
-                },
-            }));
-        });
-    </script>
 @endsection

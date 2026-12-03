@@ -22,8 +22,7 @@
      Con señal manda una sola vez. El borrador se borra cuando el servidor guardó (la página
      siguiente lo borra con la clave que le pasa la sesión) o a los 3 días. Si localStorage
      falla (modo privado), el formulario anda igual, sin borrador. Alpine escrito acá: el JS de
-     producción no se recompila. El layout del vendedor no tiene x-cloak: lo que aparece solo
-     con Alpine va en <template x-if>.
+     producción no se recompila. Lo que aparece solo con Alpine va en <template x-if>.
 
      Las cantidades exageradas (16/11/2026) no se guardan sin confirmar: el servidor vuelve
      con lo escrito, la lista (PedidosSala::cantidadesExageradas) y la casilla. --}}

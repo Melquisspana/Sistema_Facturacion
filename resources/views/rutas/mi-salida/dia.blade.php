@@ -21,7 +21,8 @@
         $gris = 'text-sm text-gray-600 dark:text-paper-300';
         $cuadro = 'rounded-xl bg-gray-50 p-3 ring-1 ring-gray-200 dark:bg-ink-700 dark:ring-ink-600';
         $dinero = fn (int $centavos) => '$'.number_format($centavos / 100, 2);
-        $diaLegible = fn (string $d) => ucfirst(\Illuminate\Support\Carbon::parse($d)->locale('es')->dayName).' '.\Illuminate\Support\Carbon::parse($d)->format('d/m/Y');
+        $diaCorto = fn (string $d) => \Illuminate\Support\Carbon::parse($d)->format('d/m/Y');
+        $diaLegible = fn (string $d) => ucfirst(\Illuminate\Support\Carbon::parse($d)->locale('es')->dayName).' '.$diaCorto($d);
     @endphp
 
     <h1 class="text-3xl font-bold">{{ $esHoy ? 'Terminar el día' : 'Resumen del día' }}</h1>
@@ -93,9 +94,12 @@
         </form>
     @endif
 
-    <div class="mt-4 grid gap-3">
-        <a href="{{ route('rutas.mi-salida.dia.pdf', $esHoy ? [] : ['fecha' => $fecha]) }}" class="inline-flex min-h-12 w-full items-center justify-center rounded-2xl border border-gray-300 bg-white px-4 py-3 text-lg font-semibold text-gray-700 hover:bg-gray-50 dark:border-ink-500 dark:bg-ink-800 dark:text-paper-100">Ver PDF del día</a>
-    </div>
+    {{-- El PDF del día: «Ver PDF» en una ventana aparte y «Compartir» (03/12/2026, como en
+         Clientes). En el iPhone, abierto en la misma ventana de la app, quedaba trabado sin
+         forma de guardarlo, mandarlo ni volver. Lleva la fecha también hoy: si la página queda
+         abierta de un día para otro, el PDF que se comparte es el de este día y con su nombre. --}}
+    <x-rutas.compartir-pdf class="mt-4" :url="route('rutas.mi-salida.dia.pdf', ['fecha' => $fecha])"
+        :archivo="\App\Services\Rutas\DiaVendedor::nombrePdf($persona, $fecha)" :titulo="'Resumen del día '.$diaCorto($fecha)" :que="'día '.$diaCorto($fecha)" />
     <p class="mt-3 {{ $gris }}">El PDF lleva lo entregado, lo que no se pudo, lo cobrado y tus gastos. Con él entregás a la oficina el efectivo, los cheques y los quedan, y lo firman los dos.</p>
 
     {{-- El viaje dura varios días: cada día con movimiento tiene su PDF, para firmarlo aunque sea después. --}}
@@ -103,13 +107,13 @@
         <section aria-labelledby="dias-anteriores" class="mt-4 {{ $caja }}">
             <h2 id="dias-anteriores" class="font-semibold">{{ $viaje ? 'Días anteriores de este viaje' : 'Días anteriores' }}</h2>
             <p class="{{ $gris }}">El PDF de cada día en que entregaste, cobraste o gastaste.</p>
+            {{-- Cada día: su nombre y, debajo, «Ver PDF» y «Compartir», como el de hoy. --}}
             <ul class="mt-1 divide-y divide-gray-100 dark:divide-ink-700">
                 @foreach (array_reverse($diasAnteriores) as $anterior)
-                    <li>
-                        <a href="{{ route('rutas.mi-salida.dia.pdf', ['fecha' => $anterior]) }}" class="flex min-h-11 items-center justify-between gap-3 py-2 text-indigo-600 dark:text-indigo-300">
-                            <span>{{ $diaLegible($anterior) }}</span>
-                            <span class="text-sm font-medium underline">Ver PDF</span>
-                        </a>
+                    <li class="py-3">
+                        <p class="font-medium">{{ $diaLegible($anterior) }}</p>
+                        <x-rutas.compartir-pdf class="mt-2" :url="route('rutas.mi-salida.dia.pdf', ['fecha' => $anterior])"
+                            :archivo="\App\Services\Rutas\DiaVendedor::nombrePdf($persona, $anterior)" :titulo="'Resumen del día '.$diaCorto($anterior)" :que="'día '.$diaCorto($anterior)" />
                     </li>
                 @endforeach
             </ul>

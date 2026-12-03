@@ -396,7 +396,7 @@ class PorEntregarViajeTest extends TestCase
             ->assertSee('2 facturas, $310.80')
             ->assertSee('¿Mañana seguís en la misma zona?')
             ->assertSee('action="'.route('rutas.mi-salida.terminar-dia', $viaje).'"', false)
-            ->assertSee('href="'.route('rutas.mi-salida.dia.pdf').'"', false);
+            ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10'])).'"', false);
 
         $pdf = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia.pdf'));
         $pdf->assertOk()->assertHeader('content-type', 'application/pdf');
@@ -478,7 +478,7 @@ class PorEntregarViajeTest extends TestCase
             ->assertSeeInOrder(['Días anteriores de este viaje', 'Martes 10/11/2026'])
             ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10'])).'"', false)
             ->assertDontSee('Miércoles 11/11/2026')
-            ->assertSee('href="'.route('rutas.mi-salida.dia.pdf').'"', false);
+            ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-12'])).'"', false);
 
         $pdf = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']));
         $pdf->assertOk()->assertHeader('content-type', 'application/pdf');
@@ -489,6 +489,125 @@ class PorEntregarViajeTest extends TestCase
             ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10'])).'"', false)
             ->assertDontSee('¿Mañana seguís en la misma zona?');
         $this->assertSame(14200, app(DiaVendedor::class)->resumen($this->personaAna, $this->ana, '2026-11-10')['efectivo']);
+    }
+
+    // ---------------------------------------------------------------- el PDF en el iPhone
+
+    /**
+     * En el iPhone, sobre todo con el sistema instalado como app, el PDF descargado se abría a
+     * pantalla completa sin forma de guardarlo, mandarlo ni volver (Melqui, 03/12/2026). Como en
+     * Clientes: «Ver PDF» en una ventana aparte y «Compartir», que abre el menú del teléfono.
+     */
+    private function sinDescargas(string $html): void
+    {
+        $this->assertDoesNotMatchRegularExpression('/<a\s[^>]*\bdownload\b/', $html);
+        // El código de «Compartir» va una sola vez por página, aunque haya varios botones.
+        $this->assertSame(1, substr_count($html, "Alpine.data('compartirPdf'"));
+        // Sin JavaScript «Compartir» no se ve: lleva x-cloak y el layout del vendedor lo esconde.
+        $this->assertStringContainsString('<button type="button" x-cloak @click="compartir()"', $html);
+        $this->assertStringContainsString('[x-cloak] { display: none !important; }', $html);
+    }
+
+    public function test_por_entregar_abre_el_pdf_del_ccf_en_otra_ventana_y_lo_comparte(): void
+    {
+        $conHoja = $this->facturado($this->sacar('San Miguel', $this->personaAna, $this->ana));
+        $suelto = $this->ccf($this->salas['Santa Ana']);
+
+        $respuesta = $this->actingAs($this->ana)->get(route('rutas.por-entregar.index', ['ver' => 'todas']))->assertOk()
+            // Con pedido: la hoja para firmar y, debajo, los dos del PDF.
+            ->assertSeeInOrder(['Sala de prueba Oriente', 'Hoja para firmar', 'Ver PDF', 'Compartir', 'Sala de prueba Occidente', 'Ver PDF', 'Compartir'])
+            ->assertDontSee('PDF del CCF');
+        $html = $respuesta->getContent();
+        foreach ([$conHoja, $suelto] as $dte) {
+            $this->assertStringContainsString('href="'.route('rutas.por-entregar.pdf', $dte).'" target="_blank" rel="noopener"', $html);
+            $this->assertStringContainsString('Ver PDF<span class="sr-only"> del CCF '.$dte->numero_control.'</span>', $html);
+            $this->assertStringContainsString('<span class="sr-only"> el CCF '.$dte->numero_control.'</span>', $html);
+            // El archivo que se comparte se llama como en Clientes.
+            $this->assertStringContainsString("'CCF-".$dte->numero_control.".pdf'", $html);
+        }
+        $this->assertSame(2, preg_match_all('/x-data="compartirPdf\([^"]*\)"/u', $html));
+        $this->sinDescargas($html);
+        // Solo el CCF que salió de un pedido lleva la hoja.
+        $this->assertSame(1, substr_count($html, 'Hoja para firmar<span class="sr-only"> del CCF '));
+        $this->assertStringContainsString('href="'.route('rutas.por-entregar.hoja', $conHoja).'"', $html);
+    }
+
+    public function test_terminar_el_dia_abre_el_pdf_de_cada_dia_en_otra_ventana_y_lo_comparte(): void
+    {
+        $this->sacar('San Miguel', $this->personaAna, $this->ana);
+        $this->entregar($this->ana, $this->ccf($this->salas['San Miguel'], '142.00'));
+        $this->travelTo('2026-11-12 09:00:00');
+        $this->entregar($this->ana, $this->ccf($this->salas['San Miguel'], '20.00'), 'cheque');
+
+        // Hoy y el día anterior de la lista: cada uno con «Ver PDF» y «Compartir».
+        $html = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia'))->assertOk()->getContent();
+        $dias = [
+            '12/11/2026' => [route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-12']), 'dia-2026-11-12-ana-ficticia.pdf'],
+            '10/11/2026' => [route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']), 'dia-2026-11-10-ana-ficticia.pdf'],
+        ];
+        foreach ($dias as $dia => [$url, $archivo]) {
+            $this->assertStringContainsString('href="'.e($url).'" target="_blank" rel="noopener"', $html);
+            $this->assertStringContainsString('Ver PDF<span class="sr-only"> del día '.$dia.'</span>', $html);
+            $this->assertStringContainsString('<span class="sr-only"> el día '.$dia.'</span>', $html);
+            $this->assertStringContainsString("'".$archivo."'", $html);
+        }
+        $this->assertSame(2, preg_match_all('/x-data="compartirPdf\([^"]*\)"/u', $html));
+        $this->sinDescargas($html);
+
+        // Mirando un día anterior, su PDF también.
+        $this->get(route('rutas.mi-salida.dia', ['fecha' => '2026-11-10']))->assertOk()
+            ->assertSee('href="'.e(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10'])).'" target="_blank" rel="noopener"', false)
+            ->assertSee('Compartir');
+
+        // El PDF se abre en el navegador: «Ver PDF» lo muestra y «Compartir» lo baja de ahí.
+        $pdf = $this->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']))->assertOk();
+        $this->assertStringStartsWith('inline;', (string) $pdf->headers->get('Content-Disposition'));
+    }
+
+    /**
+     * «Terminar el día» puede quedar abierta de un día para otro: la app del iPhone vuelve tal
+     * como quedó. El PDF de hoy lleva su fecha en la dirección, así que compartido pasada la
+     * medianoche es el del día de la página y se llama como ella, no el del día nuevo con el
+     * nombre de ayer.
+     */
+    public function test_el_pdf_de_hoy_compartido_pasada_la_medianoche_sigue_siendo_el_del_dia_de_la_pagina(): void
+    {
+        $this->sacar('San Miguel', $this->personaAna, $this->ana);
+        $this->travelTo('2026-11-10 23:50:00');
+        $this->entregar($this->ana, $this->ccf($this->salas['San Miguel'], '142.00'));
+
+        $html = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/href="([^"]+)" target="_blank" rel="noopener" class="[^"]*">Ver PDF<span class="sr-only"> del día 10\/11\/2026</u', $html, $ver));
+        $this->assertStringContainsString("'dia-2026-11-10-ana-ficticia.pdf'", $html);
+
+        $this->travelTo('2026-11-11 00:05:00');
+        $pdf = $this->get(html_entity_decode($ver[1]))->assertOk();
+        $this->assertStringContainsString('dia-2026-11-10-ana-ficticia.pdf', (string) $pdf->headers->get('Content-Disposition'));
+    }
+
+    /**
+     * «Compartir» baja el PDF con fetch. Si el día ya no se puede abrir (la página quedó abierta
+     * de un día para otro), el servidor redirige con el motivo: el fetch no sigue esa redirección,
+     * así el motivo sale al recargar y no se le dice que se cerró la sesión. Con la sesión
+     * cerrada, el servidor contesta 401 en vez de mandar a la página de entrar, y ahí sí lo dice.
+     */
+    public function test_compartir_distingue_la_sesion_cerrada_del_dia_que_ya_no_se_puede_abrir(): void
+    {
+        $html = $this->actingAs($this->ana)->get(route('rutas.mi-salida.dia'))->assertOk()->getContent();
+        // Así pide el PDF el componente (solo su script: el layout tiene otro fetch): sin seguir
+        // redirecciones y avisando que lo pide la página.
+        $this->assertSame(1, preg_match("/Alpine\.data\('compartirPdf'.*?<\/script>/su", $html, $script));
+        $this->assertStringContainsString("fetch(url, { credentials: 'same-origin', redirect: 'manual', headers: { 'X-Requested-With': 'XMLHttpRequest' } })", $script[0]);
+        // El Accept del fetch, que no lo cambia: */*.
+        $comoCompartir = ['X-Requested-With' => 'XMLHttpRequest', 'Accept' => '*/*'];
+
+        // Un día que ya pasó de los 15: redirige, y el motivo queda para cuando recargue.
+        $this->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-10-25']), $comoCompartir)
+            ->assertRedirect(route('rutas.mi-salida.dia'));
+        $this->get(route('rutas.mi-salida.dia'))->assertOk()->assertSee('Ese día no se puede abrir');
+
+        auth()->logout();
+        $this->get(route('rutas.mi-salida.dia.pdf', ['fecha' => '2026-11-10']), $comoCompartir)->assertUnauthorized();
     }
 
     public function test_un_dia_solo_con_gastos_tambien_cuenta_como_dia_con_movimiento(): void

@@ -747,7 +747,9 @@ class PorEntregarTest extends TestCase
         $dte = $this->ccf('Antiguo');
         $respuesta = $this->actingAs($this->vendedor)->get(route('rutas.por-entregar.pdf', $dte))->assertOk();
         $this->assertSame('application/pdf', $respuesta->headers->get('Content-Type'));
-        $this->assertStringStartsWith('attachment;', (string) $respuesta->headers->get('Content-Disposition'));
+        // En el navegador, no como adjunto (03/12/2026): en el iPhone el PDF descargado se abría
+        // sin forma de guardarlo ni mandarlo. «Ver PDF» lo muestra y «Compartir» lo baja de acá.
+        $this->assertStringStartsWith('inline;', (string) $respuesta->headers->get('Content-Disposition'));
 
         $factura = $this->ccf('Antiguo', extra: ['tipo_dte' => '01']);
         $invalidado = $this->ccf('Antiguo', extra: ['estado' => 'invalidado']);

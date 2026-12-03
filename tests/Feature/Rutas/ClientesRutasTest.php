@@ -264,8 +264,12 @@ class ClientesRutasTest extends TestCase
         }
         $this->assertStringNotContainsString('30/09/2026', $html);
         // Cada CCF se abre en PDF y se comparte desde el teléfono.
-        $this->assertStringContainsString('href="'.route('rutas.clientes.ccf', [$this->salaNorte, $dte]).'"', $html);
+        $this->assertStringContainsString('href="'.route('rutas.clientes.ccf', [$this->salaNorte, $dte]).'" target="_blank" rel="noopener"', $html);
         $this->assertStringContainsString('Compartir', $html);
+        // Los dos botones salen del componente compartido con Por entregar y Mi salida (03/12/2026):
+        // uno por CCF, con su código una sola vez.
+        $this->assertSame(10, preg_match_all('/x-data="compartirPdf\([^"]*\)"/u', $html));
+        $this->assertSame(1, substr_count($html, "Alpine.data('compartirPdf'"));
         // Sin montos.
         foreach (['321.09', '7.77', '$'] as $monto) {
             $this->assertStringNotContainsString($monto, $html, $monto);
