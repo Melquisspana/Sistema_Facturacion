@@ -14,6 +14,7 @@ use App\Models\PedidoSalaEnvio;
 use App\Models\PedidoWeb;
 use App\Models\Producto;
 use App\Models\SalidaRuta;
+use App\Models\User;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\ResumenDiarioPedidos;
@@ -360,6 +361,24 @@ class ReglasOficinaTest extends TestCase
         $this->assertSame(0, Activity::where('description', PedidosOficina::AUDITORIA_CORRIGE)->count());
         $this->actingAs($this->vendedor)->post(route('rutas.sacar-pedido.store', $this->sala), ['cantidades' => [$this->galleta->id => '4']])
             ->assertSessionHasNoErrors();
+    }
+
+    /**
+     * El aviso P8 del detalle lleva a «Pedidos web» (02/12/2026), solo para quien la puede
+     * abrir (`dte.ver`). El jefe de vendedores corrige pedidos en la oficina pero no ve
+     * Facturación: el mismo aviso, sin enlace.
+     */
+    public function test_p8_el_aviso_lleva_a_pedidos_web_solo_a_quien_la_abre(): void
+    {
+        $web = $this->pedidoWeb('2');
+        $enlace = route('facturacion.pedidos-web.index');
+
+        $this->get(route('rutas.pedidos.show', $web))->assertOk()
+            ->assertSeeInOrder([PedidosOficina::PEDIDO_WEB, 'href="'.$enlace.'"', 'Ir a Pedidos web'], false);
+
+        $jefe = User::factory()->create(['activo' => true])->assignRole('jefe_vendedores');
+        $this->actingAs($jefe)->get(route('rutas.pedidos.show', $web))->assertOk()
+            ->assertSee(PedidosOficina::PEDIDO_WEB)->assertDontSee($enlace, false)->assertDontSee('Ir a Pedidos web');
     }
 
     // ══════════════════════════════ la sala nueva

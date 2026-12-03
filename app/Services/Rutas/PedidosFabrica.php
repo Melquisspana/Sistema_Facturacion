@@ -6,6 +6,7 @@ use App\Enums\EstadoPedidoSala;
 use App\Enums\OrigenPedidoSala;
 use App\Facades\Ajustes;
 use App\Http\Requests\Fabrica\MandarPedidoRequest;
+use App\Models\ClienteSucursal;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\PedidoSalaLinea;
@@ -32,7 +33,11 @@ use Spatie\Activitylog\Models\Activity;
  * SQLite y no lo pueden comprobar: lo confirma la CI con MySQL.
  *
  * Orden fijo: pedido → líneas → envíos. La fábrica NUNCA bloquea la salida; el vendedor
- * bloquea salida → pedido, así que no se forma un ciclo.
+ * bloquea salida → pedido, así que no se forma un ciclo. Solo {@see reabrir()} de un «No se
+ * trae» bloquea antes la sala (sala → pedido, el orden del vendedor y de la oficina): también
+ * es un bloqueo, y la vista de lectura se sigue creando después. «Facturar» va al revés
+ * (pedido → sala, al crear el CCF que la nombra), pero nunca toca un «No se trae»: no salió
+ * nada. Por eso «Mandar lo que faltó», que sí se puede estar facturando, no bloquea la sala.
  *
  * Cantidades con bcmath a escala 4. Nunca float.
  */
@@ -103,8 +108,6 @@ class PedidosFabrica
     public const VOLVIO_FACTURADO = 'Ya se facturó: eso se arregla con una nota de crédito.';
 
     public const VOLVIO_EN_BORRADOR = 'Este pedido ya tiene un CCF en borrador. Eliminá el borrador antes.';
-
-    public const VOLVIO_WEB = 'Los pedidos web se resuelven aparte.';
 
     public const VOLVIO_SIN_ENVIOS = 'De este pedido no salió nada.';
 
@@ -617,7 +620,7 @@ class PedidosFabrica
     public function cerrar(PedidoSala $pedido, string $version, User $usuario, string $motivo): ?EstadoPedidoSala
     {
         if ($pedido->origen === OrigenPedidoSala::Web) {
-            throw ValidationException::withMessages(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+            throw ValidationException::withMessages(['pedido' => PedidosOficina::PEDIDO_WEB]);
         }
         $motivo = trim($motivo);
         if ($motivo === '') {
@@ -676,16 +679,29 @@ class PedidosFabrica
      * «Volver a pendiente» / «Mandar lo que faltó»: reabre lo cerrado que todavía se puede
      * mandar. No se pierde nada: queda pendiente (sin envíos) o en parte (con envíos).
      * Devuelve false si ya estaba por mandar.
+     *
+     * El «No se trae» no es el pedido de la sala y, reabierto, vuelve a serlo: si la sala ya
+     * tiene otro de ese día o de ese viaje ({@see ReglasPedidoSala::yaHayPedido()}), no se
+     * reabre (02/12/2026), para que no queden dos. Para que nadie saque otro a la vez, su sala
+     * se bloquea antes que el pedido, como al sacar pedido y en la oficina; la de ningún otro
+     * (ver CANDADOS arriba). El de una tienda nueva todavía sin sala no tiene con qué
+     * compararse. El mandado con faltantes ya cuenta.
      */
     public function reabrir(PedidoSala $pedido, User $usuario): bool
     {
-        return DB::transaction(function () use ($pedido, $usuario) {
+        $salaId = $pedido->estado === EstadoPedidoSala::NoSeTrae ? $pedido->cliente_sucursal_id : null;
+
+        return DB::transaction(function () use ($pedido, $usuario, $salaId) {
+            $sala = $salaId === null ? null : ClienteSucursal::withTrashed()->whereKey($salaId)->lockForUpdate()->first();
             $pedido = $this->bloquear($pedido);
             if (ReglasPedidoSala::porMandar($pedido)) {
                 return false;
             }
             $this->cargarBloqueado($pedido);
             Gate::forUser($usuario)->authorize('reabrir', $pedido);
+            if ($pedido->estado === EstadoPedidoSala::NoSeTrae) {
+                $this->exigirSinOtroPedido($pedido, $salaId, $sala);
+            }
 
             $anterior = $pedido->estado;
             $pedido->update(['estado' => ReglasPedidoSala::estadoSegunEnvios($pedido, cerrar: false)]);
@@ -695,6 +711,27 @@ class PedidosFabrica
 
             return true;
         }, 3);
+    }
+
+    /**
+     * Para {@see reabrir()}, con la sala y el pedido bloqueados: la sala no tiene otro pedido.
+     * Si la oficina le cambió la sala mientras tanto, o al tocar el botón no era «No se trae» (y
+     * su sala no se bloqueó), se revisa de nuevo.
+     */
+    private function exigirSinOtroPedido(PedidoSala $pedido, ?int $salaId, ?ClienteSucursal $sala): void
+    {
+        if ($pedido->cliente_sucursal_id !== $salaId) {
+            throw ValidationException::withMessages(['pedido' => self::CAMBIO]);
+        }
+        if ($sala === null) {
+            return;
+        }
+        $otro = ReglasPedidoSala::yaHayPedido($sala, $pedido->fecha->toDateString(), $pedido->salida_ruta_id, $pedido->id);
+        if ($otro !== null) {
+            $quien = $otro->sacadoPor?->getAttribute('nombre');
+            throw ValidationException::withMessages(['pedido' => '«'.$sala->nombre.'» ya tiene otro pedido del '.$otro->fecha->format('d/m/Y')
+                .($quien ? ', de '.$quien : '').': este no vuelve a pendiente. Si este es el que va, avisá a la oficina.']);
+        }
     }
 
     /**
@@ -766,7 +803,7 @@ class PedidosFabrica
         $facturacion = ReglasPedidoSala::facturacion($pedido);
 
         return match (true) {
-            $pedido->origen === OrigenPedidoSala::Web => self::VOLVIO_WEB,
+            $pedido->origen === OrigenPedidoSala::Web => PedidosOficina::PEDIDO_WEB,
             $pedido->estado === EstadoPedidoSala::Anulado => self::ANULADO,
             $pedido->estado === EstadoPedidoSala::Volvio => self::CERRADO,
             $pedido->envios->whereNull('anulado_en')->isEmpty() => self::VOLVIO_SIN_ENVIOS,
@@ -920,7 +957,7 @@ class PedidosFabrica
     private function anularBloqueado(PedidoSala $pedido, PedidoSalaEnvio $envio, User $usuario): ?PedidoSalaEnvio
     {
         if ($pedido->origen === OrigenPedidoSala::Web) {
-            throw ValidationException::withMessages(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+            throw ValidationException::withMessages(['pedido' => PedidosOficina::PEDIDO_WEB]);
         }
         $lineas = $pedido->lineas()->orderBy('id')->lockForUpdate()->get();
         $envio = $pedido->envios()->whereKey($envio->id)->lockForUpdate()->firstOrFail()->setRelation('pedido', $pedido);

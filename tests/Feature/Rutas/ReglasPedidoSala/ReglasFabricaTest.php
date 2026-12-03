@@ -4,13 +4,18 @@ namespace Tests\Feature\Rutas\ReglasPedidoSala;
 
 use App\Enums\EstadoDte;
 use App\Enums\EstadoPedidoSala;
+use App\Enums\EstadoSalidaRuta;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\Producto;
+use App\Models\SalidaRuta;
 use App\Services\Rutas\PedidosFabrica;
+use App\Services\Rutas\PedidosOficina;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
+use Tests\Concerns\ConsultasConCandado;
 use Tests\TestCase;
 
 /**
@@ -27,6 +32,7 @@ use Tests\TestCase;
  */
 class ReglasFabricaTest extends TestCase
 {
+    use ConsultasConCandado;
     use EscenarioPedidoSala;
     use RefreshDatabase;
 
@@ -374,6 +380,115 @@ class ReglasFabricaTest extends TestCase
         $this->assertSame(EstadoPedidoSala::Parcial, $conFaltante->refresh()->estado);
     }
 
+    /**
+     * 02/12/2026: un «No se trae» no se reabre si la sala ya tiene otro pedido de ese día o de
+     * ese viaje (ReglasPedidoSala::yaHayPedido()): quedarían dos. Se dice por qué en «Hechos»,
+     * donde está el botón. Lo que volvió a la fábrica o tampoco se trae no cuenta.
+     */
+    public function test_reabrir_no_deja_dos_pedidos_de_la_sala(): void
+    {
+        $noSeTrae = $this->llevarA($this->pedido(), EstadoPedidoSala::NoSeTrae);
+        $otro = $this->pedido(extra: ['sacado_por_id' => $this->otraPersona->id]);
+        $hechos = route('fabrica.pedidos.index', ['ver' => 'hechos']);
+        $aviso = '«Súper Ficticio Centro» ya tiene otro pedido del 30/11/2026, de Ana Ficticia: este no vuelve a pendiente. Si este es el que va, avisá a la oficina.';
+
+        $this->from($hechos)->patch(route('fabrica.pedidos.reabrir', $noSeTrae))->assertRedirect($hechos)
+            ->assertSessionHasErrors(['pedido' => $aviso]);
+        $this->get($hechos)->assertOk()->assertSee($aviso);
+        $this->assertSame(EstadoPedidoSala::NoSeTrae, $noSeTrae->refresh()->estado);
+
+        foreach ([EstadoPedidoSala::Volvio, EstadoPedidoSala::NoSeTrae] as $estado) {
+            $otro->update(['estado' => $estado]);
+            $this->reabrir($noSeTrae)->assertSessionHasNoErrors()
+                ->assertSessionHas('status', 'El pedido de Súper Ficticio Centro volvió a pendiente.');
+            $this->assertSame(EstadoPedidoSala::Registrado, $noSeTrae->refresh()->estado, $estado->value);
+            $noSeTrae->update(['estado' => EstadoPedidoSala::NoSeTrae]);
+        }
+    }
+
+    /**
+     * Lo mismo con el otro pedido en el mismo viaje y otro día (un viaje de varios días): frena
+     * por el viaje, no por la fecha. La tienda nueva todavía sin sala no tiene con qué
+     * compararse: se reabre como antes. Y si la oficina le cambió la sala mientras la fábrica
+     * miraba, no se reabre a ciegas: se revisa de nuevo.
+     */
+    public function test_reabrir_un_no_se_trae_mira_el_viaje_y_la_sala_de_ahora(): void
+    {
+        $viaje = SalidaRuta::create(['ruta_id' => $this->ruta->id, 'fecha_inicio' => '2026-11-28', 'estado' => EstadoSalidaRuta::EnCurso]);
+        $noSeTrae = $this->llevarA($this->pedido(extra: ['fecha' => '2026-11-28', 'salida_ruta_id' => $viaje->id]), EstadoPedidoSala::NoSeTrae);
+        $this->pedido(extra: ['fecha' => '2026-11-29', 'salida_ruta_id' => $viaje->id]);
+
+        $this->reabrir($noSeTrae)->assertSessionHasErrors(['pedido' => '«Súper Ficticio Centro» ya tiene otro pedido del 29/11/2026, de Carlos Inventado: este no vuelve a pendiente. Si este es el que va, avisá a la oficina.']);
+        $this->assertSame(EstadoPedidoSala::NoSeTrae, $noSeTrae->refresh()->estado);
+
+        // Tienda nueva sin sala, aunque ese día haya otros pedidos.
+        $tienda = $this->llevarA($this->pedido(extra: ['cliente_sucursal_id' => null, 'ruta_id' => null, 'sala_nueva_nombre' => 'Tienda Nueva Inventada']), EstadoPedidoSala::NoSeTrae);
+        $this->reabrir($tienda)->assertSessionHasNoErrors()->assertSessionHas('status', 'El pedido de Tienda Nueva Inventada (tienda nueva) volvió a pendiente.');
+        $this->assertSame(EstadoPedidoSala::Registrado, $tienda->refresh()->estado);
+
+        // La oficina lo pasó a otra sala después de que la fábrica lo vio.
+        $visto = PedidoSala::findOrFail($this->llevarA($this->pedido(sala: $this->otraSala), EstadoPedidoSala::NoSeTrae)->id);
+        PedidoSala::whereKey($visto->id)->update(['cliente_sucursal_id' => $this->nuevaSala('Sala Cambiada')->id]);
+        try {
+            app(PedidosFabrica::class)->reabrir($visto, $this->fabrica);
+            $this->fail('Reabrió un «No se trae» comparando con la sala que ya no tiene.');
+        } catch (ValidationException $e) {
+            $this->assertSame([PedidosFabrica::CAMBIO], $e->errors()['pedido']);
+        }
+        $this->assertSame(EstadoPedidoSala::NoSeTrae, $visto->refresh()->estado);
+    }
+
+    /**
+     * Los candados al reabrir (02/12/2026). Solo el «No se trae» bloquea antes su sala (sala →
+     * pedido, como al sacar pedido y en la oficina), para que nadie saque otro a la vez. «Mandar
+     * lo que faltó» no la bloquea: ese pedido se puede estar facturando, y «Facturar» bloquea el
+     * pedido y después espera la sala (al crear el CCF que la nombra). Con la sala primero, cada
+     * uno esperaría al otro y MySQL cortaría uno. Después, el orden de siempre: pedido → líneas →
+     * envíos.
+     */
+    public function test_reabrir_solo_bloquea_la_sala_de_un_no_se_trae(): void
+    {
+        $noSeTrae = $this->llevarA($this->pedido(), EstadoPedidoSala::NoSeTrae);
+        $conFaltante = $this->en(EstadoPedidoSala::Parcial, 'Sala Faltante');
+        app(PedidosFabrica::class)->cerrar($conFaltante, $this->version($conFaltante), $this->fabrica, 'No hay producto');
+
+        $pedidoLineasEnvios = ['pedidos_sala', 'pedido_sala_lineas', 'pedido_sala_envios'];
+        $this->assertSame(['cliente_sucursales', ...$pedidoLineasEnvios], $this->candadosAlReabrir($noSeTrae));
+        $this->assertSame($pedidoLineasEnvios, $this->candadosAlReabrir($conFaltante));
+
+        // Si al tocar el botón no era «No se trae» y ya lo es, su sala no quedó bloqueada: no se
+        // reabre a ciegas, se revisa de nuevo.
+        $visto = PedidoSala::findOrFail($this->llevarA($this->pedido(sala: $this->nuevaSala('Sala Vista')), EstadoPedidoSala::NoSeTrae)->id);
+        $visto->estado = EstadoPedidoSala::Enviado;
+        try {
+            app(PedidosFabrica::class)->reabrir($visto, $this->fabrica);
+            $this->fail('Reabrió un «No se trae» sin bloquear su sala.');
+        } catch (ValidationException $e) {
+            $this->assertSame([PedidosFabrica::CAMBIO], $e->errors()['pedido']);
+        }
+        $this->assertSame(EstadoPedidoSala::NoSeTrae, $visto->refresh()->estado);
+    }
+
+    /**
+     * Las tablas que bloquea «Volver a pendiente» / «Mandar lo que faltó», en orden.
+     *
+     * @return list<string>
+     */
+    private function candadosAlReabrir(PedidoSala $pedido): array
+    {
+        $consultas = $this->consultasEnTransaccion();
+        $this->assertTrue(app(PedidosFabrica::class)->reabrir(PedidoSala::findOrFail($pedido->id), $this->fabrica));
+
+        $tablas = [];
+        foreach ($consultas as ['sql' => $sql]) {
+            if (str_starts_with($sql, 'select') && $this->llevaCandado($sql) && preg_match('/from [`"]([a-z_]+)[`"]/', $sql, $m) === 1) {
+                $tablas[] = $m[1];
+            }
+        }
+
+        return array_values(array_unique($tablas));
+    }
+
     // ══════════════════════════════ deshacer y corregir un envío
 
     /**
@@ -489,14 +604,14 @@ class ReglasFabricaTest extends TestCase
         $this->marcar($web, [$this->galleta->id => '1'])->assertUnprocessable()
             ->assertJsonValidationErrors(['pedido' => 'Los pedidos web se mandan completos, sin borrador.']);
         $this->imprimirSinMandar($web)->assertSessionHasErrors(['pedido' => 'Los pedidos web se mandan apenas tienen su factura.']);
-        $this->cerrar($web)->assertSessionHasErrors(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+        $this->cerrar($web)->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
         $this->mandar($web, [$this->galleta->id => '2'])->assertSessionHasErrors(['pedido' => 'Esperando factura. La caja no sale sin su factura aceptada.']);
 
         // Un envío ya hecho tampoco se deshace ni se corrige desde acá.
         $envio = $this->envioAMano($web, '2');
         $web->update(['estado' => EstadoPedidoSala::Enviado]);
-        $this->deshacer($web, $envio)->assertSessionHasErrors(['pedido' => 'Los pedidos web se resuelven en la oficina']);
-        $this->corregirEnvio($web, $envio)->assertSessionHasErrors(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+        $this->deshacer($web, $envio)->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
+        $this->corregirEnvio($web, $envio)->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
         $this->assertTrue($envio->refresh()->estaVigente());
     }
 

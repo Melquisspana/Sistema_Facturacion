@@ -19,6 +19,7 @@ use App\Services\Alertas\Detectores\PedidosWebParaRevisar;
 use App\Services\Dte\DtePdfService;
 use App\Services\Rutas\PdfFabricaDiario;
 use App\Services\Rutas\PedidosFabrica;
+use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\ResumenDiarioPedidos;
 use App\Services\TiendaWeb\InformarEstadoPedidoWeb;
 use App\Services\TiendaWeb\RespuestaAvisoPedidoWeb;
@@ -119,7 +120,7 @@ class FabricaPedidoWebTest extends TestCase
         $pedido = $this->pedido();
         $this->post(route('fabrica.pedidos.mandar', $pedido), $this->datos($pedido, '11'))->assertSessionHasErrors('pedido');
         $this->patch(route('fabrica.pedidos.cerrar', $pedido), ['version' => $pedido->versionProduccion(), 'motivo' => 'Inventado'])
-            ->assertSessionHasErrors(['pedido' => 'Los pedidos web se resuelven en la oficina']);
+            ->assertSessionHasErrors(['pedido' => PedidosOficina::PEDIDO_WEB]);
         $this->patchJson(route('fabrica.pedidos.borrador', $pedido), $this->datos($pedido))->assertUnprocessable();
         $this->assertDatabaseCount('pedido_sala_envios', 0);
     }

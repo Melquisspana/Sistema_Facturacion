@@ -44,7 +44,11 @@ class PedidosOficina
 
     public const CON_ENVIO = 'Ya salió una parte de este pedido: no se anula. Si lo que falta no se va a mandar, tocá «No mandar lo que falta».';
 
-    /** El pedido web no se corrige ni se anula desde la oficina (P8, 30/11/2026). */
+    /**
+     * El pedido web no se corrige ni se anula desde la oficina (P8, 30/11/2026), ni vuelve a la
+     * fábrica; la fábrica tampoco lo cierra ni deshace sus envíos ({@see PedidosFabrica}). Es el
+     * mismo aviso en todas.
+     */
     public const PEDIDO_WEB = 'Los pedidos web se resuelven en Pedidos web.';
 
     /** «No mandar lo que falta» de un pedido del que no salió nada: eso es anularlo. */
