@@ -8,6 +8,27 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.04] - 2026-12-04
+
+El vendedor ve y comparte desde el iPhone el PDF del CCF y el del día (#487), y los cabos sueltos de las reglas del pedido de sala (#486). Sin migraciones ni cambios de permisos.
+
+### Agregado
+
+- Rutas: en «Por entregar» y en «Terminar el día», cada PDF lleva «Ver PDF», que lo abre en otra ventana, y «Compartir», que abre el menú de compartir del aparato (Archivos, Drive, WhatsApp). Es el mismo componente de Clientes (#487).
+- Rutas: el aviso del pedido web en la oficina lleva el enlace «Ir a Pedidos web», para quien puede abrirlo (#486).
+
+### Cambiado
+
+- Rutas: el PDF del CCF en «Por entregar» se abre en el navegador en vez de descargarse. El PDF de hoy lleva su fecha, así que compartido pasada la medianoche sigue siendo el de ese día (#487).
+- Rutas: el «Ojo» al enlazar una tienda nueva ya no avisa por un pedido que volvió a la fábrica ni por uno que «No se trae», mira también el viaje y dice la fecha del otro pedido (#486).
+- Rutas: los pedidos web dicen lo mismo en todas las pantallas: «Los pedidos web se resuelven en Pedidos web.» (#486).
+
+### Corregido
+
+- Rutas: en el iPhone, el PDF del CCF y el del día quedaban a pantalla completa, sin forma de guardarlos, mandarlos ni volver (#487).
+- Rutas: «Compartir» dice «Se cerró la sesión» solo cuando se cerró. Si el día ya no se puede abrir, pide recargar (#487).
+- Rutas: la fábrica ya no vuelve a pendiente un «No se trae» si la sala ya tiene otro pedido de ese día o de ese viaje. Antes quedaban dos (#486).
+
 ## [2026.12.02] - 2026-12-02
 
 Montos de Planilla y de Facturación que no cuadraban (#480, #482), dos arreglos de Cobros (#483) y las reglas del pedido de sala en un solo lugar, con los cambios aprobados (#481, #484). Sin migraciones ni cambios de permisos.
