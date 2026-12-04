@@ -18,6 +18,7 @@ use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteGeneracionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\PreparaEmisorDte;
@@ -231,6 +232,40 @@ class NcCapturaProductosTest extends TestCase
         $this->assertStringContainsString('Generar nota de crédito', $r->json('resumen_html'));
         // Y trae el mapa por línea original que sincroniza los inputs de la tabla.
         $this->assertSame('6', $r->json('acreditadas.'.$original->id));
+    }
+
+    /**
+     * Una cantidad con notación científica («1e3») es una cantidad mal escrita: se rechaza en el
+     * campo y no se acredita nada. Antes la cuenta exacta (BCMath) daba error 500.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function rutasYCantidadesConExponente(): array
+    {
+        return [
+            'fijar cantidad, exponente chico' => ['facturacion.acreditar.cantidad', '1e1'],
+            'fijar cantidad, exponente con signo' => ['facturacion.acreditar.cantidad', '5E+0'],
+            'fijar cantidad, exponente enorme' => ['facturacion.acreditar.cantidad', '1E5000'],
+            'sumar cantidad, exponente chico' => ['facturacion.acreditar', '1e1'],
+            'sumar cantidad, exponente negativo enorme' => ['facturacion.acreditar', '1e-5000'],
+        ];
+    }
+
+    #[DataProvider('rutasYCantidadesConExponente')]
+    public function test_una_cantidad_con_exponente_se_rechaza_sin_acreditar_nada(string $ruta, string $cantidad): void
+    {
+        $emisor = $this->emisor();
+        $ccf = $this->ccfAceptado($emisor, $this->producto());
+        $original = $ccf->lineas()->firstOrFail();
+        $nc = $this->nc($ccf, TipoNotaCredito::DevolucionProducto);
+
+        $this->actingAs($this->usuario())
+            ->from(route('facturacion.edit', $nc))
+            ->post(route($ruta, [$nc, $original]), ['cantidad' => $cantidad])
+            ->assertRedirect(route('facturacion.edit', $nc))
+            ->assertSessionHasErrors('cantidad');
+
+        $this->assertNull($this->cantidadAcreditada($nc->refresh(), $original));
     }
 
     public function test_el_endpoint_exige_permiso_de_gestion(): void
