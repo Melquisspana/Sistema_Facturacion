@@ -10,6 +10,7 @@ use App\Models\PpqAlbaran;
 use App\Models\PpqItem;
 use App\Models\PpqLote;
 use App\Models\PpqSala;
+use App\Rules\SinNotacionCientifica;
 use App\Services\Cobros\QuitarItemPpq;
 use App\Services\Ppq\AlbaranPersistidor;
 use App\Services\Ppq\AlbaranPropioNc;
@@ -63,7 +64,7 @@ class PpqItemController extends Controller
             'numero_albaran' => ['nullable', 'string'],
             'fecha_albaran' => ['nullable', 'string'],
             // Sin notación científica: «1e-5000» pasa `numeric` y rompe el cast decimal (Laravel 12.74+).
-            'monto_albaran' => ['nullable', 'numeric', 'not_regex:/e/i'],
+            'monto_albaran' => ['nullable', 'numeric', new SinNotacionCientifica],
             'gmail_message_id' => ['nullable', 'string', 'max:255'],
             'observaciones' => ['nullable', 'string', 'max:500'],
         ]);
@@ -273,8 +274,8 @@ class PpqItemController extends Controller
             'fecha_documento' => ['nullable', 'date'],
             'numero_orden_compra' => ['nullable', 'string'],
             // Sin notación científica, como en la vía local.
-            'monto_dte' => ['nullable', 'numeric', 'not_regex:/e/i'],
-            'monto_albaran' => ['nullable', 'numeric', 'not_regex:/e/i'],
+            'monto_dte' => ['nullable', 'numeric', new SinNotacionCientifica],
+            'monto_albaran' => ['nullable', 'numeric', new SinNotacionCientifica],
             'numero_albaran' => ['nullable', 'string'],
             'fecha_albaran' => ['nullable', 'string'],
             'observaciones' => ['nullable', 'string', 'max:500'],

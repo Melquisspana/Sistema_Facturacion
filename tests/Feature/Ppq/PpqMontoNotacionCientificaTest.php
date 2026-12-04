@@ -101,7 +101,7 @@ class PpqMontoNotacionCientificaTest extends TestCase
             ->from(route('ppq.index'))
             ->post(route('ppq.lotes.items.store', $lote), $datos)
             ->assertRedirect(route('ppq.index'))
-            ->assertSessionHasErrors($campo);
+            ->assertSessionHasErrors([$campo => 'El campo '.str_replace('_', ' ', $campo).' tiene que ser un número común, sin la letra e (por ejemplo, 1500.25).']);
 
         $this->assertSame(0, PpqItem::count());
         $this->assertSame(0, PpqAlbaran::count());
