@@ -268,6 +268,25 @@ class NcCapturaProductosTest extends TestCase
         $this->assertNull($this->cantidadAcreditada($nc->refresh(), $original));
     }
 
+    /**
+     * La pantalla fija la cantidad por AJAX y muestra el mensaje resumido. Con un exponente
+     * enorme fallan dos reglas a la vez, y la cola del resumen («y 1 error más») sale en español.
+     */
+    public function test_por_ajax_el_aviso_de_varios_errores_sale_en_espanol(): void
+    {
+        $emisor = $this->emisor();
+        $ccf = $this->ccfAceptado($emisor, $this->producto());
+        $original = $ccf->lineas()->firstOrFail();
+        $nc = $this->nc($ccf, TipoNotaCredito::DevolucionProducto);
+
+        $this->actingAs($this->usuario())
+            ->postJson(route('facturacion.acreditar.cantidad', [$nc, $original]), ['cantidad' => '1E5000'])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'El campo cantidad tiene que ser un número común, sin la letra e (por ejemplo, 1500.25). (y 1 error más)');
+
+        $this->assertNull($this->cantidadAcreditada($nc->refresh(), $original));
+    }
+
     public function test_el_endpoint_exige_permiso_de_gestion(): void
     {
         $emisor = $this->emisor();
