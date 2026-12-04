@@ -62,7 +62,8 @@ class PpqItemController extends Controller
             // Albarán capturado a mano (flujo NC): número/fecha/monto/observaciones.
             'numero_albaran' => ['nullable', 'string'],
             'fecha_albaran' => ['nullable', 'string'],
-            'monto_albaran' => ['nullable', 'numeric'],
+            // Sin notación científica: «1e-5000» pasa `numeric` y rompe el cast decimal (Laravel 12.74+).
+            'monto_albaran' => ['nullable', 'numeric', 'not_regex:/e/i'],
             'gmail_message_id' => ['nullable', 'string', 'max:255'],
             'observaciones' => ['nullable', 'string', 'max:500'],
         ]);
@@ -271,8 +272,9 @@ class PpqItemController extends Controller
             'tipo_dte' => ['nullable', 'string', 'max:2'],
             'fecha_documento' => ['nullable', 'date'],
             'numero_orden_compra' => ['nullable', 'string'],
-            'monto_dte' => ['nullable', 'numeric'],
-            'monto_albaran' => ['nullable', 'numeric'],
+            // Sin notación científica, como en la vía local.
+            'monto_dte' => ['nullable', 'numeric', 'not_regex:/e/i'],
+            'monto_albaran' => ['nullable', 'numeric', 'not_regex:/e/i'],
             'numero_albaran' => ['nullable', 'string'],
             'fecha_albaran' => ['nullable', 'string'],
             'observaciones' => ['nullable', 'string', 'max:500'],
