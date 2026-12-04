@@ -189,6 +189,24 @@ class PlantaRecepcionConversionTest extends TestCase
         $this->assertSame(0, PlantaRecepcion::count());
     }
 
+    /**
+     * Por JSON la cantidad llega como número, no como texto: 0.00001 pasado a texto es «1.0E-5»
+     * y la conversión con bcmath daba error 500. Se rechaza en su campo, igual que «1e3».
+     */
+    public function test_una_cantidad_json_que_como_texto_lleva_la_e_se_rechaza(): void
+    {
+        $this->encenderModulo();
+        $ubicacion = $this->bodega();
+        $insumo = $this->insumoConLotes();
+
+        $this->actingAs($this->admin())
+            ->postJson(route('planta.recepciones.store'), $this->payload($ubicacion, [$this->linea($insumo, ['cantidad_recibida' => 0.00001])]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('detalles.0.cantidad_recibida');
+
+        $this->assertSame(0, PlantaRecepcion::count());
+    }
+
     public function test_rechaza_cantidad_recibida_no_positiva(): void
     {
         $recepcion = $this->borrador();

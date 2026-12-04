@@ -245,6 +245,24 @@ class PlantaTrasladoAutorizacionTest extends TestCase
         $this->assertSame(0, PlantaTraslado::count());
     }
 
+    /**
+     * Por JSON la cantidad llega como número, no como texto: 0.00001 pasado a texto es «1.0E-5»
+     * y la suma con bcmath daba error 500. Se rechaza en su campo, igual que «1e2».
+     */
+    public function test_una_cantidad_json_que_como_texto_lleva_la_e_se_rechaza(): void
+    {
+        $this->encenderModulo();
+        $datos = $this->payloadTraslado($this->escenarioTraslado());
+        $datos['detalles'][0]['cantidad'] = 0.00001;
+
+        $this->actingAs($this->admin())
+            ->postJson(route('planta.traslados.store'), $datos)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('detalles.0.cantidad');
+
+        $this->assertSame(0, PlantaTraslado::count());
+    }
+
     // --- Roles ajenos al área ---
 
     /** @return array<string, array{0: string}> */

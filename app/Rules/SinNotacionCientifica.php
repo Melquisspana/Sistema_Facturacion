@@ -15,13 +15,18 @@ use Illuminate\Contracts\Validation\ValidationRule;
  * cast `decimal` también revienta. Nadie escribe así un monto a mano: es un error de tipeo o
  * un envío armado.
  *
- * Solo mira textos. Un número que ya llegó decodificado (JSON) no trae la «e» escrita.
+ * Un número que llega ya decodificado (JSON) se mira como texto, que es como lo usan las
+ * cuentas: (string) 0.00001 da «1.0E-5». Y uno que no es finito (1e400 en JSON llega como
+ * INF) tampoco se puede contar.
  */
 final class SinNotacionCientifica implements ValidationRule
 {
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (is_string($value) && preg_match('/e/i', $value) === 1) {
+        $noFinito = is_float($value) && ! is_finite($value);
+        $conLaE = (is_string($value) || is_float($value)) && preg_match('/e/i', (string) $value) === 1;
+
+        if ($noFinito || $conLaE) {
             $fail('El campo :attribute tiene que ser un número común, sin la letra e (por ejemplo, 1500.25).');
         }
     }
