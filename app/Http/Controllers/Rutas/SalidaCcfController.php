@@ -9,8 +9,10 @@ use App\Services\Dte\DtePdfService;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * El PDF de un CCF de la salida: al tocar la tarjeta se DESCARGA (pedido de los vendedores,
- * 04/11/2026: lo guardan y lo mandan desde el celular). Es la misma representación de
+ * El PDF de un CCF de la salida: al tocar la tarjeta se abre en otra ventana, `inline`
+ * (03/12/2026). Antes se descargaba (04/11/2026), pero en el iPhone, con el sistema instalado
+ * como app, un PDF descargado queda a pantalla completa sin forma de guardarlo, mandarlo ni
+ * volver; la ventana aparte trae su botón de compartir. Es la misma representación de
  * Facturación ({@see DtePdfService}).
  *
  * Solo sirve CCF que van en ESTA salida (la entrega se busca dentro de la salida: otra da
@@ -23,6 +25,6 @@ class SalidaCcfController extends Controller
     {
         $dte = $entrega->dte ?? abort(404);
 
-        return $pdf->pdf($dte)->download($pdf->nombre($dte));
+        return $pdf->pdf($dte)->stream($pdf->nombre($dte));
     }
 }
