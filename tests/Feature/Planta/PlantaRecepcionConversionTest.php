@@ -5,6 +5,7 @@ namespace Tests\Feature\Planta;
 use App\Enums\Planta\UnidadBase;
 use App\Exceptions\Planta\MovimientoInvalidoException;
 use App\Exceptions\Planta\RecepcionInvalidaException;
+use App\Models\Planta\PlantaRecepcion;
 use App\Models\Planta\PlantaRecepcionDetalle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -157,6 +158,36 @@ class PlantaRecepcionConversionTest extends TestCase
     }
 
     // --- Valores inadmisibles ---
+
+    /**
+     * Una cantidad con notación científica («1e3») es una cantidad mal escrita: el formulario
+     * la rechaza en su campo y no se guarda nada. Antes la conversión con bcmath daba error 500.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function cantidadesConExponente(): array
+    {
+        return [
+            'cantidad recibida, exponente chico' => ['cantidad_recibida', '1e3'],
+            'contenido por unidad, exponente con signo' => ['contenido_por_unidad', '1.5E+2'],
+            'factor, exponente chico' => ['factor_conversion', '1e0'],
+            'factor, exponente enorme' => ['factor_conversion', '1E5000'],
+        ];
+    }
+
+    #[DataProvider('cantidadesConExponente')]
+    public function test_el_formulario_rechaza_una_cantidad_con_exponente_sin_guardar_nada(string $campo, string $valor): void
+    {
+        $this->encenderModulo();
+        $ubicacion = $this->bodega();
+        $insumo = $this->insumoConLotes();
+
+        $this->actingAs($this->admin())
+            ->post(route('planta.recepciones.store'), $this->payload($ubicacion, [$this->linea($insumo, [$campo => $valor])]))
+            ->assertSessionHasErrors("detalles.0.{$campo}");
+
+        $this->assertSame(0, PlantaRecepcion::count());
+    }
 
     public function test_rechaza_cantidad_recibida_no_positiva(): void
     {
