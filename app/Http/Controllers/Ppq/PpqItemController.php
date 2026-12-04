@@ -312,16 +312,6 @@ class PpqItemController extends Controller
         // con origen 'manual'. El CCF reusa el albarán parseado de Gmail.
         $esNc = ($d['tipo_dte'] ?? null) === '05';
 
-        // Albarán: registra/reusa por número (si vino y no se pidió "sin albarán").
-        $albaran = null;
-        if (! $sinAlbaran && filled($d['numero_albaran'] ?? null)) {
-            try {
-                $albaran = $this->registrarAlbaran($d, $esNc ? 'manual' : 'gmail');
-            } catch (AlbaranDadoDeBajaException $e) {
-                return back()->with('error', $e->getMessage());
-            }
-        }
-
         // Nombre de sala: el que ya resolvió la búsqueda (viene en el form) o, si no, se busca
         // el DTE local (el CCF lo emite este sistema) por código de generación, control u OC.
         $salaNombre = $d['sala_nombre'] ?? null;
@@ -333,30 +323,48 @@ class PpqItemController extends Controller
                 $ejercicio,
             );
         }
+
+        // Albarán e item en UNA transacción, como en la vía local: si el item no se puede
+        // crear, no queda un albarán registrado (ni su monto completado) sin su renglón.
+        try {
+            $albaran = DB::transaction(function () use ($d, $sinAlbaran, $esNc, $lote, $salaNombre) {
+                // Albarán: registra/reusa por número (si vino y no se pidió "sin albarán").
+                $albaran = null;
+                if (! $sinAlbaran && filled($d['numero_albaran'] ?? null)) {
+                    $albaran = $this->registrarAlbaran($d, $esNc ? 'manual' : 'gmail');
+                }
+
+                $lote->items()->create([
+                    'origen' => 'gmail',
+                    'numero_control' => $d['numero_control'],
+                    'codigo_generacion' => $d['codigo_generacion'] ?? null,
+                    'sello_recepcion' => $d['sello_recepcion'] ?? null,
+                    'tipo_dte' => $d['tipo_dte'] ?? null,
+                    'fecha_documento' => $d['fecha_documento'] ?? null,
+                    'gmail_message_id' => $d['gmail_message_id'] ?? null,
+                    'ppq_albaran_id' => $albaran?->id,
+                    'sin_albaran' => $sinAlbaran || $albaran === null,
+                    'numero_orden_compra' => $d['numero_orden_compra'] ?? null,
+                    'sala_nombre' => $salaNombre,
+                    'monto_dte' => $d['monto_dte'] ?? 0,
+                    'monto_albaran' => $albaran?->monto_albaran,
+                    'observaciones' => $d['observaciones'] ?? null,
+                ]);
+
+                return $albaran;
+            });
+        } catch (AlbaranDadoDeBajaException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
         // Enriquecer el mapa auxiliar de PPQ (no fiscal). Si el nombre vino del formulario
         // (revisado por quien concilia) se marca 'manual' para que no lo pise una fuente auto.
+        // Después del alta: si el alta falla, no hay nada que recordar.
         PpqSala::recordar(
             OrdenCompra::salaDesde($d['numero_orden_compra'] ?? null),
             $salaNombre,
             filled($d['sala_nombre'] ?? null) ? 'manual' : 'gmail',
         );
-
-        $lote->items()->create([
-            'origen' => 'gmail',
-            'numero_control' => $d['numero_control'],
-            'codigo_generacion' => $d['codigo_generacion'] ?? null,
-            'sello_recepcion' => $d['sello_recepcion'] ?? null,
-            'tipo_dte' => $d['tipo_dte'] ?? null,
-            'fecha_documento' => $d['fecha_documento'] ?? null,
-            'gmail_message_id' => $d['gmail_message_id'] ?? null,
-            'ppq_albaran_id' => $albaran?->id,
-            'sin_albaran' => $sinAlbaran || $albaran === null,
-            'numero_orden_compra' => $d['numero_orden_compra'] ?? null,
-            'sala_nombre' => $salaNombre,
-            'monto_dte' => $d['monto_dte'] ?? 0,
-            'monto_albaran' => $albaran?->monto_albaran,
-            'observaciones' => $d['observaciones'] ?? null,
-        ]);
 
         $tipoTxt = $esNc ? 'NC (resta)' : 'CCF';
         $msg = $albaran === null
