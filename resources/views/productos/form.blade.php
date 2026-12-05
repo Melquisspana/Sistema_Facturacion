@@ -50,8 +50,9 @@
                             <x-input-label for="tipo_producto" value="Tipo de producto *" />
                             <select id="tipo_producto" name="tipo_producto" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm" required>
                                 <option value="">— Seleccione —</option>
+                                {{-- Las claves '1', '2'… llegan como enteros: se comparan como texto. --}}
                                 @foreach ($tiposProducto as $valor => $label)
-                                    <option value="{{ $valor }}" @selected(old('tipo_producto', $producto->tipo_producto?->value) === $valor)>{{ $label }}</option>
+                                    <option value="{{ $valor }}" @selected((string) old('tipo_producto', $producto->tipo_producto?->value) === (string) $valor)>{{ $label }}</option>
                                 @endforeach
                             </select>
                             <x-input-error :messages="$errors->get('tipo_producto')" class="mt-1" />
