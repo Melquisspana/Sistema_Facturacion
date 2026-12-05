@@ -26,7 +26,7 @@ class CargarOrdenOcTest extends TestCase
         ['1', '2000000002019', 'Turrón de prueba'],
         ['2', '2000000002095', 'Cocada de prueba'],
         ['3', '2000000002026', 'Pastel de prueba'],
-        ['4', '2000000002170', 'Mazapán de prueba'],
+        ['4', '2000000002170', 'Merengue de prueba'],
         ['5', '2000000002057', 'Alfajor de prueba'],
         ['6', '2000000002187', 'Dulce que no existe'],
         ['7', '', 'Melcocha de prueba'],
@@ -50,7 +50,7 @@ class CargarOrdenOcTest extends TestCase
         // Ya tiene el número del archivo.
         $this->p['igual'] = $this->producto('Pastel de prueba', '2000000002026', 3);
         // Tiene OTRO número puesto a mano: no se toca nunca.
-        $this->p['mano'] = $this->producto('Mazapán de prueba', '2000000002170', 50);
+        $this->p['mano'] = $this->producto('Merengue de prueba', '2000000002170', 50);
         // Archivado: también se carga.
         $this->p['archivado'] = $this->producto('Alfajor de prueba', '2000000002057');
         $this->p['archivado']->delete();

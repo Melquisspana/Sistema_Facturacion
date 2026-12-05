@@ -177,11 +177,11 @@ class DteAutoAgregarProductoTest extends TestCase
 
         $turron = $this->producto('Turrón de prueba', '2000000002019', posicion: 1);
         $cocada = $this->producto('Cocada de prueba', '2000000002095', posicion: 9);
-        $mazapan = $this->producto('Mazapan de prueba', '2000000002170', posicion: 17);
+        $merengue = $this->producto('Merengue de prueba', '2000000002170', posicion: 17);
         $fuera = $this->producto('Producto Z de prueba', '2000000002194'); // sin posición
 
         // Se agregan en orden REVUELTO.
-        $this->setCantidad($u, $dte, $mazapan, 1)->assertRedirect();
+        $this->setCantidad($u, $dte, $merengue, 1)->assertRedirect();
         $this->setCantidad($u, $dte, $fuera, 1)->assertRedirect();
         $this->setCantidad($u, $dte, $cocada, 1)->assertRedirect();
         $this->setCantidad($u, $dte, $turron, 1)->assertRedirect();
@@ -192,7 +192,7 @@ class DteAutoAgregarProductoTest extends TestCase
             ->assertSeeInOrder([
                 'title="Turrón de prueba"',
                 'title="Cocada de prueba"',
-                'title="Mazapan de prueba"',
+                'title="Merengue de prueba"',
                 'title="Producto Z de prueba"',
             ], false);
     }
@@ -202,13 +202,13 @@ class DteAutoAgregarProductoTest extends TestCase
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
 
-        $this->producto('Mazapan de prueba', '2000000002170', posicion: 17);
+        $this->producto('Merengue de prueba', '2000000002170', posicion: 17);
         $this->producto('Turrón de prueba', '2000000002019', posicion: 1);
         $this->producto('Cocada de prueba', '2000000002095', posicion: 9);
 
         $this->actingAs($u)->get(route('facturacion.edit', $dte))
             ->assertOk()
-            ->assertSeeInOrder(['Turrón de prueba', 'Cocada de prueba', 'Mazapan de prueba']);
+            ->assertSeeInOrder(['Turrón de prueba', 'Cocada de prueba', 'Merengue de prueba']);
     }
 
     public function test_el_editor_lee_el_orden_con_una_sola_consulta_aunque_tenga_muchas_lineas(): void

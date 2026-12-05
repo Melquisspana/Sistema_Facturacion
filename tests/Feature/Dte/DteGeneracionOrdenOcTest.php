@@ -51,7 +51,7 @@ class DteGeneracionOrdenOcTest extends TestCase
 
     /** código de barra => [nombre, cantidad, posición], en el orden REVUELTO en que se agregan. */
     private const PRODUCTOS = [
-        '2000000002170' => ['Mazapán de prueba', 5, 17],
+        '2000000002170' => ['Merengue de prueba', 5, 17],
         '2000000002095' => ['Cocada de prueba', 10, 9],
         '2000000002019' => ['Turrón de prueba Ñandú', 3, 1],
         '2000000002187' => ['Mezcla de prueba', 2, null],
@@ -62,7 +62,7 @@ class DteGeneracionOrdenOcTest extends TestCase
         'Turrón de prueba Ñandú', // 1
         'Pastel de prueba',       // 2
         'Cocada de prueba',       // 9
-        'Mazapán de prueba',      // 17
+        'Merengue de prueba',     // 17
         'Mezcla de prueba',       // sin posición → al final
     ];
 
@@ -180,7 +180,7 @@ class DteGeneracionOrdenOcTest extends TestCase
         $dte->refresh()->load('lineas');
 
         $this->assertSame(
-            ['Cocada de prueba', 'Mazapán de prueba', 'Mezcla de prueba', 'Pastel de prueba', 'Turrón de prueba Ñandú'],
+            ['Cocada de prueba', 'Merengue de prueba', 'Mezcla de prueba', 'Pastel de prueba', 'Turrón de prueba Ñandú'],
             $dte->lineas->pluck('descripcion')->all(),
         );
         $this->assertSame(range(1, 5), $dte->lineas->pluck('numero_linea')->map(fn ($n) => (int) $n)->all());

@@ -16,7 +16,7 @@ class OrdenProductosOcTest extends TestCase
     private const LISTA = [
         [3, '2000000002033', 'Dulce de prueba C'],
         [1, '2000000002019', 'Dulce de prueba Ñandú'],
-        [17, '2000000002170', 'Mazapán de prueba'],
+        [17, '2000000002170', 'Merengue de prueba'],
         [9, '2000000002095', 'Dulce de prueba I'],
         [2, null, 'Dulce de prueba sin código'],
     ];
@@ -33,7 +33,7 @@ class OrdenProductosOcTest extends TestCase
     public function test_ubica_por_codigo_de_barras_en_la_posicion_de_la_lista(): void
     {
         $this->assertSame(1, OrdenProductosOc::rankEn($this->mapas(), '2000000002019', 'lo que sea'));
-        $this->assertSame(17, OrdenProductosOc::rankEn($this->mapas(), '2000000002170', 'Mazapán de prueba'));
+        $this->assertSame(17, OrdenProductosOc::rankEn($this->mapas(), '2000000002170', 'Merengue de prueba'));
     }
 
     public function test_el_codigo_de_barras_manda_sobre_el_nombre(): void
@@ -53,7 +53,7 @@ class OrdenProductosOcTest extends TestCase
 
     public function test_calza_por_nombre_sin_tildes_ni_mayusculas_ni_espacios_de_mas(): void
     {
-        $this->assertSame(17, OrdenProductosOc::rankEn($this->mapas(), null, 'mazapan de PRUEBA'));
+        $this->assertSame(17, OrdenProductosOc::rankEn($this->mapas(), null, 'merengue de PRUEBA'));
         $this->assertSame(1, OrdenProductosOc::rankEn($this->mapas(), '', '  dulce   de prueba nandu '));
         // Un código que no está en la lista no impide calzar por nombre.
         $this->assertSame(2, OrdenProductosOc::rankEn($this->mapas(), '2000000002200', 'DULCE DE PRUEBA SIN CÓDIGO'));
@@ -94,7 +94,7 @@ class OrdenProductosOcTest extends TestCase
     {
         // Desordenados; al ordenar por rank y nombre quedan en la secuencia de la lista.
         $productos = [
-            ['Mazapán de prueba', '2000000002170'],
+            ['Merengue de prueba', '2000000002170'],
             ['Fuera de la lista', '2000000002194'],
             ['Dulce de prueba I', '2000000002095'],
             ['dulce de prueba sin codigo', null],
@@ -106,7 +106,7 @@ class OrdenProductosOcTest extends TestCase
             <=> [OrdenProductosOc::rankEn($mapas, $b[1], $b[0]), $b[0]]);
 
         $this->assertSame(
-            ['Dulce de prueba Ñandú', 'dulce de prueba sin codigo', 'Dulce de prueba I', 'Mazapán de prueba', 'Fuera de la lista'],
+            ['Dulce de prueba Ñandú', 'dulce de prueba sin codigo', 'Dulce de prueba I', 'Merengue de prueba', 'Fuera de la lista'],
             array_column($productos, 0),
         );
     }
