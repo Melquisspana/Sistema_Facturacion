@@ -10,6 +10,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Carga la posición en la orden de compra (`productos.posicion_oc`) desde un CSV que vive
@@ -21,13 +22,14 @@ use RuntimeException;
  * por nombre.
  *
  * Por defecto NO escribe nada: muestra qué se cargaría, qué ya tiene ese número, qué tiene
- * otro número puesto a mano (eso no se toca nunca) y qué filas no calzan con ningún
- * producto. Con `--aplicar` llena, en una sola transacción, solo los productos sin número.
+ * otro número puesto a mano o se lo quitaron a mano (eso no se toca nunca: la bitácora del
+ * producto dice si alguien lo vació) y qué filas no calzan con ningún producto. Con
+ * `--aplicar` llena, en una sola transacción, solo los productos que nunca tuvieron número.
  * Si el archivo tiene un error, no escribe nada.
  *
  * Por pantalla solo salen números de fila, ids y posiciones; ni nombres ni códigos, porque
- * la salida de un comando termina en registros. Las filas se cuentan como en la hoja: el
- * encabezado es la 1 (las filas vacías no cuentan).
+ * la salida de un comando termina en registros. Las filas se cuentan como en la hoja: la 1
+ * es la primera del archivo, y cuentan los títulos de arriba y las filas vacías.
  *
  * Siempre termina comparando, producto por producto, el lugar que le da el archivo con el
  * que le da la base (ya cargada o como quedaría). Con `--aplicar` y alguna diferencia,
@@ -64,13 +66,16 @@ class ProductosCargarOrdenOcCommand extends Command
             return [$p->id => $posicion === OrdenProductosOc::FUERA_DE_ORDEN ? null : $posicion];
         });
 
-        // Solo se llenan los que no tienen número: lo puesto a mano no se toca nunca.
-        $porCargar = $productos
-            ->filter(fn (Producto $p) => $p->posicion_oc === null && $calculadas[$p->id] !== null)
+        // Solo se llenan los que no tienen número: lo puesto a mano no se toca nunca, y
+        // tampoco el número que alguien quitó a mano.
+        $sinNumero = $productos->filter(fn (Producto $p) => $p->posicion_oc === null && $calculadas[$p->id] !== null);
+        $vaciadas = $this->vaciadasAMano($sinNumero->modelKeys());
+        $porCargar = $sinNumero
+            ->reject(fn (Producto $p) => isset($vaciadas[$p->id]))
             ->mapWithKeys(fn (Producto $p) => [$p->id => $calculadas[$p->id]]);
         $cargadas = $aplicar ? $this->cargar($porCargar) : 0;
 
-        $this->informar($productos, $calculadas, $aplicar);
+        $this->informar($productos, $calculadas, $vaciadas, $aplicar);
         $sinProducto = $this->filasSinProducto($filas, $productos);
 
         $this->info($aplicar
@@ -78,10 +83,40 @@ class ProductosCargarOrdenOcCommand extends Command
             : 'Se cargarían '.$porCargar->count().' posición(es). Filas del archivo sin producto: '.$sinProducto.'. '
                 .'No se escribió nada. Usá --aplicar para cargarlas.');
 
-        $diferencias = $this->diferencias($productos, $calculadas, $mapasArchivo, $aplicar);
+        $diferencias = $this->diferencias($productos, $porCargar, $mapasArchivo, $aplicar);
         $this->line('Diferencias de orden entre el archivo y la base: '.$diferencias);
 
         return $aplicar && $diferencias > 0 ? self::FAILURE : self::SUCCESS;
+    }
+
+    /**
+     * Productos a los que alguien les quitó el número (en su ficha): en su bitácora hay un
+     * cambio de un número a vacío. El comando no se los vuelve a poner.
+     *
+     * @param  array<int, int>  $ids  productos que hoy no tienen número
+     * @return array<int, true> id => true
+     */
+    private function vaciadasAMano(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $vaciadas = Activity::query()
+            ->where('subject_type', (new Producto)->getMorphClass())
+            ->whereIn('subject_id', $ids)
+            ->get(['subject_id', 'properties'])
+            ->filter(function (Activity $actividad): bool {
+                $antes = $actividad->properties['old'] ?? [];
+                $despues = $actividad->properties['attributes'] ?? [];
+
+                return ($antes['posicion_oc'] ?? null) !== null
+                    && array_key_exists('posicion_oc', $despues) && $despues['posicion_oc'] === null;
+            })
+            ->map(fn (Activity $actividad): int => (int) $actividad->subject_id)
+            ->all();
+
+        return array_fill_keys($vaciadas, true);
     }
 
     /**
@@ -89,8 +124,9 @@ class ProductosCargarOrdenOcCommand extends Command
      *
      * @param  Collection<int, Producto>  $productos  como estaban antes de cargar
      * @param  Collection<int, ?int>  $calculadas
+     * @param  array<int, true>  $vaciadas
      */
-    private function informar(Collection $productos, Collection $calculadas, bool $aplicar): void
+    private function informar(Collection $productos, Collection $calculadas, array $vaciadas, bool $aplicar): void
     {
         foreach ($productos as $p) {
             $posicion = $calculadas[$p->id];
@@ -100,7 +136,9 @@ class ProductosCargarOrdenOcCommand extends Command
 
             $quien = 'Producto '.$p->id.($p->trashed() ? ' (archivado)' : '');
 
-            if ($p->posicion_oc === null) {
+            if ($p->posicion_oc === null && isset($vaciadas[$p->id])) {
+                $this->line($quien.': se le quitó la posición a mano; el archivo dice '.$posicion.'. No se toca.');
+            } elseif ($p->posicion_oc === null) {
                 $this->line($quien.': '.($aplicar ? 'cargada' : 'se cargaría').' la posición '.$posicion.'.');
             } elseif ($p->posicion_oc === $posicion) {
                 $this->line($quien.': ya tiene la posición '.$posicion.'.');
@@ -160,23 +198,23 @@ class ProductosCargarOrdenOcCommand extends Command
      * Cuántos productos quedan en otro lugar que el que les da el archivo: con `--aplicar`,
      * según la base ya cargada; sin él, según cómo quedaría.
      *
-     * @param  Collection<int, Producto>  $productos
-     * @param  Collection<int, ?int>  $calculadas
+     * @param  Collection<int, Producto>  $productos  como estaban antes de cargar
+     * @param  Collection<int, int>  $porCargar
      * @param  array{codigo: array<array-key, int>, nombre: array<array-key, int>}  $mapasArchivo
      */
-    private function diferencias(Collection $productos, Collection $calculadas, array $mapasArchivo, bool $aplicar): int
+    private function diferencias(Collection $productos, Collection $porCargar, array $mapasArchivo, bool $aplicar): int
     {
         if ($aplicar) {
             OrdenProductosOc::olvidar();
             $enBase = fn (Producto $p): int => OrdenProductosOc::rank($p->codigo_barra, $p->nombre);
         } else {
-            $simulados = OrdenProductosOc::mapasDe($productos
-                ->map(fn (Producto $p) => [
-                    'posicion' => $p->posicion_oc ?? $calculadas[$p->id],
-                    'codigo_barra' => $p->codigo_barra,
-                    'nombre' => $p->nombre,
-                ])
-                ->filter(fn (array $fila) => $fila['posicion'] !== null));
+            // Los mismos datos que leería OrdenProductosOc::mapas() después de cargar.
+            $simulados = OrdenProductosOc::mapasDe($productos->map(fn (Producto $p) => [
+                'posicion' => $p->posicion_oc ?? $porCargar[$p->id] ?? null,
+                'codigo_barra' => $p->codigo_barra,
+                'nombre' => $p->nombre,
+                'archivado' => $p->trashed(),
+            ]));
             $enBase = fn (Producto $p): int => OrdenProductosOc::rankEn($simulados, $p->codigo_barra, $p->nombre);
         }
 
@@ -212,7 +250,7 @@ class ProductosCargarOrdenOcCommand extends Command
         }
 
         try {
-            $crudas = $lector->leer($ruta, array_combine(self::COLUMNAS, self::COLUMNAS), self::COLUMNAS);
+            $crudas = $lector->leerConNumeroDeFila($ruta, array_combine(self::COLUMNAS, self::COLUMNAS), self::COLUMNAS);
         } catch (EncabezadoNoEncontradoException) {
             throw new RuntimeException('El encabezado tiene que ser: '.implode(',', self::COLUMNAS).'.');
         }
@@ -225,8 +263,7 @@ class ProductosCargarOrdenOcCommand extends Command
         $errores = [];
         $codigos = [];
 
-        foreach ($crudas as $i => $cruda) {
-            $numero = $i + 2;
+        foreach ($crudas as $numero => $cruda) {
             $posicion = $cruda['posicion'] ?? '';
             $codigo = $cruda['codigo_barra'] ?? '';
             $nombre = $cruda['nombre'] ?? '';

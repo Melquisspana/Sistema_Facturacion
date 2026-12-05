@@ -27,6 +27,22 @@ class LectorCsv
      */
     public function leer(string $ruta, array $alias, array $requeridas = []): array
     {
+        return array_values($this->leerConNumeroDeFila($ruta, $alias, $requeridas));
+    }
+
+    /**
+     * Igual que {@see leer()}, pero cada fila queda con su número en la hoja (la 1 es la
+     * primera del archivo; cuentan los títulos de arriba y las filas vacías), para avisar
+     * de un error en la fila que la persona ve.
+     *
+     * @param  array<string, string>  $alias  encabezado_normalizado => clave_canónica
+     * @param  array<int, string>  $requeridas  claves canónicas que debe tener el encabezado
+     * @return array<int, array<string, string>> número de fila en la hoja => fila
+     *
+     * @throws EncabezadoNoEncontradoException
+     */
+    public function leerConNumeroDeFila(string $ruta, array $alias, array $requeridas = []): array
+    {
         $delimitador = $this->detectarDelimitador($ruta);
 
         $crudas = [];
@@ -48,7 +64,7 @@ class LectorCsv
         $indiceEncabezado = $this->ubicarEncabezado($crudas, $alias, $requeridas);
         if ($indiceEncabezado === null) {
             if ($requeridas !== []) {
-                throw new EncabezadoNoEncontradoException();
+                throw new EncabezadoNoEncontradoException;
             }
 
             return []; // sin requeridas y sin filas con datos
@@ -74,7 +90,7 @@ class LectorCsv
                     $fila[$clave] = trim((string) $valor);
                 }
             }
-            $filas[] = $fila;
+            $filas[$i + 1] = $fila;
         }
 
         return $filas;

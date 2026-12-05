@@ -76,7 +76,14 @@ class CargarOrdenOcTest extends TestCase
     private function correr(array $filas = self::ARCHIVO, bool $aplicar = false, string $encabezado = self::ENCABEZADO): array
     {
         $lineas = array_map(fn (array $f) => implode(',', $f), $filas);
-        file_put_contents($this->archivo, implode("\n", array_merge([$encabezado], $lineas)));
+
+        return $this->correrTexto(implode("\n", array_merge([$encabezado], $lineas)), $aplicar);
+    }
+
+    /** @return array{0: int, 1: string} código de salida y salida */
+    private function correrTexto(string $contenido, bool $aplicar = false): array
+    {
+        file_put_contents($this->archivo, $contenido);
 
         $codigo = Artisan::call('productos:cargar-orden-oc', ['archivo' => $this->archivo] + ($aplicar ? ['--aplicar' => true] : []));
 
@@ -145,6 +152,41 @@ class CargarOrdenOcTest extends TestCase
         $this->assertStringContainsString('Producto '.$this->p['codigo']->id.': ya tiene la posición 1.', $salida);
     }
 
+    public function test_no_vuelve_a_llenar_un_numero_que_se_quito_a_mano(): void
+    {
+        $this->correr(aplicar: true);
+        // En la ficha le quitan el número para sacarlo de la orden de compra.
+        $id = $this->p['codigo']->id;
+        Producto::findOrFail($id)->update(['posicion_oc' => null]);
+        $aviso = 'Producto '.$id.': se le quitó la posición a mano; el archivo dice 1. No se toca.';
+
+        [, $salida] = $this->correr();
+        $this->assertStringContainsString($aviso, $salida);
+        $this->assertStringNotContainsString('Producto '.$id.': se cargaría', $salida);
+
+        [$codigo, $salida] = $this->correr(aplicar: true);
+        $this->assertNull(Producto::findOrFail($id)->posicion_oc);
+        $this->assertStringContainsString($aviso, $salida);
+        // El archivo y la base no coinciden en ese ni en el puesto a mano: se revisa.
+        $this->assertSame(1, $codigo);
+        $this->assertStringEndsWith('Diferencias de orden entre el archivo y la base: 2', trim($salida));
+    }
+
+    public function test_los_numeros_de_fila_son_los_de_la_hoja(): void
+    {
+        // Un título arriba del encabezado y una fila vacía en medio, como los deja Excel.
+        $hoja = fn (string $ultima) => implode("\n", ['Orden de compra,,', self::ENCABEZADO, '1,2000000002019,Turrón de prueba', ',,', $ultima]);
+
+        [$codigo, $salida] = $this->correrTexto($hoja('0,2000000002095,Cocada de prueba'), aplicar: true);
+        $this->assertSame(1, $codigo);
+        $this->assertStringContainsString('Fila 5: la posición tiene que ser un número entero de 1 a 999.', $salida);
+        $this->assertSame(self::SIN_CAMBIOS, $this->posiciones());
+
+        [, $salida] = $this->correrTexto($hoja('6,2000000002187,Dulce que no existe'));
+        $this->assertStringContainsString('Fila 5: no calza con ningún producto.', $salida);
+        $this->assertStringNotContainsString('Fila 4:', $salida);
+    }
+
     public function test_sin_diferencias_con_aplicar_termina_bien(): void
     {
         $this->p['mano']->update(['posicion_oc' => 4]);
@@ -202,7 +244,7 @@ class CargarOrdenOcTest extends TestCase
 
     public function test_el_orden_del_archivo_y_el_de_la_base_cargada_coinciden(): void
     {
-        $this->p['mano']->update(['posicion_oc' => null]);
+        $this->p['mano']->update(['posicion_oc' => 4]);
         // Un producto sin código y fuera de la lista, para el desempate por nombre.
         $this->producto('Barquillo sin código', null);
 
