@@ -50,8 +50,9 @@
                             <x-input-label for="tipo_producto" value="Tipo de producto *" />
                             <select id="tipo_producto" name="tipo_producto" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm" required>
                                 <option value="">— Seleccione —</option>
+                                {{-- Las claves '1', '2'… llegan como enteros: se comparan como texto. --}}
                                 @foreach ($tiposProducto as $valor => $label)
-                                    <option value="{{ $valor }}" @selected(old('tipo_producto', $producto->tipo_producto?->value) === $valor)>{{ $label }}</option>
+                                    <option value="{{ $valor }}" @selected((string) old('tipo_producto', $producto->tipo_producto?->value) === (string) $valor)>{{ $label }}</option>
                                 @endforeach
                             </select>
                             <x-input-error :messages="$errors->get('tipo_producto')" class="mt-1" />
@@ -82,6 +83,14 @@
                                 @endforeach
                             </select>
                             <x-input-error :messages="$errors->get('tipo_impuesto')" class="mt-1" />
+                        </div>
+                        <div>
+                            <x-input-label for="posicion_oc" value="Posición en la orden de compra (opcional)" />
+                            <x-text-input id="posicion_oc" name="posicion_oc" type="number" min="1" max="999" step="1" inputmode="numeric"
+                                class="mt-1 block w-full" :value="old('posicion_oc', $producto->posicion_oc)"
+                                aria-describedby="posicion_oc_ayuda" />
+                            <p id="posicion_oc_ayuda" class="mt-1 text-xs text-gray-500">Vacío: va al final, por nombre. Con el mismo número salen juntos, por nombre.</p>
+                            <x-input-error :messages="$errors->get('posicion_oc')" class="mt-1" />
                         </div>
 
                         <div class="md:col-span-2">

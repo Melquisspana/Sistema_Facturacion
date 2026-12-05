@@ -19,11 +19,12 @@ use Tests\Concerns\RepresentacionPdfDte;
 use Tests\TestCase;
 
 /**
- * Al generar un CCF se ordenan las líneas según la orden de compra (OrdenProductosOc) y
- * se reasigna numero_linea/numItem 1..n en ese orden; PDF y JSON quedan iguales y los
- * totales no cambian. La reordenación es la que ejecuta DteGeneracionService::generar()
- * sobre el borrador antes de transicionar; se prueba aquí de forma aislada porque el
- * armado del JSON oficial exige catálogos MH (catalogos_mh) que no se seedean en tests.
+ * Al generar un CCF se ordenan las líneas según la orden de compra (OrdenProductosOc, con
+ * la posición guardada en cada producto) y se reasigna numero_linea/numItem 1..n en ese
+ * orden; PDF y JSON quedan iguales y los totales no cambian. La reordenación es la que
+ * ejecuta DteGeneracionService::generar() sobre el borrador antes de transicionar; se
+ * prueba aquí de forma aislada porque el armado del JSON oficial exige catálogos MH
+ * (catalogos_mh) que no se seedean en tests.
  */
 class DteGeneracionOrdenOcTest extends TestCase
 {
@@ -39,40 +40,41 @@ class DteGeneracionOrdenOcTest extends TestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         $this->seed(DatosInicialesNegritaSeeder::class);
 
-        // El seeder ya no trae estos productos (su catálogo es de ejemplo). El orden de
-        // la OC se decide por código de barra en OrdenProductosOc, así que la prueba
-        // crea los que necesita con los códigos que esa lista conoce.
-        foreach (self::PRODUCTOS as $barra => [$nombre]) {
-            Producto::factory()->create(['nombre' => $nombre, 'codigo_barra' => (string) $barra, 'precio_unitario' => '1.00']);
+        // Productos inventados, con su posición en la orden de compra guardada en el
+        // producto (`posicion_oc`); el de posición vacía va al final.
+        foreach (self::PRODUCTOS as $barra => [$nombre, , $posicion]) {
+            Producto::factory()->create([
+                'nombre' => $nombre, 'codigo_barra' => (string) $barra, 'posicion_oc' => $posicion, 'precio_unitario' => '1.00',
+            ]);
         }
     }
 
-    /** código de barra => [nombre, cantidad], en el orden REVUELTO en que se agregan (no el de la OC). */
+    /** código de barra => [nombre, cantidad, posición], en el orden REVUELTO en que se agregan. */
     private const PRODUCTOS = [
-        '7412201700115' => ['MAZAPÁN', 5],                      // rank 16
-        '7412201700031' => ['CANILLITAS', 10],                  // rank 8
-        '7412201700178' => ['SEMILLA DE MARAÑON HORNEADA', 3],  // rank 0
-        '7412201700135' => ['MIX', 2],                          // fuera
-        '7412201700024' => ['LECHE DE BURRA', 4],               // rank 1
+        '2000000002170' => ['Merengue de prueba', 5, 17],
+        '2000000002095' => ['Cocada de prueba', 10, 9],
+        '2000000002019' => ['Turrón de prueba Ñandú', 3, 1],
+        '2000000002187' => ['Mezcla de prueba', 2, null],
+        '2000000002026' => ['Pastel de prueba', 4, 2],
     ];
 
     private const ORDEN_ESPERADO = [
-        'SEMILLA DE MARAÑON HORNEADA', // rank 0
-        'LECHE DE BURRA',              // rank 1
-        'CANILLITAS',                  // rank 8
-        'MAZAPÁN',                     // rank 16
-        'MIX',                         // fuera de la OC → al final
+        'Turrón de prueba Ñandú', // 1
+        'Pastel de prueba',       // 2
+        'Cocada de prueba',       // 9
+        'Merengue de prueba',     // 17
+        'Mezcla de prueba',       // sin posición → al final
     ];
 
     private function borrador(TipoDte $tipo = TipoDte::CreditoFiscal): Dte
     {
-        $calleja = Cliente::where('nombre', 'Calleja, S.A. de C.V.')->firstOrFail();
+        $cliente = Cliente::factory()->contribuyente()->create();
         $estab = Establecimiento::where('codigo', 'M001')->firstOrFail();
         $pv = PuntoVenta::where('codigo', 'P001')->firstOrFail();
 
         return app(DteBorradorService::class)->crearBorrador([
             'tipo_dte' => $tipo,
-            'cliente_id' => $calleja->id,
+            'cliente_id' => $cliente->id,
             'establecimiento_id' => $estab->id,
             'punto_venta_id' => $pv->id,
             'numero_orden_compra' => 'OC-ORDEN-1',
@@ -167,5 +169,37 @@ class DteGeneracionOrdenOcTest extends TestCase
 
         $this->assertSame($ordenInsercion, $dte->lineas->pluck('descripcion')->all());
         $this->assertNotSame(self::ORDEN_ESPERADO, $dte->lineas->pluck('descripcion')->all());
+    }
+
+    public function test_el_numitem_sigue_el_numero_de_la_ficha_aunque_otro_producto_se_llame_igual(): void
+    {
+        $dte = $this->ccfRevuelto();
+        // Sin código de barras y con el nombre de otro (que tiene el 9): manda su 18.
+        $homonimo = Producto::factory()->create(['nombre' => 'Cocada de prueba', 'codigo_barra' => null, 'posicion_oc' => 18, 'precio_unitario' => '1.00']);
+        app(DteBorradorService::class)->establecerCantidadProducto($dte, $homonimo, 1);
+
+        app(DteGeneracionService::class)->reordenarLineasSegunOc($dte->refresh());
+        $dte->refresh()->load('lineas');
+
+        $this->assertSame(
+            ['2000000002019', '2000000002026', '2000000002095', '2000000002170', null, '2000000002187'],
+            $dte->lineas->pluck('codigo_barra')->all(),
+        );
+        $this->assertSame(range(1, 6), $dte->lineas->pluck('numero_linea')->map(fn ($n) => (int) $n)->all());
+    }
+
+    public function test_sin_ninguna_posicion_el_ccf_sale_por_nombre_con_numitem_1_a_n(): void
+    {
+        $dte = $this->ccfRevuelto();
+        Producto::all()->each->update(['posicion_oc' => null]);
+
+        app(DteGeneracionService::class)->reordenarLineasSegunOc($dte);
+        $dte->refresh()->load('lineas');
+
+        $this->assertSame(
+            ['Cocada de prueba', 'Merengue de prueba', 'Mezcla de prueba', 'Pastel de prueba', 'Turrón de prueba Ñandú'],
+            $dte->lineas->pluck('descripcion')->all(),
+        );
+        $this->assertSame(range(1, 5), $dte->lineas->pluck('numero_linea')->map(fn ($n) => (int) $n)->all());
     }
 }
