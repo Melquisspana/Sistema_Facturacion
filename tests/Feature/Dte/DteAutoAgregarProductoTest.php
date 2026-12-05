@@ -13,8 +13,10 @@ use App\Models\Producto;
 use App\Models\PuntoVenta;
 use App\Models\User;
 use App\Services\Dte\DteBorradorService;
+use App\Support\Dte\OrdenProductosOc;
 use Database\Seeders\CatalogosMhSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -40,7 +42,7 @@ class DteAutoAgregarProductoTest extends TestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         $this->seed(CatalogosMhSeeder::class);
 
-        $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
+        $empresa = Empresa::create(['razon_social' => 'Empresa de prueba', 'ambiente' => '00', 'activo' => true]);
         $this->estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
         $this->pv = PuntoVenta::create(['establecimiento_id' => $this->estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
         Correlativo::create(['tipo_dte' => '03', 'establecimiento_id' => $this->estab->id, 'punto_venta_id' => $this->pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);
@@ -61,10 +63,10 @@ class DteAutoAgregarProductoTest extends TestCase
         ]);
     }
 
-    private function producto(string $nombre, ?string $barra = null, float $precio = 10): Producto
+    private function producto(string $nombre, ?string $barra = null, float $precio = 10, ?int $posicion = null): Producto
     {
         return Producto::factory()->create([
-            'nombre' => $nombre, 'codigo_barra' => $barra,
+            'nombre' => $nombre, 'codigo_barra' => $barra, 'posicion_oc' => $posicion,
             'precio_unitario' => $precio, 'tipo_impuesto' => TipoImpuesto::Gravado->value, 'activo' => true,
         ]);
     }
@@ -80,7 +82,7 @@ class DteAutoAgregarProductoTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Cocada de prueba', '2000000002095');
 
         $this->setCantidad($u, $dte, $p, 3)->assertRedirect();
 
@@ -95,7 +97,7 @@ class DteAutoAgregarProductoTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Cocada de prueba', '2000000002095');
 
         $this->setCantidad($u, $dte, $p, 3)->assertRedirect();
         $this->setCantidad($u, $dte, $p, 5)->assertRedirect();
@@ -111,7 +113,7 @@ class DteAutoAgregarProductoTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Cocada de prueba', '2000000002095');
 
         $this->setCantidad($u, $dte, $p, 4)->assertRedirect();
         $this->assertDatabaseCount('dte_lineas', 1);
@@ -127,7 +129,7 @@ class DteAutoAgregarProductoTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Cocada de prueba', '2000000002095');
 
         $this->setCantidad($u, $dte, $p, 2)->assertRedirect();
         $this->setCantidad($u, $dte, $p, '')->assertRedirect();
@@ -139,7 +141,7 @@ class DteAutoAgregarProductoTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Cocada de prueba', '2000000002095');
 
         $this->setCantidad($u, $dte, $p, 0)->assertRedirect()->assertSessionHasNoErrors();
 
@@ -150,7 +152,7 @@ class DteAutoAgregarProductoTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
-        $p = $this->producto('SIN PRECIO', '7412201700031', precio: 0);
+        $p = $this->producto('Sin precio de prueba', '2000000002095', precio: 0);
 
         $this->setCantidad($u, $dte, $p, 3)->assertSessionHasErrors('cantidad');
 
@@ -160,7 +162,7 @@ class DteAutoAgregarProductoTest extends TestCase
     public function test_solo_gestores_pueden_fijar_cantidad(): void
     {
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Cocada de prueba', '2000000002095');
 
         $this->setCantidad($this->usuario('jefatura'), $dte, $p, 2)->assertForbidden();
         $this->assertDatabaseCount('dte_lineas', 0);
@@ -173,25 +175,25 @@ class DteAutoAgregarProductoTest extends TestCase
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
 
-        $semilla = $this->producto('SEMILLA DE MARAÑON', '7412201700178'); // rank 0
-        $canillitas = $this->producto('CANILLITAS', '7412201700031');       // rank 8
-        $mazapan = $this->producto('MAZAPAN', '7412201700115');             // rank 17
-        $fuera = $this->producto('PRODUCTO Z', '9999999999999');            // fuera de la lista
+        $turron = $this->producto('Turrón de prueba', '2000000002019', posicion: 1);
+        $cocada = $this->producto('Cocada de prueba', '2000000002095', posicion: 9);
+        $mazapan = $this->producto('Mazapan de prueba', '2000000002170', posicion: 17);
+        $fuera = $this->producto('Producto Z de prueba', '2000000002194'); // sin posición
 
         // Se agregan en orden REVUELTO.
         $this->setCantidad($u, $dte, $mazapan, 1)->assertRedirect();
         $this->setCantidad($u, $dte, $fuera, 1)->assertRedirect();
-        $this->setCantidad($u, $dte, $canillitas, 1)->assertRedirect();
-        $this->setCantidad($u, $dte, $semilla, 1)->assertRedirect();
+        $this->setCantidad($u, $dte, $cocada, 1)->assertRedirect();
+        $this->setCantidad($u, $dte, $turron, 1)->assertRedirect();
 
-        // El panel de agregados usa title="{descripcion}"; verifica el orden fijo (fuera al final).
+        // El panel de agregados usa title="{descripcion}"; verifica el orden (sin posición al final).
         $this->actingAs($u)->get(route('facturacion.edit', $dte))
             ->assertOk()
             ->assertSeeInOrder([
-                'title="SEMILLA DE MARAÑON"',
-                'title="CANILLITAS"',
-                'title="MAZAPAN"',
-                'title="PRODUCTO Z"',
+                'title="Turrón de prueba"',
+                'title="Cocada de prueba"',
+                'title="Mazapan de prueba"',
+                'title="Producto Z de prueba"',
             ], false);
     }
 
@@ -200,12 +202,32 @@ class DteAutoAgregarProductoTest extends TestCase
         $u = $this->usuario('facturacion');
         $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
 
-        $this->producto('MAZAPAN', '7412201700115');           // rank 17
-        $this->producto('SEMILLA DE MARAÑON', '7412201700178'); // rank 0
-        $this->producto('CANILLITAS', '7412201700031');         // rank 8
+        $this->producto('Mazapan de prueba', '2000000002170', posicion: 17);
+        $this->producto('Turrón de prueba', '2000000002019', posicion: 1);
+        $this->producto('Cocada de prueba', '2000000002095', posicion: 9);
 
         $this->actingAs($u)->get(route('facturacion.edit', $dte))
             ->assertOk()
-            ->assertSeeInOrder(['SEMILLA DE MARAÑON', 'CANILLITAS', 'MAZAPAN']);
+            ->assertSeeInOrder(['Turrón de prueba', 'Cocada de prueba', 'Mazapan de prueba']);
+    }
+
+    public function test_el_editor_lee_el_orden_con_una_sola_consulta_aunque_tenga_muchas_lineas(): void
+    {
+        $u = $this->usuario('facturacion');
+        $dte = $this->borrador(Cliente::factory()->contribuyente()->create());
+        foreach (range(1, 6) as $i) {
+            $this->setCantidad($u, $dte, $this->producto('Dulce de prueba '.$i, posicion: 7 - $i), 1)->assertRedirect();
+        }
+
+        OrdenProductosOc::olvidar();
+        DB::enableQueryLog();
+        $this->actingAs($u)->get(route('facturacion.edit', $dte))
+            ->assertOk()
+            ->assertSeeInOrder(['title="Dulce de prueba 6"', 'title="Dulce de prueba 1"'], false);
+        $consultas = collect(DB::getQueryLog())->filter(fn (array $q) => str_contains($q['query'], 'posicion_oc'));
+        DB::disableQueryLog();
+
+        // El catálogo y el panel de agregados (una llamada por línea) comparten la misma lectura.
+        $this->assertCount(1, $consultas);
     }
 }

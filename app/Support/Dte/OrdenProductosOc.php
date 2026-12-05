@@ -2,79 +2,114 @@
 
 namespace App\Support\Dte;
 
+use App\Models\Producto;
+use App\Support\MemoDePedido;
+
 /**
- * Orden FIJO de productos según la orden de compra de Calleja. Se usa para ordenar
- * tanto el catálogo de "productos disponibles" como los "productos agregados" del
- * borrador, de modo que ambos sigan la misma secuencia de la OC.
+ * Orden de los productos según la orden de compra del cliente. Lo usan el catálogo de
+ * «productos disponibles» y los «productos agregados» del borrador, el CCF al generarse
+ * (decide el numItem del JSON oficial y el orden del PDF) y Sacar pedido en Rutas.
  *
- * Coincidencia: por código de barras (primario) y, si no calza, por nombre
- * normalizado (secundario). Un producto que no está en la lista queda al final
- * (rank {@see FUERA_DE_ORDEN}) y se ordena por nombre.
+ * La posición se guarda en cada producto (`productos.posicion_oc`, de 1 a 999), desde su
+ * ficha o con `productos:cargar-orden-oc`. Nada de la lista vive en el código.
  *
- * NOTA (decisiones/discrepancias contra el catálogo real / seeder):
- *  - BESITOS quedó FUERA de la lista fija a propósito: la OC traía un código de
- *    barras (7412201700184) que no existe en el catálogo (el producto está con
- *    7412201700284), así que se decidió NO ordenarlo ni calzarlo por nombre; va al
- *    final con los demás productos no ordenados.
- *  - Productos base de Dulces La Negrita con el mismo nombre que un ítem de la OC
- *    (p. ej. "Pepitoria", "Conserva de coco", "Semilla de marañón") calzan por
- *    nombre y comparten el rank del ítem homónimo (se agrupan, no se pierden).
+ * Regla: se busca primero por código de barras exacto y, si no calza, por nombre
+ * normalizado (mayúsculas, sin tildes ni eñe, espacios juntos). Así una línea de un
+ * documento, o un producto sin número, toma la posición del producto con su mismo código
+ * o con su mismo nombre. Lo que no calza va al final ({@see FUERA_DE_ORDEN}) y se ordena
+ * por nombre; con el mismo número también salen juntos, por nombre. Si dos productos
+ * comparten nombre o código, gana la posición menor. Cuentan también los archivados:
+ * una línea vieja de un producto archivado conserva su lugar.
  */
 final class OrdenProductosOc
 {
     /** Rank para lo que no está en la orden de compra: va al final. */
     public const FUERA_DE_ORDEN = PHP_INT_MAX;
 
-    /**
-     * Secuencia oficial: [nombre, código de barras]. El orden del array ES el orden.
-     *
-     * @var array<int, array{0: string, 1: string}>
-     */
-    private const ORDEN = [
-        ['SEMILLA DE MARAÑON', '7412201700178'],
-        ['LECHE BURRA', '7412201700024'],
-        ['QUIEBRADIENTE', '7412201700017'],
-        ['MARAÑON DULCE', '7412201700222'],
-        ['MANI DULCE', '7412201700147'],
-        ['MANI AJONJOLI', '7412201700154'],
-        ['PEPITORIA', '7412201700130'],
-        ['MANI HORNEADO', '7412201700123'],
-        ['CANILLITAS', '7412201700031'],
-        ['DULCE DE NANCE', '7412201700055'],
-        ['DULCE DE TAMARINDO', '7412201700062'],
-        ['COCO RALLADO', '7412201700079'],
-        ['DULCES DE ANIS', '7412201700192'],
-        ['DULCE DE MIEL', '7412201700109'],
-        ['HUEVITOS', '7412201700185'],
-        ['CONSERVA DE COCO', '7412201700048'],
-        ['MAZAPÁN', '7412201700115'],
-    ];
+    private const CLAVE_MEMO = 'productos.orden_oc.mapas';
 
     /**
-     * Posición (0..n-1) del producto en la orden de compra, o {@see FUERA_DE_ORDEN}
-     * si no está. Coincide primero por código de barras y, si no, por nombre.
+     * Posición del producto en la orden de compra (la de `posicion_oc`), o
+     * {@see FUERA_DE_ORDEN} si no calza. Primero por código de barras y, si no, por nombre.
      */
     public static function rank(?string $codigoBarra, ?string $nombre): int
     {
-        $barcode = trim((string) $codigoBarra);
-        if ($barcode !== '') {
-            foreach (self::ORDEN as $i => [, $bc]) {
-                if ($barcode === $bc) {
-                    return $i;
-                }
-            }
+        return self::rankEn(self::mapas(), $codigoBarra, $nombre);
+    }
+
+    /**
+     * La misma regla sobre unos mapas dados ({@see mapasDe()}). No consulta la base.
+     *
+     * @param  array{codigo?: array<array-key, int>, nombre?: array<array-key, int>}  $mapas
+     */
+    public static function rankEn(array $mapas, ?string $codigoBarra, ?string $nombre): int
+    {
+        $codigo = trim((string) $codigoBarra);
+        if ($codigo !== '' && isset($mapas['codigo'][$codigo])) {
+            return $mapas['codigo'][$codigo];
         }
 
         $nom = self::normalizar($nombre);
-        if ($nom !== '') {
-            foreach (self::ORDEN as $i => [$n]) {
-                if (self::normalizar($n) === $nom) {
-                    return $i;
-                }
-            }
+        if ($nom !== '' && isset($mapas['nombre'][$nom])) {
+            return $mapas['nombre'][$nom];
         }
 
         return self::FUERA_DE_ORDEN;
+    }
+
+    /**
+     * Arma los mapas de búsqueda con filas `['posicion' => int, 'codigo_barra' => ?string,
+     * 'nombre' => ?string]`. Si dos filas comparten código o nombre, queda la posición menor.
+     *
+     * @param  iterable<array{posicion: int|string, codigo_barra?: ?string, nombre?: ?string}>  $filas
+     * @return array{codigo: array<array-key, int>, nombre: array<array-key, int>}
+     */
+    public static function mapasDe(iterable $filas): array
+    {
+        $mapas = ['codigo' => [], 'nombre' => []];
+
+        foreach ($filas as $fila) {
+            $posicion = (int) $fila['posicion'];
+
+            $codigo = trim((string) ($fila['codigo_barra'] ?? ''));
+            if ($codigo !== '') {
+                $mapas['codigo'][$codigo] = min($mapas['codigo'][$codigo] ?? $posicion, $posicion);
+            }
+
+            $nombre = self::normalizar($fila['nombre'] ?? null);
+            if ($nombre !== '') {
+                $mapas['nombre'][$nombre] = min($mapas['nombre'][$nombre] ?? $posicion, $posicion);
+            }
+        }
+
+        return $mapas;
+    }
+
+    /**
+     * Los mapas de la base: una sola consulta por pedido (o por trabajo de la cola), aunque
+     * se ordenen muchas líneas. {@see Producto} los olvida al guardarse o borrarse.
+     *
+     * @return array{codigo: array<array-key, int>, nombre: array<array-key, int>}
+     */
+    public static function mapas(): array
+    {
+        return MemoDePedido::actual()->recordar(self::CLAVE_MEMO, fn (): array => self::mapasDe(
+            Producto::withTrashed()
+                ->whereNotNull('posicion_oc')
+                ->toBase()
+                ->get(['codigo_barra', 'nombre', 'posicion_oc'])
+                ->map(fn (object $p): array => [
+                    'posicion' => (int) $p->posicion_oc,
+                    'codigo_barra' => $p->codigo_barra,
+                    'nombre' => $p->nombre,
+                ]),
+        ));
+    }
+
+    /** Lo llama {@see Producto} al cambiar: el orden nuevo se ve en la consulta siguiente. */
+    public static function olvidar(): void
+    {
+        MemoDePedido::actual()->olvidar(self::CLAVE_MEMO);
     }
 
     /** Mayúsculas, sin acentos, espacios colapsados: para comparar nombres. */
