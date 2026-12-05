@@ -6,7 +6,7 @@ use App\Enums\TipoDte;
 use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
-use App\Models\DteLinea;
+use App\Models\Empresa;
 use App\Models\Establecimiento;
 use App\Models\Exportacion;
 use App\Models\ExportacionCliente;
@@ -18,6 +18,7 @@ use App\Services\Exportaciones\CrearFexDesdeExportacionService;
 use Database\Seeders\CatalogosMhSeeder;
 use Database\Seeders\CatalogosMhTablaSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -49,7 +50,7 @@ class DteExportacionEditorLineaLibreTest extends TestCase
 
     private function fexDesdeLista(): Dte
     {
-        $empresa = \App\Models\Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
+        $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
         $estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
         $pv = PuntoVenta::create(['establecimiento_id' => $estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
         Correlativo::create(['tipo_dte' => '11', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);
@@ -131,6 +132,77 @@ class DteExportacionEditorLineaLibreTest extends TestCase
         $this->assertSame('19.500000', $linea->precio_unitario);
     }
 
+    /**
+     * Un número con notación científica («1e3», «1E5000») es un monto mal escrito: se rechaza
+     * en ese campo y no se guarda nada. Antes las cuentas exactas (BCMath) daban error 500.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function valoresConExponente(): array
+    {
+        return [
+            'cantidad, exponente chico' => ['cantidad', '1e3'],
+            'cantidad, exponente enorme' => ['cantidad', '1E5000'],
+            'precio, exponente chico' => ['precio_unitario', '1e3'],
+            'precio, exponente negativo enorme' => ['precio_unitario', '1e-5000'],
+            'precio, exponente enorme' => ['precio_unitario', '1E5000'],
+        ];
+    }
+
+    #[DataProvider('valoresConExponente')]
+    public function test_linea_libre_con_exponente_se_rechaza_sin_guardar_nada(string $campo, string $valor): void
+    {
+        $dte = $this->fexDesdeLista();
+        $datos = ['descripcion' => 'Dulce de prueba', 'unidad_codigo' => '99', 'cantidad' => 5, 'precio_unitario' => 20];
+        $datos[$campo] = $valor;
+
+        $this->actingAs($this->usuario())
+            ->from(route('facturacion.edit', $dte))
+            ->post(route('facturacion.lineas-libres.store', $dte), $datos)
+            ->assertRedirect(route('facturacion.edit', $dte))
+            ->assertSessionHasErrors($campo);
+
+        $this->assertSame(1, $dte->lineas()->count());
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function preciosConExponenteAlEditar(): array
+    {
+        return [
+            'precio, exponente chico' => ['precio_unitario', '1e3'],
+            'precio, exponente con signo' => ['precio_unitario', '1.5E+3'],
+            'descuento, exponente chico' => ['descuento_monto', '1e1'],
+        ];
+    }
+
+    #[DataProvider('preciosConExponenteAlEditar')]
+    public function test_editar_linea_libre_con_exponente_se_rechaza_sin_cambiarla(string $campo, string $valor): void
+    {
+        $dte = $this->fexDesdeLista();
+        $linea = $dte->lineas->first();
+        $antes = $linea->only(['precio_unitario', 'descuento_monto']);
+
+        $this->actingAs($this->usuario())
+            ->from(route('facturacion.edit', $dte))
+            ->patch(route('facturacion.lineas.update', [$dte, $linea]), [$campo => $valor, 'cantidad' => 10])
+            ->assertRedirect(route('facturacion.edit', $dte))
+            ->assertSessionHasErrors($campo);
+
+        $this->assertSame($antes, $linea->refresh()->only(['precio_unitario', 'descuento_monto']));
+    }
+
+    public function test_editar_linea_libre_con_un_precio_normal_sigue_entrando(): void
+    {
+        $dte = $this->fexDesdeLista();
+        $linea = $dte->lineas->first();
+
+        $this->actingAs($this->usuario())
+            ->patch(route('facturacion.lineas.update', [$dte, $linea]), ['precio_unitario' => '18.75', 'cantidad' => 10])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('18.750000', $linea->refresh()->precio_unitario);
+    }
+
     public function test_editar_linea_libre_no_modifica_la_lista_de_empaque(): void
     {
         $dte = $this->fexDesdeLista();
@@ -149,7 +221,7 @@ class DteExportacionEditorLineaLibreTest extends TestCase
     public function test_ccf_no_muestra_etiquetas_ni_formulario_de_linea_libre(): void
     {
         $cliente = Cliente::factory()->contribuyente()->create();
-        $empresa = \App\Models\Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
+        $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
         $estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
         $pv = PuntoVenta::create(['establecimiento_id' => $estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
         Correlativo::create(['tipo_dte' => '03', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);

@@ -20,6 +20,9 @@
     "User does not have any of the necessary access rights.": "No tenés permiso para entrar acá.",
     "User is not logged in.": "Tenés que entrar con tu usuario para ver esto.",
 
+    "(and :count more error)": "(y :count error más)",
+    "(and :count more errors)": "(y :count errores más)",
+
     "Log in": "Entrar",
     "Log Out": "Salir",
     "Email": "Correo",

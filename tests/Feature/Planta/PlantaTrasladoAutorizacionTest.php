@@ -217,6 +217,52 @@ class PlantaTrasladoAutorizacionTest extends TestCase
         $this->assertSame(0, PlantaTraslado::count());
     }
 
+    /**
+     * Una cantidad con notación científica («1e2») es una cantidad mal escrita: el formulario
+     * la rechaza en su campo y no se guarda nada. Antes la suma con bcmath daba error 500.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function cantidadesConExponente(): array
+    {
+        return [
+            'exponente chico' => ['1e2'],
+            'exponente con signo' => ['1.5E+2'],
+            'exponente negativo enorme' => ['1e-5000'],
+        ];
+    }
+
+    #[DataProvider('cantidadesConExponente')]
+    public function test_una_cantidad_con_exponente_se_rechaza_en_el_formulario(string $cantidad): void
+    {
+        $this->encenderModulo();
+        $e = $this->escenarioTraslado();
+
+        $this->actingAs($this->admin())
+            ->post(route('planta.traslados.store'), $this->payloadTraslado($e, $cantidad))
+            ->assertSessionHasErrors('detalles.0.cantidad');
+
+        $this->assertSame(0, PlantaTraslado::count());
+    }
+
+    /**
+     * Por JSON la cantidad llega como número, no como texto: 0.00001 pasado a texto es «1.0E-5»
+     * y la suma con bcmath daba error 500. Se rechaza en su campo, igual que «1e2».
+     */
+    public function test_una_cantidad_json_que_como_texto_lleva_la_e_se_rechaza(): void
+    {
+        $this->encenderModulo();
+        $datos = $this->payloadTraslado($this->escenarioTraslado());
+        $datos['detalles'][0]['cantidad'] = 0.00001;
+
+        $this->actingAs($this->admin())
+            ->postJson(route('planta.traslados.store'), $datos)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('detalles.0.cantidad');
+
+        $this->assertSame(0, PlantaTraslado::count());
+    }
+
     // --- Roles ajenos al área ---
 
     /** @return array<string, array{0: string}> */

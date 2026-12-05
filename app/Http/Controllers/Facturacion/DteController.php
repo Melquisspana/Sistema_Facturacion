@@ -48,6 +48,7 @@ use App\Models\PedidoSala;
 use App\Models\PpqAlbaran;
 use App\Models\Producto;
 use App\Models\PuntoVenta;
+use App\Rules\SinNotacionCientifica;
 use App\Services\Cobros\DevolucionesAlbaran;
 use App\Services\Cobros\NotaCreditoAjuste;
 use App\Services\Dte\AlbaranNotaCreditoService;
@@ -2475,7 +2476,7 @@ class DteController extends Controller
         $this->authorize('update', $dte);
         abort_unless($dte->dte_relacionado_id && (int) $linea->dte_id === (int) $dte->dte_relacionado_id, 404);
 
-        $request->validate(['cantidad' => ['required', 'numeric', 'gt:0']]);
+        $request->validate(['cantidad' => ['required', 'numeric', new SinNotacionCientifica, 'gt:0']]);
 
         try {
             $this->borradores->acreditarLinea($dte, $linea, $request->input('cantidad'));
@@ -2501,7 +2502,7 @@ class DteController extends Controller
         $this->authorize('update', $dte);
         abort_unless($dte->dte_relacionado_id && (int) $linea->dte_id === (int) $dte->dte_relacionado_id, 404);
 
-        $request->validate(['cantidad' => ['nullable', 'numeric', 'min:0']]);
+        $request->validate(['cantidad' => ['nullable', 'numeric', new SinNotacionCientifica, 'min:0']]);
 
         $crudo = $request->input('cantidad');
         $cantidad = ($crudo === null || $crudo === '') ? null : $crudo;

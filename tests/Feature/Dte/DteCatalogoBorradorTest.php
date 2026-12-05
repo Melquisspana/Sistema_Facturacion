@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteGeneracionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\PreparaEmisorDte;
@@ -195,6 +196,35 @@ class DteCatalogoBorradorTest extends TestCase
         $this->actingAs($this->usuario('facturacion'))
             ->post(route('facturacion.lineas.store', $dte), ['producto_id' => $producto->id, 'cantidad' => 0])
             ->assertSessionHasErrors('cantidad');
+
+        $this->assertCount(0, $dte->refresh()->lineas);
+    }
+
+    /**
+     * La pantalla no manda precio ni descuento, pero un envío armado a mano que los trae con
+     * notación científica («1e3») se rechaza en ese campo en vez de dar error 500.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function precioODescuentoConExponente(): array
+    {
+        return [
+            'precio, exponente chico' => ['precio_unitario', '1e3'],
+            'precio, exponente negativo enorme' => ['precio_unitario', '1e-5000'],
+            'descuento, exponente chico' => ['descuento_monto', '1e-1'],
+        ];
+    }
+
+    #[DataProvider('precioODescuentoConExponente')]
+    public function test_precio_o_descuento_con_exponente_se_rechaza_sin_agregar_la_linea(string $campo, string $valor): void
+    {
+        $emisor = $this->emisor();
+        $dte = $this->ccf(Cliente::factory()->contribuyente()->create(), $emisor);
+        $producto = $this->producto();
+
+        $this->actingAs($this->usuario('facturacion'))
+            ->post(route('facturacion.lineas.store', $dte), ['producto_id' => $producto->id, 'cantidad' => 1, 'precio_unitario' => '1', $campo => $valor])
+            ->assertSessionHasErrors($campo);
 
         $this->assertCount(0, $dte->refresh()->lineas);
     }
