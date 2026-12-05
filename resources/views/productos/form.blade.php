@@ -83,6 +83,14 @@
                             </select>
                             <x-input-error :messages="$errors->get('tipo_impuesto')" class="mt-1" />
                         </div>
+                        <div>
+                            <x-input-label for="posicion_oc" value="Posición en la orden de compra (opcional)" />
+                            <x-text-input id="posicion_oc" name="posicion_oc" type="number" min="1" max="999" step="1" inputmode="numeric"
+                                class="mt-1 block w-full" :value="old('posicion_oc', $producto->posicion_oc)"
+                                aria-describedby="posicion_oc_ayuda" />
+                            <p id="posicion_oc_ayuda" class="mt-1 text-xs text-gray-500">Vacío: va al final, por nombre. Con el mismo número salen juntos, por nombre.</p>
+                            <x-input-error :messages="$errors->get('posicion_oc')" class="mt-1" />
+                        </div>
 
                         <div class="md:col-span-2">
                             <x-input-label for="descripcion" value="Descripción" />
