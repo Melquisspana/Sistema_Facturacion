@@ -190,10 +190,10 @@ class PedidosSalaTest extends TestCase
     public function test_los_productos_salen_en_el_orden_de_facturacion(): void
     {
         Producto::factory()->create(['nombre' => 'Turrón de prueba', 'codigo' => 'T01', 'codigo_barra' => '2000000002019', 'posicion_oc' => 1]);
-        // Calza por NOMBRE: el producto nuevo no tiene código de barras ni posición, y se llama
-        // como el archivado que sí la tenía.
-        Producto::factory()->create(['nombre' => 'Cocada de prueba', 'codigo' => 'C00', 'codigo_barra' => '2000000002095', 'posicion_oc' => 2])->delete();
-        Producto::factory()->create(['nombre' => 'COCADA DE PRUEBA', 'codigo' => 'C01', 'codigo_barra' => null]);
+        // Calza por NOMBRE: no tiene código de barras. Manda su número (2), no el menor de un
+        // archivado que se llama igual.
+        Producto::factory()->create(['nombre' => 'Cocada de prueba', 'codigo' => 'C00', 'codigo_barra' => '2000000002095', 'posicion_oc' => 1])->delete();
+        Producto::factory()->create(['nombre' => 'COCADA DE PRUEBA', 'codigo' => 'C01', 'codigo_barra' => null, 'posicion_oc' => 2]);
         Producto::factory()->create(['nombre' => 'Alfajor de prueba', 'codigo' => 'A01', 'codigo_barra' => null]);
 
         $this->get(route('rutas.sacar-pedido.create', $this->sala))->assertOk()

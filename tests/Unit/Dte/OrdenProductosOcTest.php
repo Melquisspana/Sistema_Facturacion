@@ -90,6 +90,70 @@ class OrdenProductosOcTest extends TestCase
         $this->assertSame(8, OrdenProductosOc::rankEn($mapas, '2000000002088', 'Dulce repetido'));
     }
 
+    /**
+     * Con los productos de la base, cada uno conserva SU número aunque otro comparta nombre
+     * o código: el que no tiene número va al final.
+     *
+     * @param  list<array{0: ?int, 1: ?string, 2: string, 3?: bool}>  $productos  [posicion, codigo_barra, nombre, archivado]
+     */
+    private function mapasDeProductos(array $productos): array
+    {
+        return OrdenProductosOc::mapasDe(array_map(
+            fn (array $p) => ['posicion' => $p[0], 'codigo_barra' => $p[1], 'nombre' => $p[2], 'archivado' => $p[3] ?? false],
+            $productos,
+        ));
+    }
+
+    public function test_un_producto_sin_codigo_conserva_su_numero_aunque_otro_se_llame_igual(): void
+    {
+        $mapas = $this->mapasDeProductos([
+            [3, '2000000002033', 'Dulce de prueba'],
+            [9, null, 'DULCE DE PRUEBA'],
+        ]);
+
+        $this->assertSame(9, OrdenProductosOc::rankEn($mapas, null, 'Dulce de prueba'));
+        $this->assertSame(3, OrdenProductosOc::rankEn($mapas, '2000000002033', 'Dulce de prueba'));
+    }
+
+    public function test_un_producto_sin_numero_va_al_final_aunque_otro_comparta_su_nombre(): void
+    {
+        $mapas = $this->mapasDeProductos([
+            [4, null, 'Maní de prueba', true],
+            [null, '2000000002040', 'Mani de prueba'],
+            [2, '2000000002057', 'Cocada de prueba'],
+            [null, null, 'cocada de prueba'],
+        ]);
+
+        // Con código: vale el de su código, aunque esté vacío.
+        $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rankEn($mapas, '2000000002040', 'Mani de prueba'));
+        // Sin código: vale el suyo, no el del que tiene código y se llama igual.
+        $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rankEn($mapas, null, 'Cocada de prueba'));
+    }
+
+    public function test_un_activo_gana_a_un_archivado_con_el_mismo_codigo_o_nombre(): void
+    {
+        $mapas = $this->mapasDeProductos([
+            [3, '2000000002064', 'Alfajor de prueba viejo', true],
+            [8, '2000000002064', 'Alfajor de prueba'],
+            [1, null, 'Melcocha de prueba', true],
+            [null, null, 'Melcocha de prueba'],
+        ]);
+
+        $this->assertSame(8, OrdenProductosOc::rankEn($mapas, '2000000002064', 'Alfajor de prueba viejo'));
+        $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rankEn($mapas, null, 'Melcocha de prueba'));
+    }
+
+    public function test_un_archivado_conserva_el_lugar_de_sus_lineas_si_ningun_activo_lo_reemplaza(): void
+    {
+        $mapas = $this->mapasDeProductos([
+            [5, '2000000002071', 'Pastel de prueba', true],
+            [null, '2000000002088', 'Otro producto de prueba'],
+        ]);
+
+        $this->assertSame(5, OrdenProductosOc::rankEn($mapas, '2000000002071', 'Pastel de prueba'));
+        $this->assertSame(5, OrdenProductosOc::rankEn($mapas, null, 'PASTEL DE PRUEBA'));
+    }
+
     public function test_la_lista_completa_ordena_como_la_orden_de_compra(): void
     {
         // Desordenados; al ordenar por rank y nombre quedan en la secuencia de la lista.

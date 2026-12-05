@@ -171,6 +171,23 @@ class DteGeneracionOrdenOcTest extends TestCase
         $this->assertNotSame(self::ORDEN_ESPERADO, $dte->lineas->pluck('descripcion')->all());
     }
 
+    public function test_el_numitem_sigue_el_numero_de_la_ficha_aunque_otro_producto_se_llame_igual(): void
+    {
+        $dte = $this->ccfRevuelto();
+        // Sin código de barras y con el nombre de otro (que tiene el 9): manda su 18.
+        $homonimo = Producto::factory()->create(['nombre' => 'Cocada de prueba', 'codigo_barra' => null, 'posicion_oc' => 18, 'precio_unitario' => '1.00']);
+        app(DteBorradorService::class)->establecerCantidadProducto($dte, $homonimo, 1);
+
+        app(DteGeneracionService::class)->reordenarLineasSegunOc($dte->refresh());
+        $dte->refresh()->load('lineas');
+
+        $this->assertSame(
+            ['2000000002019', '2000000002026', '2000000002095', '2000000002170', null, '2000000002187'],
+            $dte->lineas->pluck('codigo_barra')->all(),
+        );
+        $this->assertSame(range(1, 6), $dte->lineas->pluck('numero_linea')->map(fn ($n) => (int) $n)->all());
+    }
+
     public function test_sin_ninguna_posicion_el_ccf_sale_por_nombre_con_numitem_1_a_n(): void
     {
         $dte = $this->ccfRevuelto();

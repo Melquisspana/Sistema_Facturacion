@@ -13,13 +13,18 @@ use App\Support\MemoDePedido;
  * La posición se guarda en cada producto (`productos.posicion_oc`, de 1 a 999), desde su
  * ficha o con `productos:cargar-orden-oc`. Nada de la lista vive en el código.
  *
- * Regla: se busca primero por código de barras exacto y, si no calza, por nombre
- * normalizado (mayúsculas, sin tildes ni eñe, espacios juntos). Así una línea de un
- * documento, o un producto sin número, toma la posición del producto con su mismo código
- * o con su mismo nombre. Lo que no calza va al final ({@see FUERA_DE_ORDEN}) y se ordena
- * por nombre; con el mismo número también salen juntos, por nombre. Si dos productos
- * comparten nombre o código, gana la posición menor. Cuentan también los archivados:
- * una línea vieja de un producto archivado conserva su lugar.
+ * Regla: manda el número de la ficha. A {@see rank()} le llegan el código de barras y el
+ * nombre de un producto, o de una línea que los copió de su producto:
+ * 1. Si un producto tiene ese código de barras, vale SU número; si no tiene, va al final.
+ * 2. Si no hay código, o ningún producto lo tiene, se busca por nombre normalizado
+ *    (mayúsculas, sin tildes ni eñe, espacios juntos): primero entre los productos sin
+ *    código de barras (solo se los encuentra así) y, si no hay ninguno, entre los demás.
+ * En cada paso un producto activo gana a uno archivado: un archivado conserva el lugar de
+ * sus líneas viejas solo si ningún activo tiene su código o su nombre. Si aun así quedan
+ * varios (dos activos sin código que se llaman igual), gana la posición menor.
+ *
+ * Lo que no calza va al final ({@see FUERA_DE_ORDEN}) y se ordena por nombre; con el mismo
+ * número también salen juntos, por nombre.
  */
 final class OrdenProductosOc
 {
@@ -44,6 +49,7 @@ final class OrdenProductosOc
      */
     public static function rankEn(array $mapas, ?string $codigoBarra, ?string $nombre): int
     {
+        // Un código conocido decide aunque su producto no tenga número (va al final).
         $codigo = trim((string) $codigoBarra);
         if ($codigo !== '' && isset($mapas['codigo'][$codigo])) {
             return $mapas['codigo'][$codigo];
@@ -58,36 +64,45 @@ final class OrdenProductosOc
     }
 
     /**
-     * Arma los mapas de búsqueda con filas `['posicion' => int, 'codigo_barra' => ?string,
-     * 'nombre' => ?string]`. Si dos filas comparten código o nombre, queda la posición menor.
+     * Arma los mapas de búsqueda con filas `['posicion' => ?int, 'codigo_barra' => ?string,
+     * 'nombre' => ?string, 'archivado' => bool]` (sin `archivado`, cuenta como activo). Para
+     * cada código y cada nombre queda la posición del producto que gana según la regla de la
+     * clase; si ese no tiene número, {@see FUERA_DE_ORDEN}.
      *
-     * @param  iterable<array{posicion: int|string, codigo_barra?: ?string, nombre?: ?string}>  $filas
+     * @param  iterable<array{posicion: int|string|null, codigo_barra?: ?string, nombre?: ?string, archivado?: bool}>  $filas
      * @return array{codigo: array<array-key, int>, nombre: array<array-key, int>}
      */
     public static function mapasDe(iterable $filas): array
     {
-        $mapas = ['codigo' => [], 'nombre' => []];
+        // clave => [prioridad => posiciones]; gana el grupo de prioridad menor.
+        $candidatos = ['codigo' => [], 'nombre' => []];
 
         foreach ($filas as $fila) {
-            $posicion = (int) $fila['posicion'];
+            $posicion = isset($fila['posicion']) && $fila['posicion'] !== '' ? (int) $fila['posicion'] : null;
+            $archivado = empty($fila['archivado']) ? 0 : 1;
 
             $codigo = trim((string) ($fila['codigo_barra'] ?? ''));
             if ($codigo !== '') {
-                $mapas['codigo'][$codigo] = min($mapas['codigo'][$codigo] ?? $posicion, $posicion);
+                $candidatos['codigo'][$codigo][$archivado][] = $posicion;
             }
 
             $nombre = self::normalizar($fila['nombre'] ?? null);
             if ($nombre !== '') {
-                $mapas['nombre'][$nombre] = min($mapas['nombre'][$nombre] ?? $posicion, $posicion);
+                // Primero los que no tienen código de barras: solo se los encuentra por nombre.
+                $candidatos['nombre'][$nombre][($codigo === '' ? 0 : 2) + $archivado][] = $posicion;
             }
         }
 
-        return $mapas;
+        return [
+            'codigo' => array_map(self::elegir(...), $candidatos['codigo']),
+            'nombre' => array_map(self::elegir(...), $candidatos['nombre']),
+        ];
     }
 
     /**
-     * Los mapas de la base: una sola consulta por pedido (o por trabajo de la cola), aunque
-     * se ordenen muchas líneas. {@see Producto} los olvida al guardarse o borrarse.
+     * Los mapas de la base, con todos los productos (también los archivados y los que no
+     * tienen número): una sola consulta por pedido (o por trabajo de la cola), aunque se
+     * ordenen muchas líneas. {@see Producto} los olvida al guardarse o borrarse.
      *
      * @return array{codigo: array<array-key, int>, nombre: array<array-key, int>}
      */
@@ -95,13 +110,13 @@ final class OrdenProductosOc
     {
         return MemoDePedido::actual()->recordar(self::CLAVE_MEMO, fn (): array => self::mapasDe(
             Producto::withTrashed()
-                ->whereNotNull('posicion_oc')
                 ->toBase()
-                ->get(['codigo_barra', 'nombre', 'posicion_oc'])
+                ->get(['codigo_barra', 'nombre', 'posicion_oc', 'deleted_at'])
                 ->map(fn (object $p): array => [
-                    'posicion' => (int) $p->posicion_oc,
+                    'posicion' => $p->posicion_oc,
                     'codigo_barra' => $p->codigo_barra,
                     'nombre' => $p->nombre,
+                    'archivado' => $p->deleted_at !== null,
                 ]),
         ));
     }
@@ -110,6 +125,20 @@ final class OrdenProductosOc
     public static function olvidar(): void
     {
         MemoDePedido::actual()->olvidar(self::CLAVE_MEMO);
+    }
+
+    /**
+     * Del grupo que gana (el de prioridad menor), la posición menor; si ninguno tiene
+     * número, al final.
+     *
+     * @param  array<int, list<?int>>  $porPrioridad
+     */
+    private static function elegir(array $porPrioridad): int
+    {
+        ksort($porPrioridad);
+        $posiciones = array_filter((array) reset($porPrioridad), fn (?int $p): bool => $p !== null);
+
+        return $posiciones === [] ? self::FUERA_DE_ORDEN : min($posiciones);
     }
 
     /** Mayúsculas, sin acentos, espacios colapsados: para comparar nombres. */

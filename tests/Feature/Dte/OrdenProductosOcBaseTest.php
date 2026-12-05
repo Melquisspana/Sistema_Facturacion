@@ -46,12 +46,39 @@ class OrdenProductosOcBaseTest extends TestCase
         $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rank('2000000002033', 'Dulce de prueba sin lugar'));
     }
 
-    public function test_un_producto_sin_posicion_toma_la_del_que_se_llama_igual(): void
+    public function test_un_producto_sin_posicion_va_al_final_aunque_otro_se_llame_igual(): void
     {
         $this->producto('Dulce de prueba Ñ', '2000000002040', 4);
         $sinCodigo = $this->producto('dulce de prueba n', null, null);
 
-        $this->assertSame(4, OrdenProductosOc::rank($sinCodigo->codigo_barra, $sinCodigo->nombre));
+        $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rank($sinCodigo->codigo_barra, $sinCodigo->nombre));
+    }
+
+    public function test_manda_el_numero_de_la_ficha_aunque_otro_producto_se_llame_igual(): void
+    {
+        $conCodigo = $this->producto('Dulce de prueba', '2000000002033', 3);
+        $sinCodigo = $this->producto('DULCE DE PRUEBA', null, 9);
+
+        $this->assertSame(9, OrdenProductosOc::rank($sinCodigo->codigo_barra, $sinCodigo->nombre));
+
+        // Cambiar el otro no arrastra a este.
+        $conCodigo->update(['posicion_oc' => 1]);
+        $this->assertSame(9, OrdenProductosOc::rank($sinCodigo->codigo_barra, $sinCodigo->nombre));
+        $this->assertSame(1, OrdenProductosOc::rank($conCodigo->codigo_barra, $conCodigo->nombre));
+    }
+
+    public function test_un_archivado_no_le_cambia_el_lugar_a_un_activo(): void
+    {
+        // Vaciado en la ficha, con un archivado que se llama igual y tenía número.
+        $this->producto('Mani de prueba', null, 4)->delete();
+        $vaciado = $this->producto('Maní de prueba', '2000000002057', 6);
+        $vaciado->update(['posicion_oc' => null]);
+        $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rank($vaciado->codigo_barra, $vaciado->nombre));
+
+        // Nuevo, con el nombre de un archivado que tenía número: entra con la ficha vacía.
+        $this->producto('Melcocha de prueba', '2000000002064', 2)->delete();
+        $nuevo = $this->producto('MELCOCHA DE PRUEBA', null, null);
+        $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rank($nuevo->codigo_barra, $nuevo->nombre));
     }
 
     public function test_un_cambio_de_posicion_se_ve_despues_de_guardar(): void
@@ -82,7 +109,6 @@ class OrdenProductosOcBaseTest extends TestCase
         $this->producto('Dulce de prueba A', '2000000002071', null);
         $this->producto('Dulce de prueba B', null, null);
 
-        $this->assertSame(['codigo' => [], 'nombre' => []], OrdenProductosOc::mapas());
         $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rank('2000000002071', 'Dulce de prueba A'));
         $this->assertSame(OrdenProductosOc::FUERA_DE_ORDEN, OrdenProductosOc::rank(null, 'Dulce de prueba B'));
     }
