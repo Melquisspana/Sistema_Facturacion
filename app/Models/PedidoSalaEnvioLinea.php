@@ -2,8 +2,11 @@
 
 namespace App\Models;
 
+use App\Support\Dte\OrdenProductosOc;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 
 /** Un producto de un envío de la fábrica: la línea del pedido y cuánto llevó (siempre > 0). */
 class PedidoSalaEnvioLinea extends Model
@@ -27,6 +30,16 @@ class PedidoSalaEnvioLinea extends Model
     public function linea(): BelongsTo
     {
         return $this->belongsTo(PedidoSalaLinea::class, 'pedido_sala_linea_id');
+    }
+
+    /**
+     * En el orden de la hoja del cliente, como las líneas del pedido
+     * ({@see PedidoSalaLinea::scopeEnOrdenDeLaHoja()}): con `linea.producto` cargado con su
+     * código de barras y su nombre.
+     */
+    public function scopeEnOrdenDeLaHoja(Builder $query): void
+    {
+        $query->orderBy('id')->afterQuery(fn (Collection $lineas) => OrdenProductosOc::ordenar($lineas, fn (self $l) => $l->linea?->producto));
     }
 
     /** La cantidad sin ceros de más: «12», «2.5». */

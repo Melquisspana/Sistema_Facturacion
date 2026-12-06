@@ -147,8 +147,9 @@ class PedidosFabrica
             // `salida.ruta`: la zona del viaje, que se muestra si el pedido no tiene la suya
             // (la tienda nueva, {@see PedidoSala::zonaNombre()}).
             'ruta:id,nombre', 'salida:id,ruta_id', 'salida.ruta:id,nombre', 'sacadoPor:id,nombre', 'armandoPor:id,name',
-            'lineas' => fn ($q) => $q->orderBy('id'),
-            $conSala ? 'lineas.producto:id,nombre,codigo' : 'lineas.producto:id,nombre',
+            // En el orden de la hoja del cliente: necesita el código de barras y el nombre.
+            'lineas' => fn ($q) => $q->enOrdenDeLaHoja(),
+            $conSala ? 'lineas.producto:id,codigo_barra,nombre,codigo' : 'lineas.producto:id,codigo_barra,nombre',
             'lineas.envioLineasVigentes',
             'envios' => fn ($q) => $q->select('id', 'pedido_sala_id', 'numero', 'anulado_en')->orderBy('id'),
         ], $conSala ? ['sala.cliente:id,direccion'] : []);
@@ -213,7 +214,8 @@ class PedidosFabrica
         $envios = PedidoSalaEnvio::query()
             ->whereDate('fecha', $hoy)
             // `dte`: el botón «Deshacer» se apaga si ya se facturó, sin una consulta por envío.
-            ->with(['pedido.sala:id,nombre', 'pedido.pedidoWeb', 'registradoPor:id,name', 'anuladoPor:id,name', 'lineas.linea.producto:id,nombre', 'dte:id,estado,deleted_at'])
+            ->with(['pedido.sala:id,nombre', 'pedido.pedidoWeb', 'registradoPor:id,name', 'anuladoPor:id,name', 'dte:id,estado,deleted_at',
+                'lineas' => fn ($q) => $q->enOrdenDeLaHoja(), 'lineas.linea.producto:id,codigo_barra,nombre'])
             ->orderByDesc('id')
             ->get();
         $volvieron = $this->volvieron($envios->whereNotNull('anulado_en')->pluck('pedido_sala_id'));
@@ -221,7 +223,8 @@ class PedidosFabrica
         $cerrados = PedidoSala::query()
             ->whereIn('estado', [EstadoPedidoSala::NoSeTrae->value, EstadoPedidoSala::Enviado->value])
             ->whereDate('fecha', '>=', Carbon::parse($hoy)->subDays(self::DIAS_CERRADOS)->toDateString())
-            ->with(['sala:id,nombre', 'ruta:id,nombre', 'salida:id,ruta_id', 'salida.ruta:id,nombre', 'lineas.producto:id,nombre', 'lineas.envioLineasVigentes'])
+            ->with(['sala:id,nombre', 'ruta:id,nombre', 'salida:id,ruta_id', 'salida.ruta:id,nombre',
+                'lineas' => fn ($q) => $q->enOrdenDeLaHoja(), 'lineas.producto:id,codigo_barra,nombre', 'lineas.envioLineasVigentes'])
             ->orderByDesc('fecha')
             ->orderByDesc('id')
             ->get()

@@ -115,7 +115,7 @@ class PedidoFabricaController extends Controller
     {
         abort_unless($pedido->origen !== OrigenPedidoSala::Web && $envio->estaVigente(), 404);
         $pedido->load($this->fabrica->relaciones(conSala: true));
-        $envio->load('lineas.linea.producto:id,nombre,codigo');
+        $envio->load(['lineas' => fn ($q) => $q->enOrdenDeLaHoja(), 'lineas.linea.producto:id,codigo_barra,nombre,codigo']);
         // Recién mandado, el aviso y el «Deshacer» siguen para cuando vuelva a la lista.
         $request->session()->reflash();
 

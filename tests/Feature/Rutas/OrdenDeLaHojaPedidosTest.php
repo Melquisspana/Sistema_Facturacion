@@ -1,0 +1,133 @@
+<?php
+
+namespace Tests\Feature\Rutas;
+
+use App\Enums\EstadoPedidoSala;
+use App\Models\Cliente;
+use App\Models\ClienteSucursal;
+use App\Models\PedidoSala;
+use App\Models\PedidoSalaEnvio;
+use App\Models\PersonalRuta;
+use App\Models\Producto;
+use App\Models\Ruta;
+use App\Models\UnidadMedida;
+use App\Models\User;
+use App\Services\Rutas\PedidosFabrica;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/**
+ * Los productos de un pedido de sala salen en el orden de la hoja del cliente (la orden de
+ * compra, `productos.posicion_oc`, con OrdenProductosOc::rank() y después el nombre) en todas
+ * las pantallas, no en el orden en que se cargaron. Lo que no tiene lugar va al final.
+ *
+ * Los productos se crean (y se piden) en un orden distinto al de su lugar y al alfabético:
+ * Alborotos (lugar 3), Ajonjolí (sin lugar), Turrón (lugar 1) y Cocada (lugar 2, sin código
+ * de barras: se encuentra por nombre). Todos los datos son inventados.
+ */
+class OrdenDeLaHojaPedidosTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** El orden de la hoja. */
+    private const EN_ORDEN = ['Turrón de prueba', 'Cocada de prueba', 'Alborotos de prueba', 'Ajonjolí de prueba'];
+
+    private User $fabrica;
+
+    private User $vendedor;
+
+    private PersonalRuta $persona;
+
+    private Ruta $ruta;
+
+    private ClienteSucursal $sala;
+
+    /** @var list<Producto> en el orden en que se crearon */
+    private array $productos;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo('2026-12-07 09:00:00');
+        config()->set('planta.enabled', false);
+
+        $this->fabrica = User::factory()->create(['activo' => true])->assignRole('fabrica');
+        $this->vendedor = User::factory()->create(['activo' => true])->assignRole('vendedor');
+        $this->persona = PersonalRuta::create(['nombre' => 'Vendedor de prueba', 'user_id' => $this->vendedor->id]);
+        $this->ruta = Ruta::create(['nombre' => 'Zona de prueba']);
+        $this->sala = Cliente::factory()->create(['nombre' => 'Cliente de prueba'])
+            ->sucursales()->create(['nombre' => 'Sala de prueba Norte', 'codigo' => '9001', 'ruta_id' => $this->ruta->id]);
+
+        UnidadMedida::create(['codigo' => '59', 'nombre' => 'Unidad', 'abreviatura' => 'u', 'activo' => true]);
+        $this->productos = [
+            Producto::factory()->create(['nombre' => 'Alborotos de prueba', 'codigo' => 'A01', 'codigo_barra' => '2000000009001', 'posicion_oc' => 3]),
+            Producto::factory()->create(['nombre' => 'Ajonjolí de prueba', 'codigo' => 'A02', 'codigo_barra' => '2000000009002', 'posicion_oc' => null]),
+            Producto::factory()->create(['nombre' => 'Turrón de prueba', 'codigo' => 'T01', 'codigo_barra' => '2000000009003', 'posicion_oc' => 1]),
+            Producto::factory()->create(['nombre' => 'Cocada de prueba', 'codigo' => 'C01', 'codigo_barra' => null, 'posicion_oc' => 2]),
+        ];
+    }
+
+    /** Un pedido con los cuatro productos, cargados en el orden en que se crearon. */
+    private function pedido(EstadoPedidoSala $estado = EstadoPedidoSala::Registrado): PedidoSala
+    {
+        $pedido = PedidoSala::create([
+            'cliente_sucursal_id' => $this->sala->id, 'ruta_id' => $this->ruta->id,
+            'sacado_por_id' => $this->persona->id, 'registrado_por' => $this->vendedor->id,
+            'fecha' => '2026-12-07', 'estado' => $estado,
+        ]);
+        foreach ($this->productos as $i => $producto) {
+            $pedido->lineas()->create(['producto_id' => $producto->id, 'cantidad' => (string) ($i + 2)]);
+        }
+
+        return $pedido;
+    }
+
+    /** La fábrica manda todo menos una caja de cada producto: queda un faltante de cada uno. */
+    private function mandarCasiTodo(PedidoSala $pedido, bool $sigue = false): PedidoSalaEnvio
+    {
+        $fabrica = app(PedidosFabrica::class);
+        $cargado = PedidoSala::with($fabrica->relaciones())->findOrFail($pedido->id);
+        $cantidades = $cargado->lineas->mapWithKeys(fn ($l) => [$l->id => (string) ((int) $l->cantidad - 1)])->all();
+
+        return $fabrica->mandar($pedido, [
+            'clave' => (string) Str::uuid(), 'version' => $cargado->versionProduccion(), 'cantidades' => $cantidades, 'sigue' => $sigue,
+        ], $this->fabrica);
+    }
+
+    // ══════════════════════════════ fábrica
+
+    public function test_la_hoja_que_va_de_la_fabrica_sale_en_el_orden_de_la_hoja(): void
+    {
+        $pedido = $this->pedido();
+
+        $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.show', $pedido))->assertOk()
+            ->assertSeeTextInOrder(self::EN_ORDEN);
+    }
+
+    public function test_la_orden_para_la_caja_sale_en_el_orden_de_la_hoja(): void
+    {
+        $pedido = $this->pedido();
+
+        $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.caja', $pedido))->assertOk()
+            ->assertSeeTextInOrder(self::EN_ORDEN);
+    }
+
+    public function test_la_hoja_de_despacho_lleva_lo_que_va_y_lo_que_no_va_en_el_orden_de_la_hoja(): void
+    {
+        $pedido = $this->pedido();
+        $envio = $this->mandarCasiTodo($pedido);
+
+        // Primero lo que va y después lo que no va, cada tabla en el orden de la hoja.
+        $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.imprimir', [$pedido, $envio]))->assertOk()
+            ->assertSeeTextInOrder([...self::EN_ORDEN, 'No va', ...self::EN_ORDEN]);
+    }
+
+    public function test_hechos_hoy_lista_el_envio_y_lo_que_falto_en_el_orden_de_la_hoja(): void
+    {
+        $this->mandarCasiTodo($this->pedido());
+
+        $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.index', ['ver' => 'hechos']))->assertOk()
+            ->assertSeeTextInOrder([...self::EN_ORDEN, 'Cerrados con faltantes', ...self::EN_ORDEN]);
+    }
+}

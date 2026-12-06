@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Support\Dte\OrdenProductosOc;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 /**
  * Un producto de un pedido de sala.
@@ -38,6 +40,17 @@ class PedidoSalaLinea extends Model
     public function producto(): BelongsTo
     {
         return $this->belongsTo(Producto::class)->withTrashed();
+    }
+
+    /**
+     * En el orden de la hoja del cliente ({@see OrdenProductosOc::ordenar()}), el mismo del
+     * catálogo de «Sacar pedido» y del CCF; lo que no tiene lugar, al final por nombre. Se
+     * ordenan al traerlas, también dentro de un `with`: con `producto` cargado con su código de
+     * barras y su nombre. Con el mismo lugar y nombre, por id.
+     */
+    public function scopeEnOrdenDeLaHoja(Builder $query): void
+    {
+        $query->orderBy('id')->afterQuery(fn (Collection $lineas) => OrdenProductosOc::ordenar($lineas, fn (self $l) => $l->producto));
     }
 
     /** Lo que llevaron los envíos vigentes de esta línea. */
