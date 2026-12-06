@@ -78,7 +78,7 @@ class PpqRecorridoPresentadoDesdeCobrosTest extends TestCase
             'codigo_generacion' => strtoupper(Str::uuid()->toString()),
             'sello_recepcion' => '2026SELLOPRUEBA'.Str::random(8), 'fecha_procesamiento_mh' => now(),
             'fecha_emision' => '2026-09-10', 'hora_emision' => '08:00:00', 'total_pagar' => '100.00',
-            'numero_orden_compra' => '2609001700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
+            'numero_orden_compra' => '2609091700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
         ]);
     }
 
@@ -90,8 +90,8 @@ class PpqRecorridoPresentadoDesdeCobrosTest extends TestCase
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
             'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => '100.00',
         ]);
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/'.(6000 + $doc->id), 'tipo_codigo' => 'AC01',
-            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0017',
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/'.(6000 + $doc->id), 'tipo_codigo' => 'AC01',
+            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0917',
             'numero_orden_compra' => $dte->numero_orden_compra]);
         $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
 
@@ -102,8 +102,8 @@ class PpqRecorridoPresentadoDesdeCobrosTest extends TestCase
     private function nc(CobroDocumento $ccf): Dte
     {
         $nc = $this->dte('05', ['dte_relacionado_id' => $ccf->dte_id, 'total_pagar' => '12.34']);
-        DteAlbaran::create(['dte_id' => $nc->id, 'numero_canonico' => 'AC04/0017/00/'.(3000 + $this->n), 'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0017', 'numero' => (string) (3000 + $this->n), 'fecha' => '2026-09-01', 'total' => '12.34']);
+        DteAlbaran::create(['dte_id' => $nc->id, 'numero_canonico' => 'AC04/0917/00/'.(3000 + $this->n), 'tipo_codigo' => 'AC04',
+            'sala_codigo' => '0917', 'numero' => (string) (3000 + $this->n), 'fecha' => '2026-09-01', 'total' => '12.34']);
 
         return $nc;
     }

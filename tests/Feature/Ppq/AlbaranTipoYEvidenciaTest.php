@@ -39,7 +39,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const OC = '260602320012345';
+    private const OC = '260609320012345';
 
     protected function setUp(): void
     {
@@ -76,11 +76,11 @@ class AlbaranTipoYEvidenciaTest extends TestCase
         ]);
     }
 
-    /** Un CCF real de la sala 0232, con la orden de compra de las pruebas. */
+    /** Un CCF de la sala 0932, con la orden de compra de las pruebas. */
     private function ccf(): Dte
     {
         $cliente = Cliente::factory()->create(['nombre' => 'Calleja']);
-        $sala = $cliente->sucursales()->create(['nombre' => 'Selectos San Miguel', 'codigo' => '0232']);
+        $sala = $cliente->sucursales()->create(['nombre' => 'Sala de prueba Colina', 'codigo' => '0932']);
 
         return Dte::create([
             'establecimiento_id' => $this->establecimiento()->id,
@@ -109,21 +109,21 @@ class AlbaranTipoYEvidenciaTest extends TestCase
 
     public function test_el_tipo_se_deriva_del_numero_al_guardar(): void
     {
-        $this->assertSame('AC01', $this->albaran('AC01/0232/00/6715', 136.33)->tipo_codigo);
-        $this->assertSame('AC02', $this->albaran('AC02/0232/00/6836', 2.89, '260602320099999')->tipo_codigo);
-        $this->assertSame('AC04', $this->albaran('AC04/0033/00/3209', 6.24, '260600330011111')->tipo_codigo);
+        $this->assertSame('AC01', $this->albaran('AC01/0932/00/9715', 136.33)->tipo_codigo);
+        $this->assertSame('AC02', $this->albaran('AC02/0932/00/9836', 2.89, '260609320099999')->tipo_codigo);
+        $this->assertSame('AC04', $this->albaran('AC04/0933/00/9209', 6.24, '260609330011111')->tipo_codigo);
 
         // Un número suelto —como los 26 capturados a mano— NO permite determinar el tipo.
         // Queda en null, que significa «no consta», nunca «AC01».
-        $this->assertNull($this->albaran('3211', 1.93, '260602520036514')->tipo_codigo);
+        $this->assertNull($this->albaran('9211', 1.93, '260602520036514')->tipo_codigo);
     }
 
     public function test_solo_el_albaran_de_entrega_dice_que_es_de_entrega(): void
     {
-        $this->assertTrue($this->albaran('AC01/0232/00/6715', 136.33)->esDeEntrega());
-        $this->assertFalse($this->albaran('AC02/0232/00/6836', 2.89, '260602320099999')->esDeEntrega());
-        $this->assertFalse($this->albaran('AC04/0033/00/3209', 6.24, '260600330011111')->esDeEntrega());
-        $this->assertFalse($this->albaran('3211', 1.93, '260602520036514')->esDeEntrega());
+        $this->assertTrue($this->albaran('AC01/0932/00/9715', 136.33)->esDeEntrega());
+        $this->assertFalse($this->albaran('AC02/0932/00/9836', 2.89, '260609320099999')->esDeEntrega());
+        $this->assertFalse($this->albaran('AC04/0933/00/9209', 6.24, '260609330011111')->esDeEntrega());
+        $this->assertFalse($this->albaran('9211', 1.93, '260602520036514')->esDeEntrega());
     }
 
     // ═════════════════════════ la resolución
@@ -131,7 +131,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     public function test_un_unico_ac01_marca_el_documento_como_entregado(): void
     {
         $dte = $this->ccf();
-        $entrega = $this->albaran('AC01/0232/00/6715', 136.33);
+        $entrega = $this->albaran('AC01/0932/00/9715', 136.33);
 
         $this->assertTrue($this->resolucion($dte)->estaVinculado());
         $this->assertSame($entrega->id, $this->resolucion($dte)->albaran->id);
@@ -143,7 +143,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
         $dte = $this->ccf();
 
         // Solo el AC02 de la nota de crédito. La OC es la misma, el monto es el del abono.
-        $this->albaran('AC02/0232/00/6836', 2.89);
+        $this->albaran('AC02/0932/00/9836', 2.89);
 
         $this->assertFalse($this->resolucion($dte)->estaVinculado());
         $this->assertNull($this->resolucion($dte)->albaran);
@@ -154,10 +154,10 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     {
         $dte = $this->ccf();
 
-        // Es el caso REAL de la base: la OC tiene el AC01 de la entrega y el albarán de
+        // Es el caso habitual: la OC tiene el AC01 de la entrega y el albarán de
         // crédito de la NC, cargado a mano con el número suelto.
-        $this->albaran('3211', 1.93);
-        $entrega = $this->albaran('AC01/0232/00/6715', 136.33);
+        $this->albaran('9211', 1.93);
+        $entrega = $this->albaran('AC01/0932/00/9715', 136.33);
 
         $this->assertTrue($this->resolucion($dte)->estaVinculado());
         $this->assertSame($entrega->id, $this->resolucion($dte)->albaran->id);
@@ -169,9 +169,9 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     {
         $dte = $this->ccf();
 
-        // Caso real: una OC con dos albaranes de entrega, de salas distintas.
-        $this->albaran('AC01/0228/00/6556', 136.33);
-        $this->albaran('AC01/0256/00/4816', 120.00);
+        // Caso que se da: una OC con dos albaranes de entrega, de salas distintas.
+        $this->albaran('AC01/0928/00/9556', 136.33);
+        $this->albaran('AC01/0956/00/9816', 120.00);
 
         $this->assertFalse($this->resolucion($dte)->estaVinculado());
         $this->assertStringContainsString('elegí a mano', (string) $this->resolucion($dte)->motivo());
@@ -180,7 +180,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     public function test_un_albaran_sin_tipo_no_se_supone_de_entrega(): void
     {
         $dte = $this->ccf();
-        $this->albaran('3474', 9.31);
+        $this->albaran('9474', 9.31);
 
         $this->assertFalse($this->resolucion($dte)->estaVinculado());
         $this->assertNotNull($this->resolucion($dte)->motivo());
@@ -201,7 +201,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     {
         $dte = $this->ccf();
 
-        $albaran = $this->albaran('AC01/0232/00/6715', 136.33, '260609990099999');
+        $albaran = $this->albaran('AC01/0932/00/9715', 136.33, '260609990099999');
         $albaran->update(['dte_id' => $dte->id]);
 
         $resolucion = $this->resolucion($dte);
@@ -213,12 +213,12 @@ class AlbaranTipoYEvidenciaTest extends TestCase
 
     public function test_un_ac02_de_averia_vinculado_por_dte_id_no_marca_entrega(): void
     {
-        $this->assertCreditoVinculadoNoPruebaEntrega('AC02/0232/00/6836');
+        $this->assertCreditoVinculadoNoPruebaEntrega('AC02/0932/00/9836');
     }
 
     public function test_un_ac04_de_devolucion_vinculado_por_dte_id_no_marca_entrega(): void
     {
-        $this->assertCreditoVinculadoNoPruebaEntrega('AC04/0033/00/3209');
+        $this->assertCreditoVinculadoNoPruebaEntrega('AC04/0933/00/9209');
     }
 
     /**
@@ -242,7 +242,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     {
         // Número suelto, sin prefijo: no se puede saber qué es, y «no se sabe» nunca
         // equivale a «es de entrega».
-        $this->assertVinculoExplicitoNoPruebaEntrega('3211');
+        $this->assertVinculoExplicitoNoPruebaEntrega('9211');
     }
 
     /**
@@ -272,9 +272,9 @@ class AlbaranTipoYEvidenciaTest extends TestCase
         $dte = $this->ccf();
 
         // Hay un AC01 legítimo por la orden de compra…
-        $entrega = $this->albaran('AC01/0232/00/6715', 136.33);
+        $entrega = $this->albaran('AC01/0932/00/9715', 136.33);
         // …y la devolución quedó vinculada a este mismo documento, como la deja Cobros.
-        $this->albaran('AC04/0232/00/3209', 6.24)->update(['dte_id' => $dte->id]);
+        $this->albaran('AC04/0932/00/9209', 6.24)->update(['dte_id' => $dte->id]);
 
         $resolucion = $this->resolucion($dte);
 
@@ -287,9 +287,9 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     {
         $dte = $this->ccf();
 
-        $this->albaran('AC01/0232/00/6715', 136.33);
+        $this->albaran('AC01/0932/00/9715', 136.33);
         // Un número suelto vinculado a mano: no se sabe qué es, así que se revisa.
-        $this->albaran('3211', 1.93, '260609990099999')->update(['dte_id' => $dte->id]);
+        $this->albaran('9211', 1.93, '260609990099999')->update(['dte_id' => $dte->id]);
 
         $resolucion = $this->resolucion($dte);
 
@@ -303,8 +303,8 @@ class AlbaranTipoYEvidenciaTest extends TestCase
         $dte = $this->ccf();
 
         // Dos AC01 comparten la OC: por esa vía no se elige ninguno.
-        $this->albaran('AC01/0228/00/6556', 136.33);
-        $elegido = $this->albaran('AC01/0256/00/4816', 120.00);
+        $this->albaran('AC01/0928/00/9556', 136.33);
+        $elegido = $this->albaran('AC01/0956/00/9816', 120.00);
 
         $this->assertFalse($this->resolucion($dte)->estaVinculado());
 
@@ -323,7 +323,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
         $dte = $this->ccf();
 
         // El índice por `dte_id` también AGRUPA: antes se quedaba con el último que pasara.
-        foreach (['AC01/0228/00/6556', 'AC01/0256/00/4816'] as $i => $numero) {
+        foreach (['AC01/0928/00/9556', 'AC01/0956/00/9816'] as $i => $numero) {
             $this->albaran($numero, 136.33, '26060999009999'.$i)->update(['dte_id' => $dte->id]);
         }
 
@@ -337,13 +337,13 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     {
         $this->assertSame(ResolucionAlbaran::SIN_CANDIDATOS, ResolucionAlbaran::decidir([])->estado);
 
-        $credito = $this->albaran('AC02/0232/00/6836', 2.89);
+        $credito = $this->albaran('AC02/0932/00/9836', 2.89);
         $this->assertSame(ResolucionAlbaran::TIPO_INDETERMINADO, ResolucionAlbaran::decidir([$credito])->estado);
 
-        $uno = $this->albaran('AC01/0232/00/6715', 136.33, '260602320099991');
+        $uno = $this->albaran('AC01/0932/00/9715', 136.33, '260609320099991');
         $this->assertSame(ResolucionAlbaran::VINCULADO, ResolucionAlbaran::decidir([$uno])->estado);
 
-        $dos = $this->albaran('AC01/0232/00/6716', 136.33, '260602320099992');
+        $dos = $this->albaran('AC01/0932/00/9716', 136.33, '260609320099992');
         $this->assertSame(ResolucionAlbaran::VARIOS_CANDIDATOS, ResolucionAlbaran::decidir([$uno, $dos])->estado);
     }
 
@@ -351,22 +351,22 @@ class AlbaranTipoYEvidenciaTest extends TestCase
 
     public function test_el_pdf_del_albaran_se_guarda_con_su_hash_y_su_nombre(): void
     {
-        $pdf = '%PDF-1.4 contenido del albaran AC01/0232/00/6715';
+        $pdf = '%PDF-1.4 contenido del albaran AC01/0932/00/9715';
 
         $albaran = app(AlbaranPersistidor::class)->registrarConSala([
-            'numero_albaran' => 'AC01/0232/00/6715',
+            'numero_albaran' => 'AC01/0932/00/9715',
             'numero_orden_compra' => self::OC,
             'monto_albaran' => 136.33,
             'fecha_albaran' => '15/07/2026',
             'gmail_message_id' => 'msg-001',
-            'archivo_nombre' => '26-07-0232-00-006715-AC01-0001.PDF',
+            'archivo_nombre' => '26-07-0932-00-009715-AC01-0001.PDF',
             'archivo_contenido' => $pdf,
         ], 'gmail');
 
         $albaran->refresh();
 
         $this->assertSame(hash('sha256', $pdf), $albaran->archivo_hash);
-        $this->assertSame('26-07-0232-00-006715-AC01-0001.PDF', $albaran->archivo_nombre);
+        $this->assertSame('26-07-0932-00-009715-AC01-0001.PDF', $albaran->archivo_nombre);
         $this->assertNotNull($albaran->archivo_descargado_en);
         $this->assertSame('msg-001', $albaran->gmail_message_id);
 
@@ -378,7 +378,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
     {
         $pdf = '%PDF-1.4 contenido del albaran';
         $datos = [
-            'numero_albaran' => 'AC01/0232/00/6715',
+            'numero_albaran' => 'AC01/0932/00/9715',
             'numero_orden_compra' => self::OC,
             'monto_albaran' => 136.33,
             'gmail_message_id' => 'msg-001',
@@ -402,7 +402,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
         $corregido = '%PDF corregido por el cliente';
 
         $datos = [
-            'numero_albaran' => 'AC01/0232/00/6715',
+            'numero_albaran' => 'AC01/0932/00/9715',
             'numero_orden_compra' => self::OC,
             'monto_albaran' => 136.33,
             'archivo_nombre' => 'albaran.pdf',
@@ -424,7 +424,7 @@ class AlbaranTipoYEvidenciaTest extends TestCase
         // El alta manual desde la pantalla no trae adjunto: no debe romperse ni inventar
         // una evidencia que no existe.
         $albaran = app(AlbaranPersistidor::class)->registrar([
-            'numero_albaran' => 'AC02/0232/00/6836',
+            'numero_albaran' => 'AC02/0932/00/9836',
             'numero_orden_compra' => self::OC,
             'monto_albaran' => 2.89,
         ], 'manual');
@@ -458,14 +458,14 @@ class AlbaranTipoYEvidenciaTest extends TestCase
             {
                 return [[
                     'gmail_message_id' => 'msg-001',
-                    'numero_albaran' => 'AC01/0232/00/6715',
-                    'orden_compra' => '260602320012345',
-                    'sala' => '0232',
-                    'nombre_sala' => 'Selectos San Miguel',
+                    'numero_albaran' => 'AC01/0932/00/9715',
+                    'orden_compra' => '260609320012345',
+                    'sala' => '0932',
+                    'nombre_sala' => 'Sala de prueba Colina',
                     'monto' => 136.33,
                     'fecha' => '2026-07-15',
-                    'asunto' => 'Albaran AC01/0232/00/6715',
-                    'archivo_nombre' => '26-07-0232-00-006715-AC01-0001.PDF',
+                    'asunto' => 'Albaran AC01/0932/00/9715',
+                    'archivo_nombre' => '26-07-0932-00-009715-AC01-0001.PDF',
                     'archivo_contenido' => $this->pdf,
                 ]];
             }

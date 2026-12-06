@@ -38,16 +38,16 @@ class PpqSalaMapaTest extends TestCase
 
     public function test_sala_mismatch_detecta_albaran_de_otra_sala(): void
     {
-        $mm = PpqConciliacion::salaMismatch('0256', '0228');
+        $mm = PpqConciliacion::salaMismatch('0956', '0928');
         $this->assertNotNull($mm);
-        $this->assertSame('0256', $mm['sala_doc']);
-        $this->assertSame('0228', $mm['sala_albaran']);
+        $this->assertSame('0956', $mm['sala_doc']);
+        $this->assertSame('0928', $mm['sala_albaran']);
 
         // Misma sala (con y sin cero) -> sin aviso.
-        $this->assertNull(PpqConciliacion::salaMismatch('0230', '0230'));
-        $this->assertNull(PpqConciliacion::salaMismatch('230', '0230'));
+        $this->assertNull(PpqConciliacion::salaMismatch('0930', '0930'));
+        $this->assertNull(PpqConciliacion::salaMismatch('930', '0930'));
         // Falta un dato -> sin aviso.
-        $this->assertNull(PpqConciliacion::salaMismatch('0256', null));
+        $this->assertNull(PpqConciliacion::salaMismatch('0956', null));
     }
 
     public function test_estado_lote_suma_otra_sala_y_albaran_sin_monto(): void
@@ -68,14 +68,14 @@ class PpqSalaMapaTest extends TestCase
 
     public function test_mapa_ppq_salas_resuelve_nombre_por_codigo(): void
     {
-        PpqSala::recordar('0260', 'Super selectos Olocuilta la estacion', 'ccf_json');
+        PpqSala::recordar('0960', 'Sala de prueba bosque', 'ccf_json');
         Sala::olvidarCache();
 
         // Directo y por Sala::nombre (fallback tras cliente_sucursales).
-        $this->assertSame('Super selectos Olocuilta la estacion', PpqSala::nombre('0260'));
-        $this->assertSame('Super selectos Olocuilta la estacion', Sala::nombre('0260'));
+        $this->assertSame('Sala de prueba bosque', PpqSala::nombre('0960'));
+        $this->assertSame('Sala de prueba bosque', Sala::nombre('0960'));
         // Normaliza el código (con/sin cero).
-        $this->assertSame('Super selectos Olocuilta la estacion', PpqSala::nombre('260'));
+        $this->assertSame('Sala de prueba bosque', PpqSala::nombre('960'));
         // Código desconocido -> null (no inventa).
         $this->assertNull(PpqSala::nombre('0999'));
     }
@@ -90,18 +90,18 @@ class PpqSalaMapaTest extends TestCase
     {
         $clientePpq = Cliente::factory()->create();
         config(['ppq.cliente_default_id' => $clientePpq->id]);
-        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba sin cero', 'codigo' => '230']);
-        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba con cero', 'codigo' => '0240']);
-        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba primera', 'codigo' => '250']);
-        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba segunda', 'codigo' => '0250']);
-        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba fiscal', 'codigo' => '0260']);
-        Cliente::factory()->create()->sucursales()->create(['nombre' => 'Sala de prueba de otro cliente', 'codigo' => '0270']);
-        PpqSala::recordar('0260', 'Nombre del mapa que no se usa', 'manual');
-        PpqSala::recordar('0270', 'Sala de prueba del mapa', 'manual');
+        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba sin cero', 'codigo' => '930']);
+        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba con cero', 'codigo' => '0940']);
+        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba primera', 'codigo' => '950']);
+        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba segunda', 'codigo' => '0950']);
+        $clientePpq->sucursales()->create(['nombre' => 'Sala de prueba fiscal', 'codigo' => '0960']);
+        Cliente::factory()->create()->sucursales()->create(['nombre' => 'Sala de prueba de otro cliente', 'codigo' => '0970']);
+        PpqSala::recordar('0960', 'Nombre del mapa que no se usa', 'manual');
+        PpqSala::recordar('0970', 'Sala de prueba del mapa', 'manual');
         PpqSala::recordar('1280', 'Sala de prueba sin ceros', 'manual');
         $esperado = [
-            '0230' => 'Sala de prueba sin cero', '0240' => 'Sala de prueba con cero', '0250' => 'Sala de prueba primera',
-            '0260' => 'Sala de prueba fiscal', '0270' => 'Sala de prueba del mapa', '1280' => 'Sala de prueba sin ceros', '0999' => null,
+            '0930' => 'Sala de prueba sin cero', '0940' => 'Sala de prueba con cero', '0950' => 'Sala de prueba primera',
+            '0960' => 'Sala de prueba fiscal', '0970' => 'Sala de prueba del mapa', '1280' => 'Sala de prueba sin ceros', '0999' => null,
         ];
 
         // Solo las de las tablas de nombres (los ajustes se leen aparte).
@@ -109,7 +109,7 @@ class PpqSalaMapaTest extends TestCase
         DB::listen(function ($q) use (&$consultas) {
             $consultas += preg_match('/from ["`]?(cliente_sucursales|ppq_salas)["`]?/i', $q->sql);
         });
-        Sala::precargar(['230', '0240', '0250', '0260', '270', '1280', '0999', null, '', '0230']);
+        Sala::precargar(['930', '0940', '0950', '0960', '970', '1280', '0999', null, '', '0930']);
         $this->assertSame(2, $consultas, 'Una consulta a las sucursales y otra al mapa, para toda la lista.');
         foreach ($esperado as $codigo => $nombre) {
             $this->assertSame($nombre, Sala::nombre((string) $codigo), "Sala {$codigo}");
@@ -125,21 +125,21 @@ class PpqSalaMapaTest extends TestCase
 
     public function test_nombre_manual_no_es_pisado_por_fuente_automatica(): void
     {
-        PpqSala::recordar('0300', 'Nombre confirmado a mano', 'manual');
-        PpqSala::recordar('0300', 'Nombre automatico', 'ccf_json');
+        PpqSala::recordar('0980', 'Nombre confirmado a mano', 'manual');
+        PpqSala::recordar('0980', 'Nombre automatico', 'ccf_json');
         Sala::olvidarCache();
 
-        $this->assertSame('Nombre confirmado a mano', PpqSala::nombre('0300'));
+        $this->assertSame('Nombre confirmado a mano', PpqSala::nombre('0980'));
         // No duplica: un solo registro por código.
-        $this->assertSame(1, PpqSala::where('codigo', '0300')->count());
+        $this->assertSame(1, PpqSala::where('codigo', '0980')->count());
     }
 
     public function test_albaran_parser_extrae_nombre_de_sala_si_esta_en_el_texto(): void
     {
         $parser = new AlbaranParser;
-        $con = $parser->desdeTexto('ALBARAN AC01/0235/00/3837 SÚPER SELECTOS SANTO TOMAS TOTAL 116.46');
+        $con = $parser->desdeTexto('ALBARAN AC01/0935/00/9837 SÚPER SELECTOS SALA DE EJEMPLO NORTE TOTAL 116.46');
         $this->assertNotNull($con['nombre_sala']);
-        $this->assertStringContainsStringIgnoringCase('SANTO TOMAS', $con['nombre_sala']);
+        $this->assertStringContainsStringIgnoringCase('SALA DE EJEMPLO NORTE', $con['nombre_sala']);
 
         // Sin nombre en el texto (lo normal: va en el logo) -> null, sin romper el resto.
         $sin = $parser->desdeTexto('PRODUCTOS VARIOS TOTAL 100.00');

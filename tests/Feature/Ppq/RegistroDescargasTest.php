@@ -110,9 +110,9 @@ class RegistroDescargasTest extends TestCase
         ]);
         DteAlbaran::create([
             'dte_id' => $nc->id,
-            'numero_canonico' => 'AC04/0033/00/'.(3000 + $this->n),
+            'numero_canonico' => 'AC04/0933/00/'.(3000 + $this->n),
             'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0033',
+            'sala_codigo' => '0933',
             'numero' => (string) (3000 + $this->n),
             'fecha' => '2026-09-01',
             'total' => '10.00',
@@ -149,12 +149,12 @@ class RegistroDescargasTest extends TestCase
             'total_pagar' => '123.74',
         ]);
         $albaran = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0017/00/'.(5100 + $this->n),
+            'numero_albaran' => 'AC01/0917/00/'.(5100 + $this->n),
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
             'monto_albaran' => '123.74',
-            'numero_orden_compra' => '2609001700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
-            'sala_codigo' => '0017',
+            'numero_orden_compra' => '2609091700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
+            'sala_codigo' => '0917',
         ]);
         $documento = CobroDocumento::create([
             'cliente_id' => $cliente->id,
