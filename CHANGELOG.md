@@ -8,6 +8,34 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.06] - 2026-12-06
+
+Laravel 12.75 con sus arreglos de seguridad (#489), montos con la letra e que daban error 500 (#489, #491), la posición en la orden de compra guardada en cada producto (#492) y el CCF del detalle del viaje en otra ventana para el iPhone (#488). Una migración: `productos.posicion_oc`. Sin cambios de permisos.
+
+### Agregado
+
+- Productos: campo «Posición en la orden de compra» en la ficha, opcional, de 1 a 999. Lo cambia quien gestiona productos y cada cambio queda en la bitácora (#492).
+- Productos: comando `productos:cargar-orden-oc {archivo} {--aplicar}`. Carga las posiciones desde un CSV privado sin pisar las que se pusieron o quitaron a mano, y termina diciendo cuántas diferencias quedan (#492).
+
+### Cambiado
+
+- Facturación y Rutas: el orden de la orden de compra sale de la posición de cada producto y no de una lista fija en el código. Vale para el `numItem` del CCF, su PDF, el editor del borrador y Sacar pedido. Lo que no tiene posición va al final, por nombre (#492).
+- PPQ: el alta por Gmail guarda el albarán y su renglón juntos o no guarda nada, igual que la vía local (#491).
+- Rutas: en el detalle del viaje, la sala y el número del CCF abren el PDF en otra ventana en vez de descargarlo (#488).
+- Avisos por AJAX: cuando se juntan varios errores, el final dice «(y 1 error más)» (#491).
+
+### Corregido
+
+- Los montos y cantidades escritos con la letra e (`1e3`, `1e-5000`) se rechazan con un aviso en el campo (#489, #491):
+  - en PPQ se guardaban como 0.00 o terminaban en error 500;
+  - en Facturación (precio, descuento y cantidad a acreditar de la NC) y en Planta (recepciones y traslados) daban error 500.
+- Rutas: en el iPhone, el PDF del CCF del detalle del viaje quedaba a pantalla completa, sin forma de guardarlo, mandarlo ni volver (#488).
+- Productos: al editar un producto, «Tipo de producto» salía vacío y había que volver a elegirlo (#492).
+
+### Seguridad
+
+- Laravel pasa de 12.71 a 12.75 junto con sus dependencias, y `composer audit` queda sin avisos (#489).
+
 ## [2026.12.04] - 2026-12-04
 
 El vendedor ve y comparte desde el iPhone el PDF del CCF y el del día (#487), y los cabos sueltos de las reglas del pedido de sala (#486). Sin migraciones ni cambios de permisos.
