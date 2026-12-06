@@ -28,6 +28,10 @@ use Tests\TestCase;
  * Un CCF con la OC mal tecleada deduce otra sala (9620 en vez de 0962) y no encuentra su
  * albarán. Se corrige ELIGIENDO el albarán entre sugeridos; la OC del DTE sellado no se
  * toca y la sala sale del albarán vinculado.
+ *
+ * Las salas son inventadas (09xx), así que la OC mala, además del cero corrido, tiene el
+ * quinto dígito distinto de 0: ReglaOrdenCompra::problemasForma() la daría por mal formada.
+ * Aquí no cambia nada, porque las sugerencias sacan la sala de la OC sin revisar su forma.
  */
 class CobrosCorregirVinculoAlbaranTest extends TestCase
 {
