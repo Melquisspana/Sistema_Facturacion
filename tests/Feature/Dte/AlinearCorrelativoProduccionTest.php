@@ -29,12 +29,12 @@ class AlinearCorrelativoProduccionTest extends TestCase
         parent::setUp();
         $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '01', 'activo' => true]);
         // Códigos M001/P001: de ahí sale la "serie" M001P001 (el correlativo se ubica
-        // por establecimiento + punto de venta; la columna serie va en NULL, como en real).
+        // por establecimiento + punto de venta; la columna serie va en NULL, como en producción).
         $this->estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
         $this->pv = PuntoVenta::create(['establecimiento_id' => $this->estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
     }
 
-    /** Contador de producción CCF M001/P001 en 1078 (próximo interno 1079), serie NULL como en real. */
+    /** Contador de producción CCF M001/P001 con serie NULL, como en producción. */
     private function correlativoProduccion(int $ultimo = 1078): Correlativo
     {
         return Correlativo::create([
@@ -53,7 +53,7 @@ class AlinearCorrelativoProduccionTest extends TestCase
     }
 
     /** CCF de producción ya aceptado (documento) — debe quedar intacto. */
-    private function ccf1078(): Dte
+    private function ccfProduccionAceptado(): Dte
     {
         return Dte::create([
             'establecimiento_id' => $this->estab->id, 'tipo_dte' => '03', 'estado' => 'aceptado',
@@ -105,7 +105,7 @@ class AlinearCorrelativoProduccionTest extends TestCase
     {
         $prod = $this->correlativoProduccion();
         $pruebas = $this->correlativoPruebas();
-        $ccf = $this->ccf1078();
+        $ccf = $this->ccfProduccionAceptado();
         $dtesAntes = Dte::count();
 
         $this->artisan('dte:alinear-correlativo-produccion', [
@@ -120,7 +120,7 @@ class AlinearCorrelativoProduccionTest extends TestCase
         // Ambiente 00 intacto.
         $this->assertSame(54, (int) $pruebas->fresh()->ultimo_numero);
 
-        // Documentos DTE intactos: mismo conteo y el CCF 1078 sin cambios.
+        // Documentos DTE intactos: mismo conteo y el CCF ya aceptado sin cambios.
         $this->assertSame($dtesAntes, Dte::count());
         $ccf->refresh();
         $this->assertSame('aceptado', $ccf->estado->value);
