@@ -61,7 +61,9 @@ class ImportadorProductosPrecios
 
             $codigo = $registro['codigo'] ?? '';
             $descripcion = $registro['descripcion'] ?? '';
-            $barra = $registro['codigo_barra'] ?? null;
+            // La celda vacía llega como '': cuenta como sin código de barra, igual que sin la
+            // columna (antes la fila entraba con el código interno vacío).
+            $barra = ($registro['codigo_barra'] ?? '') !== '' ? $registro['codigo_barra'] : null;
             $precio = $this->parsearPrecio($registro['precio'] ?? '');
             $etiqueta = $descripcion !== '' ? $descripcion : ($codigo !== '' ? $codigo : '(sin nombre)');
 

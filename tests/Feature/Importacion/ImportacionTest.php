@@ -503,6 +503,31 @@ class ImportacionTest extends TestCase
         $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
     }
 
+    /**
+     * La celda vacía de «Código de barra» llega como texto vacío: antes la fila entraba como
+     * un producto con código interno vacío y la segunda fila igual daba error 500.
+     */
+    public function test_fila_sin_ningun_codigo_se_ignora_aunque_el_archivo_traiga_la_columna_de_barra(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv(<<<'CSV'
+        Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio
+        ,,Producto de ejemplo 8,BOLSA,,1.8000
+        ,,Producto de ejemplo 9,BOLSA,,1.9000
+        EJ-0002,2000000001002,Producto de ejemplo 2,BOLSA,,1.2000
+        CSV));
+
+        $this->assertSame(0, $resultado->errores);
+        $this->assertSame(2, $resultado->ignoradas);
+        $this->assertSame(1, $resultado->creadas);
+        $ignoradas = collect($resultado->detalles)->where('accion', 'ignorado')->values();
+        $this->assertSame([1, 2], $ignoradas->pluck('fila')->all());
+        $this->assertSame(['Sin código interno ni código de barra.', 'Sin código interno ni código de barra.'], $ignoradas->pluck('detalle')->all());
+        $this->assertDatabaseMissing('productos', ['codigo' => '']);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
+    }
+
     public function test_precio_calleja_tiene_prioridad_al_facturar(): void
     {
         $calleja = $this->calleja();
