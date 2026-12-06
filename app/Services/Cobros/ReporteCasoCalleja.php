@@ -151,8 +151,8 @@ class ReporteCasoCalleja
                     && ! $anteriores->contains(fn ($anterior) => $this->mismoDocumento($anterior, $doc))
                     && $doc->pago_estado === EstadoPagoCobro::Pendiente;
                 // Si el reporte lista NC, la que no vino la rechazó Calleja aunque su CCF quedara:
-                // sale y va en el siguiente PPQ (lote #23, 03/11/2026). Un reporte sin ninguna NC
-                // no dice nada de ellas, y entonces siguen a su CCF.
+                // sale y va en el siguiente PPQ. Un reporte sin ninguna NC no dice nada de ellas,
+                // y entonces siguen a su CCF.
                 if (($ccf && $devueltos->contains('id', $ccf->id)) || ($noVino && (! $ccf || $traeNc))) {
                     $devueltos->push($item);
                 }
