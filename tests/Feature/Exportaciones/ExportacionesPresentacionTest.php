@@ -7,6 +7,7 @@ use App\Models\Exportacion;
 use App\Models\ExportacionCliente;
 use App\Models\ExportacionProducto;
 use App\Models\User;
+use App\Services\Exportaciones\CatalogoExportacion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -190,7 +191,7 @@ class ExportacionesPresentacionTest extends TestCase
     {
         $cliente = Cliente::factory()->exportacion()->create();
         ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => $cliente->nombre, 'activo' => true]);
-        $base = app(\App\Services\Exportaciones\CatalogoExportacion::class)->crearProducto(
+        $base = app(CatalogoExportacion::class)->crearProducto(
             ['nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Example product 1'],
             ['unidad' => 'Bolsa de polipropileno 12x12', 'unidades_por_caja' => 144, 'gramos_por_unidad' => 85, 'peso_neto_caja_kg' => 13],
         );

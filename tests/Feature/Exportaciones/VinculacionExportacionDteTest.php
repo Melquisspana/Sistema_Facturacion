@@ -2,13 +2,13 @@
 
 namespace Tests\Feature\Exportaciones;
 
-use App\Enums\TipoDte;
 use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
 use App\Models\Exportacion;
 use App\Models\ExportacionCliente;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
@@ -123,7 +123,7 @@ class VinculacionExportacionDteTest extends TestCase
 
         $otraLista = $this->lista();
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         DB::transaction(fn () => $otraLista->update(['dte_id' => $dte->id]));
     }
 

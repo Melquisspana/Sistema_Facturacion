@@ -3,16 +3,17 @@
 namespace Tests\Feature\Dte;
 
 use App\Enums\EstadoDte;
+use App\Enums\TipoDte;
 use App\Enums\TipoImpuesto;
 use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
+use App\Models\DteEstadoHistorial;
 use App\Models\Establecimiento;
 use App\Models\Exportacion;
 use App\Models\ExportacionCliente;
 use App\Models\Producto;
 use App\Models\PuntoVenta;
-use App\Models\DteEstadoHistorial;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteGeneracionService;
 use App\Services\Exportaciones\CrearFexDesdeExportacionService;
@@ -81,7 +82,7 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
         Correlativo::create(['tipo_dte' => '11', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);
         $clientePrueba = Cliente::factory()->exportacion()->create();
         $dtePrueba = app(DteBorradorService::class)->crearBorrador([
-            'tipo_dte' => \App\Enums\TipoDte::FacturaExportacion,
+            'tipo_dte' => TipoDte::FacturaExportacion,
             'ambiente' => '00',
             'cliente_id' => $clientePrueba->id,
             'establecimiento_id' => $estab->id,

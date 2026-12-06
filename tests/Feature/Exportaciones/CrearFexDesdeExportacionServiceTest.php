@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Exportaciones;
 
+use App\Enums\EstadoDte;
 use App\Enums\TipoCliente;
 use App\Enums\TipoDte;
 use App\Exceptions\Exportaciones\FexYaExisteException;
@@ -17,7 +18,12 @@ use App\Models\ExportacionCliente;
 use App\Models\ExportacionItem;
 use App\Models\PuntoVenta;
 use App\Models\User;
+use App\Services\Dte\CalculadoraDte;
 use App\Services\Dte\DteBorradorService;
+use App\Services\Dte\DteStateMachine;
+use App\Services\Dte\PerfilDocumentoResolver;
+use App\Services\Dte\PrecioProductoResolver;
+use App\Services\Dte\SnapshotProductoService;
 use App\Services\Exportaciones\CrearFexDesdeExportacionService;
 use Database\Seeders\CatalogosMhSeeder;
 use Database\Seeders\CatalogosMhTablaSeeder;
@@ -233,7 +239,7 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista);
 
         $this->assertCount(1, $dte->historial);
-        $this->assertSame(\App\Enums\EstadoDte::Borrador, $dte->historial->first()->estado_nuevo);
+        $this->assertSame(EstadoDte::Borrador, $dte->historial->first()->estado_nuevo);
     }
 
     public function test_no_envia_correo(): void
@@ -304,13 +310,8 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         // Subclase real (mismas dependencias resueltas del contenedor): crearBorrador()
         // corre SIN modificar; agregarLineaLibre() falla en la SEGUNDA línea, simulando
         // un error a mitad de la copia.
-        $fake = new class(
-            app(\App\Services\Dte\CalculadoraDte::class),
-            app(\App\Services\Dte\SnapshotProductoService::class),
-            app(\App\Services\Dte\DteStateMachine::class),
-            app(\App\Services\Dte\PrecioProductoResolver::class),
-            app(\App\Services\Dte\PerfilDocumentoResolver::class),
-        ) extends DteBorradorService {
+        $fake = new class(app(CalculadoraDte::class), app(SnapshotProductoService::class), app(DteStateMachine::class), app(PrecioProductoResolver::class), app(PerfilDocumentoResolver::class)) extends DteBorradorService
+        {
             public int $llamadas = 0;
 
             public function agregarLineaLibre(Dte $dte, array $datos): DteLinea
@@ -546,7 +547,7 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         $lista = $this->lista($clienteExpo);
         $this->item($lista);
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista);
-        $dte->estado = \App\Enums\EstadoDte::Generado;
+        $dte->estado = EstadoDte::Generado;
         $dte->save();
 
         $this->expectException(FexYaExisteException::class);
