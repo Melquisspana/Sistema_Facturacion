@@ -10,6 +10,7 @@ use App\Models\GmailCuenta;
 use App\Models\PpqAlbaran;
 use App\Models\PpqItem;
 use App\Models\PpqLote;
+use App\Models\PpqSala;
 use App\Models\User;
 use App\Services\Ppq\AlbaranParser;
 use App\Services\Ppq\ConciliacionTxtParser;
@@ -445,6 +446,53 @@ class PpqModuloTest extends TestCase
         $this->assertSame(0, PpqAlbaran::count());
         $this->assertSame(1, PpqAlbaran::onlyTrashed()->count());
         $this->assertSame(0, $lote->items()->count());
+    }
+
+    /**
+     * Por Gmail, el albarán, el renglón y la sala recordada se guardan juntos o no se guarda
+     * nada, como en la vía local. Antes el albarán quedaba registrado sin su renglón.
+     */
+    public function test_desde_gmail_un_fallo_al_crear_el_item_no_deja_el_albaran_ni_la_sala(): void
+    {
+        $lote = PpqLote::create(['referencia' => 'ATOMICO', 'fecha' => now(), 'estado' => 'borrador']);
+
+        PpqItem::creating(function () {
+            throw new \RuntimeException('fallo simulado al crear el item');
+        });
+
+        $this->actingAs($this->usuario('administrador'))->post(route('ppq.lotes.items.store', $lote), [
+            'origen' => 'gmail', 'numero_control' => 'DTE-03-ATOMICO', 'tipo_dte' => '03',
+            'numero_orden_compra' => '26060236007318', 'monto_dte' => 100.00,
+            'numero_albaran' => 'AC01/0236/00/7001', 'monto_albaran' => 100.00,
+            'sala_nombre' => 'Sala de prueba', 'sin_albaran' => '0',
+        ])->assertStatus(500);
+
+        $this->assertSame(0, PpqItem::count());
+        $this->assertSame(0, PpqAlbaran::count(), 'La transacción deshace el albarán si el item falla.');
+        $this->assertSame(0, PpqSala::where('codigo', '0236')->count(), 'Sin alta no hay sala que recordar.');
+    }
+
+    /** Un fallo al crear el renglón tampoco deja guardado el monto que se iba a completar. */
+    public function test_desde_gmail_un_fallo_al_crear_el_item_no_completa_el_monto_del_albaran(): void
+    {
+        $viejo = PpqAlbaran::create([
+            'numero_albaran' => 'AC01/0236/00/7002', 'numero_orden_compra' => '26060236007318',
+            'monto_albaran' => null, 'origen' => 'gmail',
+        ]);
+        $lote = PpqLote::create(['referencia' => 'ATOMICO', 'fecha' => now(), 'estado' => 'borrador']);
+
+        PpqItem::creating(function () {
+            throw new \RuntimeException('fallo simulado al crear el item');
+        });
+
+        $this->actingAs($this->usuario('administrador'))->post(route('ppq.lotes.items.store', $lote), [
+            'origen' => 'gmail', 'numero_control' => 'DTE-03-ATOMICO2', 'tipo_dte' => '03',
+            'numero_orden_compra' => '26060236007318', 'monto_dte' => 100.00,
+            'numero_albaran' => 'AC01/0236/00/7002', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
+        ])->assertStatus(500);
+
+        $this->assertSame(0, PpqItem::count());
+        $this->assertNull($viejo->refresh()->monto_albaran);
     }
 
     public function test_nc_resta_en_el_lote_con_albaran_manual(): void

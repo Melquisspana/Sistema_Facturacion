@@ -2,10 +2,12 @@
 
 namespace App\Http\Requests\Dte;
 
+use App\Rules\SinNotacionCientifica;
 use App\Support\Dinero;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Validator as ValidatorFactory;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Validación de entrada para agregar una línea al borrador desde un producto.
@@ -27,8 +29,8 @@ class AgregarLineaDteRequest extends FormRequest
             'producto_id' => ['required', 'integer', 'exists:productos,id'],
             // Cantidad: entero positivo (estos productos no se venden fraccionados).
             'cantidad' => ['required', 'integer', 'min:1'],
-            'precio_unitario' => ['nullable', 'numeric', 'min:0'],
-            'descuento_monto' => ['nullable', 'numeric', 'min:0'],
+            'precio_unitario' => ['nullable', 'numeric', new SinNotacionCientifica, 'min:0'],
+            'descuento_monto' => ['nullable', 'numeric', new SinNotacionCientifica, 'min:0'],
         ];
     }
 
@@ -48,7 +50,7 @@ class AgregarLineaDteRequest extends FormRequest
      * Valida cantidad/precio/descuento de una línea de forma independiente del
      * ciclo HTTP. Lanza ValidationException si algo no cumple.
      *
-     * @throws \Illuminate\Validation\ValidationException
+     * @throws ValidationException
      */
     public static function validarValores(
         string|int|float $cantidad,
@@ -63,8 +65,8 @@ class AgregarLineaDteRequest extends FormRequest
             ],
             [
                 'cantidad' => ['required', 'integer', 'min:1'],
-                'precio_unitario' => ['required', 'numeric', 'min:0'],
-                'descuento_monto' => ['required', 'numeric', 'min:0'],
+                'precio_unitario' => ['required', 'numeric', new SinNotacionCientifica, 'min:0'],
+                'descuento_monto' => ['required', 'numeric', new SinNotacionCientifica, 'min:0'],
             ],
             [
                 'cantidad.integer' => 'La cantidad debe ser un número entero.',
@@ -73,7 +75,7 @@ class AgregarLineaDteRequest extends FormRequest
         );
 
         $validator->after(function (Validator $validator) use ($cantidad, $precioUnitario, $descuento) {
-            (new self())->validarDescuentoContraImporte($validator, $cantidad, $precioUnitario, $descuento);
+            (new self)->validarDescuentoContraImporte($validator, $cantidad, $precioUnitario, $descuento);
         });
 
         $validator->validate();
@@ -88,7 +90,11 @@ class AgregarLineaDteRequest extends FormRequest
         string|int|float|null $precio,
         string|int|float|null $descuento,
     ): void {
-        if (! is_numeric($cantidad) || ! is_numeric($precio) || ! is_numeric($descuento)) {
+        // Los hooks `after` corren aunque las reglas ya hayan fallado: si alguno de los tres
+        // valores ya tiene su error (por ejemplo «1e3», que `is_numeric` acepta pero BCMath
+        // no), no se hace la cuenta.
+        if ($validator->errors()->hasAny(['cantidad', 'precio_unitario', 'descuento_monto'])
+            || ! is_numeric($cantidad) || ! is_numeric($precio) || ! is_numeric($descuento)) {
             return; // las reglas de tipo ya reportan el problema base.
         }
 

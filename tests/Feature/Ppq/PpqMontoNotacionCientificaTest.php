@@ -101,10 +101,35 @@ class PpqMontoNotacionCientificaTest extends TestCase
             ->from(route('ppq.index'))
             ->post(route('ppq.lotes.items.store', $lote), $datos)
             ->assertRedirect(route('ppq.index'))
-            ->assertSessionHasErrors($campo);
+            ->assertSessionHasErrors([$campo => 'El campo '.str_replace('_', ' ', $campo).' tiene que ser un número común, sin la letra e (por ejemplo, 1500.25).']);
 
         $this->assertSame(0, PpqItem::count());
         $this->assertSame(0, PpqAlbaran::count());
+    }
+
+    /**
+     * Por JSON, 1e400 llega como número infinito (INF): sin la e escrita y fuera de cualquier
+     * cuenta. Antes se guardaba «INF» y leer el monto del renglón lanzaba MathException.
+     */
+    public function test_desde_gmail_un_monto_json_infinito_se_rechaza_sin_guardar_nada(): void
+    {
+        $cuerpo = str_replace('"__MONTO__"', '1e400', json_encode([
+            'origen' => 'gmail',
+            'numero_control' => 'DTE-03-M001P002-000000000000993',
+            'tipo_dte' => '03',
+            'monto_dte' => '__MONTO__',
+            'sin_albaran' => '1',
+        ], JSON_THROW_ON_ERROR));
+
+        $this->actingAs($this->usuario())
+            ->call('POST', route('ppq.lotes.items.store', $this->lote()), server: [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+            ], content: $cuerpo)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['monto_dte' => 'El campo monto dte tiene que ser un número común, sin la letra e (por ejemplo, 1500.25).']);
+
+        $this->assertSame(0, PpqItem::count());
     }
 
     public function test_en_la_via_local_un_monto_de_albaran_con_exponente_se_rechaza_sin_guardar_nada(): void

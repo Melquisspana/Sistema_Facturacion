@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Planta;
 
 use App\Enums\Planta\EstadoDisponibilidad;
+use App\Rules\SinNotacionCientifica;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -45,10 +46,10 @@ class RecepcionRequest extends FormRequest
             'detalles.*.planta_insumo_id' => ['required', 'integer', Rule::exists('planta_insumos', 'id')->whereNull('deleted_at')],
             'detalles.*.planta_lote_id' => ['nullable', 'integer', Rule::exists('planta_lotes', 'id')],
             // > 0 y no solo >= 0: una línea de cero no registra ninguna entrada.
-            'detalles.*.cantidad_recibida' => ['required', 'numeric', 'gt:0', 'max:99999999.9999'],
+            'detalles.*.cantidad_recibida' => ['required', 'numeric', new SinNotacionCientifica, 'gt:0', 'max:99999999.9999'],
             'detalles.*.unidad_recibida' => ['required', 'string', 'max:30'],
-            'detalles.*.contenido_por_unidad' => ['required', 'numeric', 'gt:0', 'max:99999999.9999'],
-            'detalles.*.factor_conversion' => ['required', 'numeric', 'gt:0', 'max:9999999999'],
+            'detalles.*.contenido_por_unidad' => ['required', 'numeric', new SinNotacionCientifica, 'gt:0', 'max:99999999.9999'],
+            'detalles.*.factor_conversion' => ['required', 'numeric', new SinNotacionCientifica, 'gt:0', 'max:9999999999'],
             // `rechazado` queda fuera a propósito: no es una forma de recibir.
             'detalles.*.estado_destino' => ['required', Rule::in([
                 EstadoDisponibilidad::Disponible->value,

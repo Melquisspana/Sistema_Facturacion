@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Planta;
 
+use App\Rules\SinNotacionCientifica;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -47,7 +48,7 @@ class TrasladoRequest extends FormRequest
             'detalles.*.planta_insumo_id' => ['required', 'integer', Rule::exists('planta_insumos', 'id')->whereNull('deleted_at')],
             'detalles.*.planta_lote_id' => ['required', 'integer', Rule::exists('planta_lotes', 'id')],
             // > 0 y no >= 0: una línea de cero no traslada nada.
-            'detalles.*.cantidad' => ['required', 'numeric', 'gt:0', 'max:9999999999.9999'],
+            'detalles.*.cantidad' => ['required', 'numeric', new SinNotacionCientifica, 'gt:0', 'max:9999999999.9999'],
             'detalles.*.observaciones' => ['nullable', 'string', 'max:500'],
         ];
     }
