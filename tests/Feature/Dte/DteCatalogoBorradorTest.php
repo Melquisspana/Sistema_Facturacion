@@ -98,7 +98,7 @@ class DteCatalogoBorradorTest extends TestCase
     {
         $emisor = $this->emisor();
         $dte = $this->ccf(Cliente::factory()->contribuyente()->create(), $emisor);
-        $this->producto(['codigo' => 'DUL-001', 'codigo_barra' => '7412201700031', 'nombre' => 'CANILLITAS']);
+        $this->producto(['codigo' => 'DUL-001', 'codigo_barra' => '2000000001001', 'nombre' => 'Producto de ejemplo 1']);
 
         $this->actingAs($this->usuario('facturacion'))
             ->get(route('facturacion.edit', $dte))
@@ -106,8 +106,8 @@ class DteCatalogoBorradorTest extends TestCase
             ->assertSee('Productos disponibles')
             ->assertSee('Filtrar por nombre, código interno o código de barra')
             ->assertSee('DUL-001')
-            ->assertSee('7412201700031')
-            ->assertSee('CANILLITAS')
+            ->assertSee('2000000001001')
+            ->assertSee('Producto de ejemplo 1')
             ->assertSee('precio general');
     }
 
@@ -115,16 +115,16 @@ class DteCatalogoBorradorTest extends TestCase
     {
         $emisor = $this->emisor();
         $calleja = Cliente::factory()->contribuyente()->create(['nombre' => 'Calleja, S.A. de C.V.', 'nombre_comercial' => null]);
-        $producto = $this->producto(['codigo' => 'DUL-001', 'nombre' => 'CANILLITAS', 'precio_unitario' => 0.50]);
-        ProductoPrecioCliente::create(['producto_id' => $producto->id, 'cliente_id' => $calleja->id, 'precio' => 1.05, 'activo' => true]);
+        $producto = $this->producto(['codigo' => 'DUL-001', 'nombre' => 'Producto de ejemplo 1', 'precio_unitario' => 0.50]);
+        ProductoPrecioCliente::create(['producto_id' => $producto->id, 'cliente_id' => $calleja->id, 'precio' => 1.10, 'activo' => true]);
 
         $dte = $this->ccf($calleja, $emisor);
 
         $this->actingAs($this->usuario('facturacion'))
             ->get(route('facturacion.edit', $dte))
             ->assertOk()
-            ->assertSee('CANILLITAS')
-            ->assertSee('1.0500')          // precio especial, 4 decimales
+            ->assertSee('Producto de ejemplo 1')
+            ->assertSee('1.1000')          // precio especial, 4 decimales
             ->assertSee('especial')
             ->assertSee('Calleja');        // etiqueta del cliente en el origen
     }
@@ -235,7 +235,7 @@ class DteCatalogoBorradorTest extends TestCase
     {
         $emisor = $this->emisor();
         $dte = $this->ccf(Cliente::factory()->contribuyente()->create(), $emisor);
-        $this->producto(['nombre' => 'CANILLITAS']);
+        $this->producto(['nombre' => 'Producto de ejemplo 1']);
 
         $this->actingAs($this->usuario('facturacion'))
             ->get(route('facturacion.edit', $dte))
@@ -254,13 +254,13 @@ class DteCatalogoBorradorTest extends TestCase
             'establecimiento_id' => $emisor['estab']->id,
             'punto_venta_id' => $emisor['pv']->id,
         ]);
-        $this->producto(['nombre' => 'CANILLITAS']);
+        $this->producto(['nombre' => 'Producto de ejemplo 1']);
 
         $this->actingAs($this->usuario('facturacion'))
             ->get(route('facturacion.edit', $dte))
             ->assertOk()
             ->assertSee('Productos disponibles')
-            ->assertSee('CANILLITAS');
+            ->assertSee('Producto de ejemplo 1');
     }
 
     public function test_exportacion_muestra_catalogo_disponible(): void
@@ -277,13 +277,13 @@ class DteCatalogoBorradorTest extends TestCase
             'regimen' => '1000.000',
             'cod_incoterms' => '09',
         ]);
-        $this->producto(['nombre' => 'CANILLITAS']);
+        $this->producto(['nombre' => 'Producto de ejemplo 1']);
 
         $this->actingAs($this->usuario('facturacion'))
             ->get(route('facturacion.edit', $dte))
             ->assertOk()
             ->assertSee('Productos disponibles')
-            ->assertSee('CANILLITAS');
+            ->assertSee('Producto de ejemplo 1');
     }
 
     // --- G: Nota de crédito NO muestra catálogo de productos ---
@@ -315,7 +315,7 @@ class DteCatalogoBorradorTest extends TestCase
     public function test_nc_devolucion_mantiene_lineas_del_ccf_original(): void
     {
         $emisor = $this->emisor();
-        $producto = $this->producto(['nombre' => 'CANILLITAS', 'precio_unitario' => 1.05]);
+        $producto = $this->producto(['nombre' => 'Producto de ejemplo 1', 'precio_unitario' => 1.10]);
         $ccf = $this->ccfGenerado($emisor, $producto);
 
         $this->actingAs($this->usuario('facturacion'))
@@ -331,6 +331,6 @@ class DteCatalogoBorradorTest extends TestCase
             ->assertOk()
             ->assertDontSee('Productos disponibles')
             ->assertSee('Líneas del CCF original')
-            ->assertSee('CANILLITAS');
+            ->assertSee('Producto de ejemplo 1');
     }
 }

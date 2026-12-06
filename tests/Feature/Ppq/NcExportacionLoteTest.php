@@ -153,8 +153,8 @@ class NcExportacionLoteTest extends TestCase
         $this->travelTo($emitidas->copy()->setTime(12, 0));
 
         $producto = Producto::factory()->create([
-            'nombre' => 'MANI HORNEADO',
-            'precio_unitario' => 1.04,
+            'nombre' => 'Producto de ejemplo 1',
+            'precio_unitario' => 1.10,
             'tipo_impuesto' => TipoImpuesto::Gravado->value,
         ]);
 
@@ -183,7 +183,7 @@ class NcExportacionLoteTest extends TestCase
                 'sala_codigo' => '0033',
                 'numero' => (string) (3200 + $n),
                 'fecha' => $emitidas->toDateString(),
-                'total' => 7.05,
+                'total' => 7.46,
             ]);
 
             app(DteGeneracionService::class)->generar($nc->refresh());
@@ -493,9 +493,9 @@ class NcExportacionLoteTest extends TestCase
         ['estab' => $estab, 'pv' => $pv] = $this->emisorUnico();
 
         $productos = [
-            Producto::factory()->create(['nombre' => 'HUEVITOS', 'precio_unitario' => 0.90, 'tipo_impuesto' => TipoImpuesto::Gravado->value]),
-            Producto::factory()->create(['nombre' => 'DULCE DE MIEL', 'precio_unitario' => 0.95, 'tipo_impuesto' => TipoImpuesto::Gravado->value]),
-            Producto::factory()->create(['nombre' => 'MANI HORNEADO', 'precio_unitario' => 1.04, 'tipo_impuesto' => TipoImpuesto::Gravado->value]),
+            Producto::factory()->create(['nombre' => 'Producto de ejemplo 1', 'precio_unitario' => 1.10, 'tipo_impuesto' => TipoImpuesto::Gravado->value]),
+            Producto::factory()->create(['nombre' => 'Producto de ejemplo 2', 'precio_unitario' => 1.20, 'tipo_impuesto' => TipoImpuesto::Gravado->value]),
+            Producto::factory()->create(['nombre' => 'Producto de ejemplo 3', 'precio_unitario' => 1.30, 'tipo_impuesto' => TipoImpuesto::Gravado->value]),
         ];
 
         $ccf = $this->borradores->crearBorrador([
@@ -514,7 +514,7 @@ class NcExportacionLoteTest extends TestCase
         }
         DteAlbaran::create([
             'dte_id' => $nc->id, 'numero_canonico' => 'AC02/0045/00/2270', 'tipo_codigo' => 'AC02',
-            'sala_codigo' => '0045', 'numero' => '2270', 'fecha' => Carbon::today()->toDateString(), 'total' => 3.11,
+            'sala_codigo' => '0045', 'numero' => '2270', 'fecha' => Carbon::today()->toDateString(), 'total' => 3.86,
         ]);
         app(DteGeneracionService::class)->generar($nc->refresh());
         $nc->numero_control = 'DTE-05-M001P002-000000000000900';
@@ -533,12 +533,12 @@ class NcExportacionLoteTest extends TestCase
         $this->assertSame('ac02', $celdas[3]['G']);       // el formato del cliente lo lleva en minúsculas
         $this->assertSame('0045', $celdas[3]['F']);
         $this->assertSame('2270', $celdas[3]['H']);
-        $this->assertSame('3.11', (string) round((float) $celdas[3]['I'], 2));
+        $this->assertSame('3.86', (string) round((float) $celdas[3]['I'], 2));
         $this->assertSame('0', (string) round((float) $celdas[3]['K'], 2));    // exento
-        $this->assertSame('2.75', (string) round((float) $celdas[3]['L'], 2)); // GRAVADO NETO, no 2.89
-        $this->assertSame('0.36', (string) round((float) $celdas[3]['M'], 2)); // IVA de cabecera
+        $this->assertSame('3.42', (string) round((float) $celdas[3]['L'], 2)); // GRAVADO NETO, no 3.60
+        $this->assertSame('0.44', (string) round((float) $celdas[3]['M'], 2)); // IVA de cabecera
         $this->assertSame('0', (string) round((float) $celdas[3]['N'], 2));    // retención
-        $this->assertSame('3.11', (string) round((float) $celdas[3]['O'], 2)); // total REAL
+        $this->assertSame('3.86', (string) round((float) $celdas[3]['O'], 2)); // total REAL
 
         $this->assertStringNotContainsString('=', $celdas[3]['O']);
         $this->assertSame('', $celdas[3]['P']);

@@ -81,8 +81,8 @@ class CobrosAltaTest extends TestCase
         ['estab' => $estab, 'pv' => $pv] = $this->emisorUnico();
 
         $producto = Producto::factory()->create([
-            'nombre' => 'MANI HORNEADO',
-            'precio_unitario' => 1.04,
+            'nombre' => 'Producto de ejemplo 1',
+            'precio_unitario' => 1.10,
             'tipo_impuesto' => TipoImpuesto::Gravado->value,
         ]);
 

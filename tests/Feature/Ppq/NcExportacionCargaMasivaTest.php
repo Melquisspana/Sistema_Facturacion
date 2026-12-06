@@ -158,8 +158,8 @@ class NcExportacionCargaMasivaTest extends TestCase
         ['estab' => $estab, 'pv' => $pv] = $this->emisorUnico();
 
         $producto = Producto::factory()->create([
-            'nombre' => 'MANI HORNEADO',
-            'precio_unitario' => 1.04,
+            'nombre' => 'Producto de ejemplo 1',
+            'precio_unitario' => 1.10,
             'tipo_impuesto' => TipoImpuesto::Gravado->value,
         ]);
 
@@ -191,7 +191,7 @@ class NcExportacionCargaMasivaTest extends TestCase
                 'sala_codigo' => $sala,
                 'numero' => (string) (3200 + $n),
                 'fecha' => $fechaAlbaran?->toDateString(),
-                'total' => 7.05,
+                'total' => 7.46,
             ]);
 
             app(DteGeneracionService::class)->generar($nc->refresh());

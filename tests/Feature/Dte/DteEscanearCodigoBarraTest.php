@@ -81,25 +81,25 @@ class DteEscanearCodigoBarraTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $this->producto('CANILLITAS', '7412201700031');
+        $this->producto('Producto de ejemplo 1', '2000000001001');
 
-        $this->escanear($u, $dte, '7412201700031')->assertRedirect()->assertSessionHasNoErrors();
+        $this->escanear($u, $dte, '2000000001001')->assertRedirect()->assertSessionHasNoErrors();
 
         $dte->refresh();
         $this->assertCount(1, $dte->lineas);
         $this->assertSame(1, (int) $dte->lineas->first()->cantidad);
-        $this->assertSame('CANILLITAS', $dte->lineas->first()->descripcion);
+        $this->assertSame('Producto de ejemplo 1', $dte->lineas->first()->descripcion);
     }
 
     public function test_escanear_el_mismo_codigo_de_nuevo_suma_uno_sin_duplicar(): void
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $this->producto('CANILLITAS', '7412201700031');
+        $this->producto('Producto de ejemplo 1', '2000000001001');
 
-        $this->escanear($u, $dte, '7412201700031')->assertRedirect();
-        $this->escanear($u, $dte, '7412201700031')->assertRedirect();
-        $this->escanear($u, $dte, '7412201700031')->assertRedirect();
+        $this->escanear($u, $dte, '2000000001001')->assertRedirect();
+        $this->escanear($u, $dte, '2000000001001')->assertRedirect();
+        $this->escanear($u, $dte, '2000000001001')->assertRedirect();
 
         $dte->refresh();
         $this->assertCount(1, $dte->lineas); // NO duplica línea
@@ -111,12 +111,12 @@ class DteEscanearCodigoBarraTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $producto = $this->producto('CANILLITAS', '7412201700031', precio: 10);
+        $producto = $this->producto('Producto de ejemplo 1', '2000000001001', precio: 10);
 
-        $this->escanear($u, $dte, '7412201700031')->assertRedirect();
+        $this->escanear($u, $dte, '2000000001001')->assertRedirect();
         // El precio general cambia DESPUÉS del primer escaneo.
         $producto->update(['precio_unitario' => 99]);
-        $this->escanear($u, $dte, '7412201700031')->assertRedirect();
+        $this->escanear($u, $dte, '2000000001001')->assertRedirect();
 
         $dte->refresh();
         $this->assertSame(2, (int) $dte->lineas->first()->cantidad);
@@ -169,11 +169,11 @@ class DteEscanearCodigoBarraTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $this->producto('CANILLITAS', '7412201700031', precio: 10);
+        $this->producto('Producto de ejemplo 1', '2000000001001', precio: 10);
 
-        $this->escanear($u, $dte, '7412201700031');
-        $this->escanear($u, $dte, '7412201700031');
-        $this->escanear($u, $dte, '7412201700031');
+        $this->escanear($u, $dte, '2000000001001');
+        $this->escanear($u, $dte, '2000000001001');
+        $this->escanear($u, $dte, '2000000001001');
 
         $dte->refresh();
         $this->assertSame('30.00', $dte->total_gravado); // 3 × 10
@@ -185,9 +185,9 @@ class DteEscanearCodigoBarraTest extends TestCase
     public function test_solo_gestores_pueden_escanear(): void
     {
         $dte = $this->borrador();
-        $this->producto('CANILLITAS', '7412201700031');
+        $this->producto('Producto de ejemplo 1', '2000000001001');
 
-        $this->escanear($this->usuario('jefatura'), $dte, '7412201700031')->assertForbidden();
+        $this->escanear($this->usuario('jefatura'), $dte, '2000000001001')->assertForbidden();
 
         $this->assertDatabaseCount('dte_lineas', 0);
     }
@@ -200,9 +200,9 @@ class DteEscanearCodigoBarraTest extends TestCase
         $cliente = Cliente::factory()->contribuyente()->create();
         $ccf = $this->aceptarCcf($this->borrador($cliente));
         $nc = app(DteBorradorService::class)->crearNotaCredito($ccf);
-        $this->producto('CANILLITAS', '7412201700031');
+        $this->producto('Producto de ejemplo 1', '2000000001001');
 
-        $this->escanear($u, $nc, '7412201700031')
+        $this->escanear($u, $nc, '2000000001001')
             ->assertRedirect()
             ->assertSessionHasErrors('codigo_barra');
 
