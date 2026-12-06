@@ -111,8 +111,15 @@ class ImportadorProductosPrecios
             // La búsqueda de arriba no ve los eliminados, pero los índices únicos de la base
             // sí: un código que ya tiene otro producto deja la fila con error (antes la
             // importación entera fallaba). Un eliminado nunca se recupera ni se pisa acá.
-            $choque = Producto::avisoCodigoOcupado('codigo', $producto->codigo, $producto->id)
-                ?? Producto::avisoCodigoOcupado('codigo_barra', $producto->codigo_barra, $producto->id);
+            // Primero el de barra: una fila sin código interno usa el de barra en su lugar, y el
+            // aviso tiene que hablar del código que trae la fila.
+            $choque = Producto::avisoCodigoOcupado('codigo_barra', $producto->codigo_barra, $producto->id);
+            if ($choque === null) {
+                $choque = Producto::avisoCodigoOcupado('codigo', $producto->codigo, $producto->id);
+                if ($choque !== null && $codigo === '') {
+                    $choque = 'La fila no trae código interno y usa el código de barra en su lugar. '.$choque;
+                }
+            }
             if ($choque !== null) {
                 $resultado->error($numero, $etiqueta, $choque);
 

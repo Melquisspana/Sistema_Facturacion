@@ -504,6 +504,32 @@ class ImportacionTest extends TestCase
     }
 
     /**
+     * Una fila sin código interno usa el de barra en su lugar. El aviso tiene que hablar del
+     * código que trae la fila: antes decía «el código interno X» y su consejo no alcanzaba.
+     */
+    public function test_fila_solo_con_codigo_de_barra_avisa_por_el_codigo_que_trae(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        Producto::factory()->create(['codigo' => '2000000009999', 'codigo_barra' => '2000000009999', 'nombre' => 'Dulce de ejemplo 9'])->delete();
+        Producto::factory()->create(['codigo' => '2000000008888', 'codigo_barra' => null, 'nombre' => 'Dulce de ejemplo 8'])->delete();
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv(<<<'CSV'
+        Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio
+        ,2000000009999,Producto de ejemplo 9,BOLSA,,1.9000
+        ,2000000008888,Producto de ejemplo 8,BOLSA,,1.8000
+        EJ-0002,2000000001002,Producto de ejemplo 2,BOLSA,,1.2000
+        CSV));
+
+        $this->assertSame(2, $resultado->errores);
+        $this->assertSame(1, $resultado->creadas);
+        $errores = collect($resultado->detalles)->where('accion', 'error')->values();
+        $this->assertSame([1, 2], $errores->pluck('fila')->all());
+        $this->assertSame('El código de barra 2000000009999 es del producto «Dulce de ejemplo 9», que se eliminó y no se puede recuperar desde el sistema: usá otro código de barra.', $errores[0]['detalle']);
+        $this->assertSame('La fila no trae código interno y usa el código de barra en su lugar. El código interno 2000000008888 es del producto «Dulce de ejemplo 8», que se eliminó y no se puede recuperar desde el sistema: usá otro código interno.', $errores[1]['detalle']);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
+    }
+
+    /**
      * La celda vacía de «Código de barra» llega como texto vacío: antes la fila entraba como
      * un producto con código interno vacío y la segunda fila igual daba error 500.
      */
