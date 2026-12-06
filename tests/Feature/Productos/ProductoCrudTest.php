@@ -142,6 +142,68 @@ class ProductoCrudTest extends TestCase
         $this->assertDatabaseCount('productos', 2);
     }
 
+    /**
+     * Los índices únicos de la base cuentan también los productos eliminados: antes la
+     * validación los dejaba pasar y la base respondía con un error 500.
+     */
+    public function test_crear_con_el_codigo_de_un_producto_eliminado_avisa_cual_es(): void
+    {
+        $admin = $this->usuario('administrador');
+        $eliminado = Producto::factory()->create(['codigo' => 'ELI-1', 'nombre' => 'Dulce de ejemplo 1']);
+        $eliminado->delete();
+
+        $this->actingAs($admin)
+            ->post(route('productos.store'), $this->datosProductoValido(['codigo' => 'ELI-1']))
+            ->assertSessionHasErrors(['codigo' => 'El código interno ELI-1 es del producto «Dulce de ejemplo 1», que se eliminó y no se puede recuperar desde el sistema: usá otro código interno.']);
+
+        $this->assertDatabaseCount('productos', 1);
+        $this->assertSoftDeleted('productos', ['id' => $eliminado->id, 'nombre' => 'Dulce de ejemplo 1']);
+    }
+
+    public function test_crear_con_el_codigo_de_barra_de_un_producto_eliminado_avisa_cual_es(): void
+    {
+        $admin = $this->usuario('administrador');
+        $eliminado = Producto::factory()->create(['codigo' => 'ELI-2', 'codigo_barra' => '7400000000017', 'nombre' => 'Dulce de ejemplo 2']);
+        $eliminado->delete();
+
+        $this->actingAs($admin)
+            ->post(route('productos.store'), $this->datosProductoValido(['codigo' => 'NUE-1', 'codigo_barra' => '7400000000017']))
+            ->assertSessionHasErrors(['codigo_barra' => 'El código de barra 7400000000017 es del producto «Dulce de ejemplo 2», que se eliminó y no se puede recuperar desde el sistema: usá otro código de barra.']);
+
+        $this->assertDatabaseCount('productos', 1);
+    }
+
+    public function test_editar_con_los_codigos_de_un_producto_eliminado_avisa_cual_es(): void
+    {
+        $admin = $this->usuario('administrador');
+        $producto = Producto::factory()->create(['codigo' => 'VIG-1', 'codigo_barra' => '7400000000024']);
+        $eliminado = Producto::factory()->create(['codigo' => 'ELI-3', 'codigo_barra' => '7400000000031', 'nombre' => 'Dulce de ejemplo 3']);
+        $eliminado->delete();
+
+        $this->actingAs($admin)
+            ->put(route('productos.update', $producto), $this->datosProductoValido(['codigo' => 'ELI-3', 'codigo_barra' => '7400000000031']))
+            ->assertSessionHasErrors([
+                'codigo' => 'El código interno ELI-3 es del producto «Dulce de ejemplo 3», que se eliminó y no se puede recuperar desde el sistema: usá otro código interno.',
+                'codigo_barra' => 'El código de barra 7400000000031 es del producto «Dulce de ejemplo 3», que se eliminó y no se puede recuperar desde el sistema: usá otro código de barra.',
+            ]);
+
+        $this->assertDatabaseHas('productos', ['id' => $producto->id, 'codigo' => 'VIG-1', 'codigo_barra' => '7400000000024']);
+    }
+
+    public function test_editar_un_producto_conserva_sus_propios_codigos(): void
+    {
+        $admin = $this->usuario('administrador');
+        $producto = Producto::factory()->create(['codigo' => 'VIG-2', 'codigo_barra' => '7400000000048', 'nombre' => 'Viejo']);
+        Producto::factory()->create(['codigo' => 'ELI-4', 'codigo_barra' => '7400000000055'])->delete();
+
+        $this->actingAs($admin)
+            ->put(route('productos.update', $producto), $this->datosProductoValido(['codigo' => 'VIG-2', 'codigo_barra' => '7400000000048', 'nombre' => 'Nuevo']))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('productos.show', $producto));
+
+        $this->assertDatabaseHas('productos', ['id' => $producto->id, 'codigo' => 'VIG-2', 'codigo_barra' => '7400000000048', 'nombre' => 'Nuevo']);
+    }
+
     public function test_precio_negativo_es_rechazado(): void
     {
         $this->actingAs($this->usuario('administrador'))
