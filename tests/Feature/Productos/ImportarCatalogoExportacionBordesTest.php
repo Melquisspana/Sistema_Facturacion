@@ -235,6 +235,9 @@ class ImportarCatalogoExportacionBordesTest extends TestCase
         ])->assertSessionHas('status', 'Importación completada: 1 creados, 0 omitidos (ya existían).');
         $suelta = ExportacionProducto::query()->sole();
         $this->assertNull($suelta->exportacion_producto_base_id);
+        // Queda en «Sin agrupar», y el aviso dice de dónde sale y cómo se agrupa.
+        $this->actingAs($usuario)->get(route('productos.exportacion.index'))->assertOk()
+            ->assertSeeInOrder(['Sin agrupar', 'las que trajo un Excel importado', route('productos.exportacion.importar'), 'otra presentación con el mismo nombre', 'Producto de prueba'], false);
         $perfil = ExportacionCliente::create([
             'cliente_id' => Cliente::factory()->exportacion()->create(['nombre' => 'Cliente de prueba'])->id,
             'nombre' => 'Cliente de prueba', 'activo' => true,
