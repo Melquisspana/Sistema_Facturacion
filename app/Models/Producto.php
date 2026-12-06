@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TipoImpuesto;
 use App\Enums\TipoProducto;
+use App\Support\Dte\OrdenProductosOc;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,6 +24,7 @@ class Producto extends Model
     protected $fillable = [
         'codigo',
         'codigo_barra',
+        'posicion_oc',
         'nombre',
         'descripcion',
         'tipo_producto',
@@ -41,9 +43,19 @@ class Producto extends Model
             'tipo_producto' => TipoProducto::class,
             'tipo_impuesto' => TipoImpuesto::class,
             'precio_unitario' => 'decimal:4',
+            'posicion_oc' => 'integer',
             'maneja_inventario' => 'boolean',
             'activo' => 'boolean',
         ];
+    }
+
+    /** El orden de la orden de compra se lee una vez por pedido: se renueva al cambiar un producto. */
+    protected static function booted(): void
+    {
+        static::saved(fn () => OrdenProductosOc::olvidar());
+        static::deleted(fn () => OrdenProductosOc::olvidar());
+        static::restored(fn () => OrdenProductosOc::olvidar());
+        static::forceDeleted(fn () => OrdenProductosOc::olvidar());
     }
 
     public function getActivitylogOptions(): LogOptions

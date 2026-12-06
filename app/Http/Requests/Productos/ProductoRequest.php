@@ -31,6 +31,8 @@ class ProductoRequest extends FormRequest
                 'nullable', 'string', 'min:6', 'max:50',
                 Rule::unique('productos', 'codigo_barra')->whereNull('deleted_at')->ignore($productoId),
             ],
+            // Orden de la orden de compra (App\Support\Dte\OrdenProductosOc). Vacío: al final.
+            'posicion_oc' => ['nullable', 'integer', 'min:1', 'max:999'],
             'nombre' => ['required', 'string', 'max:255'],
             'descripcion' => ['nullable', 'string', 'max:1000'],
             'tipo_producto' => ['required', Rule::in(array_column(TipoProducto::cases(), 'value'))],
@@ -52,6 +54,9 @@ class ProductoRequest extends FormRequest
             'tipo_impuesto.in' => 'El tipo de impuesto debe ser gravado, exento o no sujeto.',
             'unidad_medida_id.exists' => 'La unidad de medida seleccionada no es válida.',
             'precio_unitario.min' => 'El precio no puede ser negativo.',
+            'posicion_oc.integer' => 'La posición en la orden de compra tiene que ser un número entero.',
+            'posicion_oc.min' => 'La posición en la orden de compra va de 1 a 999.',
+            'posicion_oc.max' => 'La posición en la orden de compra va de 1 a 999.',
         ];
     }
 

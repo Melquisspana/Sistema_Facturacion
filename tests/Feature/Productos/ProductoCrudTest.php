@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Productos;
 
+use App\Enums\TipoProducto;
 use App\Models\Producto;
 use App\Models\UnidadMedida;
 use App\Models\User;
@@ -221,6 +222,30 @@ class ProductoCrudTest extends TestCase
         $this->actingAs($admin)->get(route('productos.create'))->assertOk()->assertSee('Tipo de producto');
         $this->actingAs($admin)->get(route('productos.edit', $producto))->assertOk();
         $this->actingAs($admin)->get(route('productos.show', $producto))->assertOk()->assertSee('Historial de auditoría');
+    }
+
+    public function test_al_editar_el_tipo_de_producto_sale_elegido(): void
+    {
+        // Antes salía «— Seleccione —» y había que volver a elegirlo en cada edición.
+        $admin = $this->usuario('administrador');
+        $producto = Producto::factory()->create(['tipo_producto' => TipoProducto::Servicio]);
+
+        $this->assertSame(['2'], $this->tiposElegidos($this->actingAs($admin)->get(route('productos.edit', $producto))->assertOk()->getContent()));
+
+        // Si la validación falla, queda el que se eligió.
+        $this->actingAs($admin)->from(route('productos.edit', $producto))
+            ->put(route('productos.update', $producto), $this->datosProductoValido(['tipo_producto' => '3', 'precio_unitario' => '-1']))
+            ->assertSessionHasErrors('precio_unitario');
+        $this->assertSame(['3'], $this->tiposElegidos($this->actingAs($admin)->get(route('productos.edit', $producto))->assertOk()->getContent()));
+    }
+
+    /** @return list<string> valores elegidos en el select «Tipo de producto» */
+    private function tiposElegidos(string $html): array
+    {
+        $this->assertSame(1, preg_match('/<select id="tipo_producto".*?<\/select>/s', $html, $select));
+        preg_match_all('/<option value="(\d)" selected>/', $select[0], $elegidos);
+
+        return $elegidos[1];
     }
 
     public function test_busqueda_por_codigo(): void

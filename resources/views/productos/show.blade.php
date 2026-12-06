@@ -39,6 +39,7 @@
                     <div><dt class="text-gray-500">Tipo de impuesto</dt><dd>{{ $producto->tipo_impuesto?->label() }}</dd></div>
                     <div><dt class="text-gray-500">Maneja inventario</dt><dd>{{ $producto->maneja_inventario ? 'Sí (preparado, sin descuento de stock)' : 'No' }}</dd></div>
                     <div><dt class="text-gray-500">Ref. inventario</dt><dd>{{ $producto->producto_inventario_ref ?? '—' }}</dd></div>
+                    <div><dt class="text-gray-500">Posición en la orden de compra</dt><dd>{{ $producto->posicion_oc ?? '—' }}</dd></div>
                     <div class="md:col-span-2"><dt class="text-gray-500">Descripción</dt><dd>{{ $producto->descripcion ?? '—' }}</dd></div>
                     <div class="md:col-span-2"><dt class="text-gray-500">Observaciones</dt><dd>{{ $producto->observaciones ?? '—' }}</dd></div>
                 </dl>
