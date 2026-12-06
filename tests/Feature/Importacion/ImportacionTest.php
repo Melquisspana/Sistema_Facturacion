@@ -504,6 +504,30 @@ class ImportacionTest extends TestCase
     }
 
     /**
+     * Otra importación o pantalla guarda el mismo código entre la revisión y el guardado: el
+     * índice único frena el duplicado. Antes daba error 500 y las filas de abajo no entraban.
+     */
+    public function test_fila_cuyo_codigo_otro_guarda_a_la_vez_queda_con_error_y_las_demas_entran(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        Producto::creating(function (Producto $producto) {
+            if ($producto->codigo === 'EJ-0001') {
+                Producto::withoutEvents(fn () => Producto::factory()->create(['codigo' => 'EJ-0001', 'nombre' => 'Dulce de ejemplo 5']));
+            }
+        });
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csvPrecios());
+
+        $this->assertSame(1, $resultado->errores);
+        $this->assertSame(1, $resultado->creadas);
+        $error = collect($resultado->detalles)->firstWhere('accion', 'error');
+        $this->assertSame(1, $error['fila']);
+        $this->assertSame('El código interno EJ-0001 ya es del producto «Dulce de ejemplo 5».', $error['detalle']);
+        $this->assertSame(1, Producto::where('codigo', 'EJ-0001')->count());
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
+    }
+
+    /**
      * Una fila sin código interno usa el de barra en su lugar. El aviso tiene que hablar del
      * código que trae la fila: antes decía «el código interno X» y su consejo no alcanzaba.
      */

@@ -204,6 +204,39 @@ class ProductoCrudTest extends TestCase
         $this->assertDatabaseHas('productos', ['id' => $producto->id, 'codigo' => 'VIG-2', 'codigo_barra' => '7400000000048', 'nombre' => 'Nuevo']);
     }
 
+    /**
+     * Otra pantalla guarda el mismo código entre la validación y el guardado: el índice único
+     * frena el duplicado y antes eso terminaba en un error 500.
+     */
+    public function test_crear_cuando_otro_guarda_el_mismo_codigo_a_la_vez_avisa_cual_es(): void
+    {
+        $admin = $this->usuario('administrador');
+        Producto::creating(function (Producto $producto) {
+            Producto::withoutEvents(fn () => Producto::factory()->create(['codigo' => $producto->codigo, 'nombre' => 'Dulce de ejemplo 5']));
+        });
+
+        $this->actingAs($admin)
+            ->post(route('productos.store'), $this->datosProductoValido(['codigo' => 'CAR-1']))
+            ->assertSessionHasErrors(['codigo' => 'El código interno CAR-1 ya es del producto «Dulce de ejemplo 5».']);
+
+        $this->assertDatabaseCount('productos', 1);
+    }
+
+    public function test_editar_cuando_otro_guarda_el_mismo_codigo_de_barra_a_la_vez_avisa_cual_es(): void
+    {
+        $admin = $this->usuario('administrador');
+        $producto = Producto::factory()->create(['codigo' => 'VIG-3', 'codigo_barra' => null]);
+        Producto::updating(function (Producto $editado) {
+            Producto::withoutEvents(fn () => Producto::factory()->create(['codigo_barra' => $editado->codigo_barra, 'nombre' => 'Dulce de ejemplo 6']));
+        });
+
+        $this->actingAs($admin)
+            ->put(route('productos.update', $producto), $this->datosProductoValido(['codigo' => 'VIG-3', 'codigo_barra' => '7400000000062']))
+            ->assertSessionHasErrors(['codigo_barra' => 'El código de barra 7400000000062 ya es del producto «Dulce de ejemplo 6».']);
+
+        $this->assertDatabaseHas('productos', ['id' => $producto->id, 'codigo_barra' => null]);
+    }
+
     public function test_precio_negativo_es_rechazado(): void
     {
         $this->actingAs($this->usuario('administrador'))

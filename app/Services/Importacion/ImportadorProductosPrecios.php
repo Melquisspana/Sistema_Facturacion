@@ -8,6 +8,7 @@ use App\Models\Cliente;
 use App\Models\Producto;
 use App\Models\ProductoPrecioCliente;
 use App\Models\UnidadMedida;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 
 /**
@@ -111,13 +112,14 @@ class ImportadorProductosPrecios
             // La búsqueda de arriba no ve los eliminados, pero los índices únicos de la base
             // sí: un código que ya tiene otro producto deja la fila con error (antes la
             // importación entera fallaba). Un eliminado nunca se recupera ni se pisa acá.
-            // Primero el de barra: una fila sin código interno usa el de barra en su lugar, y el
-            // aviso tiene que hablar del código que trae la fila.
-            $choque = Producto::avisoCodigoOcupado('codigo_barra', $producto->codigo_barra, $producto->id);
+            $choque = $this->codigoOcupado($producto, $codigo);
             if ($choque === null) {
-                $choque = Producto::avisoCodigoOcupado('codigo', $producto->codigo, $producto->id);
-                if ($choque !== null && $codigo === '') {
-                    $choque = 'La fila no trae código interno y usa el código de barra en su lugar. '.$choque;
+                try {
+                    $producto->save();
+                } catch (UniqueConstraintViolationException $e) {
+                    // Otra importación o pantalla guardó el mismo código entre la revisión y
+                    // este guardado: el índice único frenó el duplicado.
+                    $choque = $this->codigoOcupado($producto, $codigo) ?? throw $e;
                 }
             }
             if ($choque !== null) {
@@ -125,7 +127,6 @@ class ImportadorProductosPrecios
 
                 continue;
             }
-            $producto->save();
 
             // Precio especial del cliente (sin duplicar el activo). Conserva el
             // precio anterior para mostrarlo en el reporte. Se actualiza el vigente: tomar
@@ -159,6 +160,25 @@ class ImportadorProductosPrecios
         }
 
         return $resultado;
+    }
+
+    /**
+     * Aviso si otro producto, eliminado incluido, ya tiene el código interno o el de barra.
+     * Primero el de barra: una fila sin código interno usa el de barra en su lugar, y el aviso
+     * tiene que hablar del código que trae la fila.
+     */
+    private function codigoOcupado(Producto $producto, string $codigoDeLaFila): ?string
+    {
+        $aviso = Producto::avisoCodigoOcupado('codigo_barra', $producto->codigo_barra, $producto->id);
+        if ($aviso !== null) {
+            return $aviso;
+        }
+
+        $aviso = Producto::avisoCodigoOcupado('codigo', $producto->codigo, $producto->id);
+
+        return $aviso !== null && $codigoDeLaFila === ''
+            ? 'La fila no trae código interno y usa el código de barra en su lugar. '.$aviso
+            : $aviso;
     }
 
     private function parsearPrecio(string $valor): ?float
