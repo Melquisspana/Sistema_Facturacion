@@ -111,7 +111,7 @@
                                 </div>
                                 <div>
                                     <label for="q" class="block text-xs font-medium text-gray-600 dark:text-paper-300">N.º de control o albarán</label>
-                                    <input id="q" name="q" type="search" value="{{ $filtros['q'] }}" placeholder="3209 · AC04 · …"
+                                    <input id="q" name="q" type="search" value="{{ $filtros['q'] }}" placeholder="9209 · AC04 · …"
                                            class="mt-1 w-full rounded-md border-gray-300 text-sm">
                                 </div>
                             </div>

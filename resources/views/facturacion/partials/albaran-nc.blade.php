@@ -131,7 +131,7 @@
                             <label class="block text-sm font-medium text-gray-700" for="albaran_numero">Número de albarán *</label>
                             <input id="albaran_numero" name="numero" type="text" required maxlength="60"
                                    value="{{ old('numero', $albaran?->numero_canonico) }}"
-                                   placeholder="{{ $reglaAlbaran->codigo_externo }}/0033/00/3209"
+                                   placeholder="{{ $reglaAlbaran->codigo_externo }}/0933/00/9209"
                                    @error('numero') aria-invalid="true" aria-describedby="albaran_numero_error" @else aria-describedby="albaran_numero_ayuda" @enderror
                                    class="mt-1 w-full rounded-md border-gray-300 text-sm font-mono">
                             <p id="albaran_numero_ayuda" class="mt-1 text-xs text-gray-500">
@@ -158,7 +158,7 @@
                             <label class="block text-sm font-medium text-gray-700" for="albaran_sala">Sala del albarán</label>
                             <input id="albaran_sala" name="sala_codigo" type="text" maxlength="10"
                                    value="{{ old('sala_codigo', $salaSugerida) }}"
-                                   placeholder="0207"
+                                   placeholder="0907"
                                    @error('sala_codigo') aria-invalid="true" aria-describedby="albaran_sala_error" @else aria-describedby="albaran_sala_ayuda" @enderror
                                    class="mt-1 w-full rounded-md border-gray-300 text-sm font-mono">
                             <p id="albaran_sala_ayuda" class="mt-1 text-xs text-gray-500">Se sugiere la de la nota.</p>

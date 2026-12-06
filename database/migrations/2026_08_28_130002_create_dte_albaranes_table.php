@@ -9,10 +9,10 @@ use Illuminate\Support\Facades\Schema;
  *
  * Hasta ahora el sistema solo conocía albaranes de ENTREGA (`ppq_albaranes`, tipo AC01),
  * emparejados por orden de compra DESPUÉS de emitir, y para el cobro. Nada registraba
- * «esta NC nació de este albarán AC02 número 2270». El Excel que exige Calleja necesita
+ * «esta NC nació de este albarán AC02 número 9270». El Excel que exige Calleja necesita
  * exactamente eso: cuatro de sus diecisiete columnas salen de acá.
  *
- * El número canónico (`AC04/0033/00/3209`) contiene el tipo, la sala y el número; los tres
+ * El número canónico (`AC04/0933/00/9209`) contiene el tipo, la sala y el número; los tres
  * se guardan además desglosados porque el Excel los pide en columnas separadas y porque un
  * albarán capturado a mano puede llegar sin el número completo.
  *
@@ -34,11 +34,11 @@ return new class extends Migration
             $table->id();
             $table->foreignId('dte_id')->unique()->constrained('dtes')->cascadeOnDelete();
 
-            // "AC04/0033/00/3209" normalizado en mayúsculas y sin espacios.
+            // "AC04/0933/00/9209" normalizado en mayúsculas y sin espacios.
             $table->string('numero_canonico', 40);
             $table->string('tipo_codigo', 10);          // AC02 | AC04 | ...
             $table->string('sala_codigo', 10)->nullable();
-            $table->string('numero', 20);               // 3209
+            $table->string('numero', 20);               // 9209
             $table->date('fecha')->nullable();
 
             // Total impreso en el albarán, SIEMPRE positivo. El PDF de Calleja lo imprime

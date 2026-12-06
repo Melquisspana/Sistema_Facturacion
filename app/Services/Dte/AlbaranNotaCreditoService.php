@@ -121,7 +121,7 @@ class AlbaranNotaCreditoService
         if ($tipo === '') {
             throw ValidationException::withMessages([
                 'numero' => 'No se pudo determinar el tipo de albarán. Escriba el número completo '
-                    .'(por ejemplo AC04/0033/00/3209) o configure el mapeo de esta modalidad en el perfil del cliente.',
+                    .'(por ejemplo AC04/0933/00/9209) o configure el mapeo de esta modalidad en el perfil del cliente.',
             ]);
         }
 
@@ -140,7 +140,7 @@ class AlbaranNotaCreditoService
         if ($numero === '' || preg_match('/^\d{1,10}$/', $numero) !== 1) {
             throw ValidationException::withMessages([
                 'numero' => 'El número de albarán no se reconoce. Use el número completo '
-                    .'(AC04/0033/00/3209), el nombre del archivo PDF, o solo los dígitos del correlativo.',
+                    .'(AC04/0933/00/9209), el nombre del archivo PDF, o solo los dígitos del correlativo.',
             ]);
         }
 
