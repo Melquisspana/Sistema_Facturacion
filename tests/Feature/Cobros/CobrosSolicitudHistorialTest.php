@@ -223,7 +223,7 @@ class CobrosSolicitudHistorialTest extends TestCase
     {
         $cliente = $this->cliente();
         $solicitud = $this->solicitud($cliente);
-        $a = $this->renglon($solicitud, '9131', '123.74', 1);
+        $a = $this->renglon($solicitud, '9131', '118.46', 1);
         $b = $this->renglon($solicitud, '9132', '99.10', 2);
         $otra = $this->solicitud($this->cliente('Cliente Ajeno', '002200'));
         $ajeno = $this->renglon($otra, '7777', '55.55', 1);
@@ -238,7 +238,7 @@ class CobrosSolicitudHistorialTest extends TestCase
             $respuesta->viewData('renglones')->getCollection()->pluck('id')->all(),
             'Exactamente sus renglones, en su orden.',
         );
-        foreach (['9131', '9132', '123.74', '99.10', $a->documento->numero_control, 'Acuse propio ABC', '222.84'] as $esperado) {
+        foreach (['9131', '9132', '118.46', '99.10', $a->documento->numero_control, 'Acuse propio ABC', '217.56'] as $esperado) {
             $this->assertTrue(str_contains($html, $esperado), "Falta {$esperado}.");
         }
         foreach (['7777', '55.55', $ajeno->documento->numero_control, 'Acuse ajeno XYZ', $otra->referencia] as $ajenoTexto) {

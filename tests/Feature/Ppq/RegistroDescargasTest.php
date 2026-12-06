@@ -146,13 +146,13 @@ class RegistroDescargasTest extends TestCase
             'fecha_procesamiento_mh' => now(),
             'fecha_emision' => '2026-09-18',
             'hora_emision' => '08:00:00',
-            'total_pagar' => '123.74',
+            'total_pagar' => '118.46',
         ]);
         $albaran = PpqAlbaran::create([
             'numero_albaran' => 'AC01/0917/00/'.(5100 + $this->n),
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => '2609091700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
             'sala_codigo' => '0917',
         ]);
@@ -163,7 +163,7 @@ class RegistroDescargasTest extends TestCase
             'tipo_dte' => '03',
             'numero_control' => $numero,
             'fecha_emision' => '2026-09-18',
-            'monto' => '123.74',
+            'monto' => '118.46',
         ]);
         $documento->forceFill(['ppq_albaran_id' => $albaran->id])->save();
 

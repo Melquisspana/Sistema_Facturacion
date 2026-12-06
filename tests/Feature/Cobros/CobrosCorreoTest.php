@@ -51,7 +51,7 @@ class CobrosCorreoTest extends TestCase
             'numero_albaran' => 'AC01/0917/00/9131',
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => '26090917003927',
             'sala_codigo' => '0917',
         ]);

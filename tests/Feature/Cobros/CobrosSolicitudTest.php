@@ -43,10 +43,10 @@ use Tests\TestCase;
  * SOLICITUDES de cobro con el formato nuevo del portal, y la VINCULACIÓN de albaranes de
  * la que dependen sus cinco columnas.
  *
- * Los datos de albarán que usan estas pruebas son inventados, con la forma de un albarán de
- * entrega (`AC01/0917/00/9131`, OC 26090917003927, 17/09/2026, $123.74), precisamente para
- * poder comprobar lo que el encargo pide de él: que NO se vincule por suposición a una
- * solicitud a la que no pertenece.
+ * El albarán de referencia de estas pruebas tiene la forma de un albarán de entrega
+ * (`AC01/0917/00/9131`, OC 26090917003927, 17/09/2026, $118.46), con sala, número, orden de
+ * compra y monto inventados, precisamente para poder comprobar lo que el encargo pide de él:
+ * que NO se vincule por suposición a una solicitud a la que no pertenece.
  *
  * No emite documentos, no manda correos y no toca el circuito de notas de crédito.
  */
@@ -74,7 +74,7 @@ class CobrosSolicitudTest extends TestCase
             'tipo_dte' => '03',
             'numero_control' => 'DTE-03-M001P002-000000000000131',
             'fecha_emision' => '2026-09-18',
-            'monto' => '123.74',
+            'monto' => '118.46',
         ], $datos);
         $dte = $this->dteVerificableCobros(
             $cliente,
@@ -88,13 +88,13 @@ class CobrosSolicitudTest extends TestCase
     }
 
     /** El albarán de referencia de estas pruebas (datos inventados). */
-    private function albaranReal(array $datos = []): PpqAlbaran
+    private function albaranDeReferencia(array $datos = []): PpqAlbaran
     {
         return PpqAlbaran::create(array_merge([
             'numero_albaran' => 'AC01/0917/00/9131',
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => '26090917003927',
             'sala_codigo' => '0917',
         ], $datos));
@@ -124,7 +124,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_dorada_un_solo_albaran_por_orden_de_compra_se_vincula_y_se_explica(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();
+        $albaran = $this->albaranDeReferencia();
 
         // El documento trae su OC a través del DTE; acá se simula con un DTE mínimo.
         $documento = $this->documento($cliente);
@@ -148,10 +148,10 @@ class CobrosSolicitudTest extends TestCase
     public function test_dorada_no_se_vincula_por_importe_ni_por_fecha_cuando_la_oc_es_otra(): void
     {
         $cliente = $this->cliente();
-        $this->albaranReal();   // AC01/0917/00/9131, $123.74, 17/09/2026
+        $this->albaranDeReferencia();   // AC01/0917/00/9131, $118.46, 17/09/2026
 
         // Mismo importe y misma fecha, OTRA orden de compra.
-        $documento = $this->documento($cliente, ['monto' => '123.74', 'fecha_emision' => '2026-09-17']);
+        $documento = $this->documento($cliente, ['monto' => '118.46', 'fecha_emision' => '2026-09-17']);
         $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090961005392']));
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
@@ -165,8 +165,8 @@ class CobrosSolicitudTest extends TestCase
     public function test_dorada_dos_candidatos_por_la_misma_oc_van_a_revisar_con_sus_datos(): void
     {
         $cliente = $this->cliente();
-        $this->albaranReal();
-        $this->albaranReal(['numero_albaran' => 'AC01/0917/00/9132', 'monto_albaran' => '99.10']);
+        $this->albaranDeReferencia();
+        $this->albaranDeReferencia(['numero_albaran' => 'AC01/0917/00/9132', 'monto_albaran' => '99.10']);
 
         $documento = $this->documento($cliente);
         $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
@@ -184,7 +184,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_una_sala_contradictoria_impide_el_vinculo_automatico(): void
     {
         $cliente = $this->cliente();
-        $this->albaranReal(['sala_codigo' => '0961', 'numero_albaran' => 'AC01/0961/00/9131']);
+        $this->albaranDeReferencia(['sala_codigo' => '0961', 'numero_albaran' => 'AC01/0961/00/9131']);
 
         $documento = $this->documento($cliente);
         $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
@@ -200,7 +200,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_un_albaran_que_no_es_de_entrega_no_vincula(): void
     {
         $cliente = $this->cliente();
-        $this->albaranReal(['tipo_codigo' => 'AC02', 'numero_albaran' => 'AC02/0917/00/9131']);
+        $this->albaranDeReferencia(['tipo_codigo' => 'AC02', 'numero_albaran' => 'AC02/0917/00/9131']);
 
         $documento = $this->documento($cliente);
         $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
@@ -215,7 +215,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_un_albaran_ya_vinculado_a_otro_documento_va_a_revisar(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();
+        $albaran = $this->albaranDeReferencia();
 
         $otro = $this->documento($cliente, ['numero_control' => 'DTE-03-M001P002-000000000000900']);
         $otro->forceFill(['ppq_albaran_id' => $albaran->id])->save();
@@ -234,7 +234,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_vincular_a_mano_queda_registrado_con_sus_contradicciones(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal(['sala_codigo' => '0961', 'monto_albaran' => '99.10']);
+        $albaran = $this->albaranDeReferencia(['sala_codigo' => '0961', 'monto_albaran' => '99.10']);
         $usuario = $this->usuario();
 
         $documento = $this->documento($cliente);
@@ -260,7 +260,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_dorada_el_archivo_lleva_los_cinco_encabezados_y_los_datos_del_albaran(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();                 // 17/09/2026
+        $albaran = $this->albaranDeReferencia();                 // 17/09/2026
         $documento = $this->documento($cliente, ['fecha_emision' => '2026-10-02']);   // otra fecha, a propósito
         $documento->forceFill([
             'ppq_albaran_id' => $albaran->id,
@@ -299,7 +299,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_el_archivo_parte_de_la_plantilla_original_y_respeta_tipos(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();
+        $albaran = $this->albaranDeReferencia();
         $documento = $this->documento($cliente);
         $documento->forceFill([
             'ppq_albaran_id' => $albaran->id,
@@ -396,7 +396,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_una_nota_de_credito_no_entra_en_la_solicitud(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();
+        $albaran = $this->albaranDeReferencia();
         $nc = $this->documento($cliente, [
             'tipo_dte' => '05',
             'numero_control' => 'DTE-05-M001P002-000000000090001',
@@ -416,7 +416,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_dorada_descargar_no_presenta_y_presentar_es_un_registro_explicito(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();
+        $albaran = $this->albaranDeReferencia();
         $documento = $this->documento($cliente);
         $documento->forceFill(['ppq_albaran_id' => $albaran->id])->save();
 
@@ -475,7 +475,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_redescargar_la_solicitud_entrega_la_copia_archivada(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();
+        $albaran = $this->albaranDeReferencia();
         $documento = $this->documento($cliente);
         $documento->forceFill(['ppq_albaran_id' => $albaran->id])->save();
 
@@ -501,7 +501,7 @@ class CobrosSolicitudTest extends TestCase
         Storage::fake((string) config('dte.storage.disk', 'local'));
 
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();
+        $albaran = $this->albaranDeReferencia();
         $documento = $this->documento($cliente);
         $documento->forceFill(['ppq_albaran_id' => $albaran->id])->save();
 
@@ -702,7 +702,7 @@ class CobrosSolicitudTest extends TestCase
             ClientePerfilDocumento::create(['cliente_id' => $cliente->id, 'activo' => true, 'codigo_proveedor' => '000123']);
             app(PerfilDocumentoResolver::class)->olvidar();
             $documento = $this->documento($cliente, ['numero_control' => 'DTE-03-M001P002-00000000000013'.$i]);
-            $documento->forceFill(['ppq_albaran_id' => $this->albaranReal(['numero_albaran' => 'AC01/0917/00/'.$numero])->id])->save();
+            $documento->forceFill(['ppq_albaran_id' => $this->albaranDeReferencia(['numero_albaran' => 'AC01/0917/00/'.$numero])->id])->save();
 
             $referencias[] = $servicio->crear($cliente, [$documento->id], $this->usuario())->referencia;
         }
@@ -714,7 +714,7 @@ class CobrosSolicitudTest extends TestCase
     public function test_no_se_puede_incluir_el_mismo_documento_en_dos_solicitudes(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal();
+        $albaran = $this->albaranDeReferencia();
         $documento = $this->documento($cliente);
         $documento->forceFill(['ppq_albaran_id' => $albaran->id])->save();
 
@@ -735,10 +735,10 @@ class CobrosSolicitudTest extends TestCase
         $usuario = $this->usuario();
 
         $a = $this->documento($cliente, ['numero_control' => 'DTE-03-M001P002-000000000000131']);
-        $a->forceFill(['ppq_albaran_id' => $this->albaranReal()->id])->save();
+        $a->forceFill(['ppq_albaran_id' => $this->albaranDeReferencia()->id])->save();
 
         $b = $this->documento($cliente, ['numero_control' => 'DTE-03-M001P002-000000000000132']);
-        $b->forceFill(['ppq_albaran_id' => $this->albaranReal([
+        $b->forceFill(['ppq_albaran_id' => $this->albaranDeReferencia([
             'numero_albaran' => 'AC01/0917/00/9132',
             'numero_orden_compra' => '26090917003928',
         ])->id])->save();
@@ -774,7 +774,7 @@ class CobrosSolicitudTest extends TestCase
         $cliente = $this->cliente();
         $usuario = $this->usuario();
         $documento = $this->documento($cliente);
-        $documento->forceFill(['ppq_albaran_id' => $this->albaranReal()->id])->save();
+        $documento->forceFill(['ppq_albaran_id' => $this->albaranDeReferencia()->id])->save();
 
         $servicio = app(SolicitudCobroService::class);
         $original = $servicio->crear($cliente, [$documento->id], $usuario);
@@ -789,7 +789,7 @@ class CobrosSolicitudTest extends TestCase
     {
         $cliente = $this->cliente();
         $documento = $this->documento($cliente);
-        $documento->forceFill(['ppq_albaran_id' => $this->albaranReal()->id])->save();
+        $documento->forceFill(['ppq_albaran_id' => $this->albaranDeReferencia()->id])->save();
 
         $solicitud = app(SolicitudCobroService::class)->crear($cliente, [$documento->id], $this->usuario());
 
@@ -805,7 +805,7 @@ class CobrosSolicitudTest extends TestCase
         $otroCliente = Cliente::factory()->contribuyente()->create();
         $sucursalAjena = ClienteSucursal::factory()->create(['cliente_id' => $otroCliente->id]);
 
-        $this->albaranReal(['cliente_sucursal_id' => $sucursalAjena->id]);
+        $this->albaranDeReferencia(['cliente_sucursal_id' => $sucursalAjena->id]);
 
         $documento = $this->documento($cliente);
         $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));

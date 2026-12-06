@@ -71,7 +71,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
             'numero_orden_compra' => $oc,
             'fecha_emision' => '2026-09-18',
             'hora_emision' => '08:00:00',
-            'total_pagar' => 123.74,
+            'total_pagar' => 118.46,
         ]);
     }
 
@@ -87,7 +87,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
             'tipo_dte' => '03',
             'numero_control' => $dte->numero_control,
             'fecha_emision' => '2026-09-18',
-            'monto' => '123.74',
+            'monto' => '118.46',
         ]);
     }
 
@@ -97,7 +97,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
             'numero_albaran' => $numero,
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => self::OC,
             'sala_codigo' => '0917',
         ]);
@@ -120,7 +120,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
             'numero_control' => self::CONTROL,
             'codigo_generacion' => self::CODIGO,
             'numero_orden_compra' => self::OC,
-            'monto_dte' => 123.74,
+            'monto_dte' => 118.46,
             'ppq_albaran_id' => $albaran?->id,
             'monto_albaran' => $albaran?->monto_albaran,
             'sin_albaran' => $albaran === null,
@@ -162,7 +162,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
         $documento = $this->documento();
         $documento->forceFill(['revisar_historico' => true, 'revisar_historico_motivo' => 'Ya viajó en PPQ-JUNIO.'])->save();
         // El item del lote figura conciliado: eso NO se copia al seguimiento.
-        $this->item($a, ['conciliacion_estado' => 'pagado', 'monto_pagado' => 123.74]);
+        $this->item($a, ['conciliacion_estado' => 'pagado', 'monto_pagado' => 118.46]);
 
         $estado = app(VinculadorAlbaranes::class)->aplicar($documento);
 

@@ -90,7 +90,7 @@ class CobrosBandejaPaginacionTest extends TestCase
             'tipo_dte' => '03',
             'numero_control' => 'DTE-03-M001P002-'.str_pad((string) $this->n, 15, '0', STR_PAD_LEFT),
             'fecha_emision' => Carbon::parse('2026-01-01')->addDays($this->n)->toDateString(),
-            'monto' => '123.74',
+            'monto' => '118.46',
         ], $datos));
     }
 
@@ -109,7 +109,7 @@ class CobrosBandejaPaginacionTest extends TestCase
             'numero_albaran' => 'AC01/0917/00/'.(5000 + $this->n),
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => '2609091700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
             'sala_codigo' => '0917',
         ]);
@@ -165,7 +165,7 @@ class CobrosBandejaPaginacionTest extends TestCase
         // pruebas de Cobros, se fija con forceFill después de crear.
         $pagados = collect(range(1, 27))->map(function () use ($cliente) {
             $doc = $this->documento($cliente);
-            $doc->forceFill(['pago_estado' => EstadoPagoCobro::Pagado->value, 'monto_pagado' => '123.74'])->save();
+            $doc->forceFill(['pago_estado' => EstadoPagoCobro::Pagado->value, 'monto_pagado' => '118.46'])->save();
 
             return $doc;
         });
@@ -219,7 +219,7 @@ class CobrosBandejaPaginacionTest extends TestCase
             'numero_albaran' => 'AC01/'.$codigo.'/00/'.(7000 + $this->n),
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => '2609'.$codigo.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
             'sala_codigo' => $codigo,
         ]);

@@ -79,7 +79,7 @@ class CobrosCorregirVinculoAlbaranTest extends TestCase
             'numero_orden_compra' => self::OC_MAL,
             'fecha_emision' => '2026-09-18',
             'hora_emision' => '08:00:00',
-            'total_pagar' => 123.74,
+            'total_pagar' => 118.46,
         ]);
 
         return CobroDocumento::create([
@@ -89,7 +89,7 @@ class CobrosCorregirVinculoAlbaranTest extends TestCase
             'tipo_dte' => '03',
             'numero_control' => $dte->numero_control,
             'fecha_emision' => '2026-09-18',
-            'monto' => '123.74',
+            'monto' => '118.46',
         ]);
     }
 
@@ -99,7 +99,7 @@ class CobrosCorregirVinculoAlbaranTest extends TestCase
             'numero_albaran' => $numero,
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => self::OC_BUENA,
             'sala_codigo' => '0962',
         ]);
@@ -125,7 +125,7 @@ class CobrosCorregirVinculoAlbaranTest extends TestCase
         $tomado = $this->albaran('AC01/0962/00/0003');
         CobroDocumento::create([
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Externo->value, 'tipo_dte' => '03',
-            'numero_control' => 'DTE-03-M001P002-000000000000300', 'monto' => '123.74', 'ppq_albaran_id' => $tomado->id,
+            'numero_control' => 'DTE-03-M001P002-000000000000300', 'monto' => '118.46', 'ppq_albaran_id' => $tomado->id,
         ]);
 
         $sugeridos = app(SugerenciasAlbaran::class)->para($documento);

@@ -74,7 +74,7 @@ class CobrosSolicitudPreviaTest extends TestCase
     }
 
     /** CCF listo con su albarán; `$emision` fija el orden por antigüedad. */
-    private function listo(Cliente $cliente, string $emision, string $sala = '0917', string $fechaAlbaran = '2026-08-17', string $monto = '123.74'): CobroDocumento
+    private function listo(Cliente $cliente, string $emision, string $sala = '0917', string $fechaAlbaran = '2026-08-17', string $monto = '118.46'): CobroDocumento
     {
         $this->n++;
         $numero = 'DTE-03-M001P002-'.str_pad((string) $this->n, 15, '0', STR_PAD_LEFT);

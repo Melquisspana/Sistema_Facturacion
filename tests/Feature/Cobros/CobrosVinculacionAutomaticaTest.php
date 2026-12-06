@@ -68,7 +68,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
             'numero_orden_compra' => $oc,
             'fecha_emision' => '2026-09-18',
             'hora_emision' => '08:00:00',
-            'total_pagar' => 123.74,
+            'total_pagar' => 118.46,
         ]);
     }
 
@@ -81,7 +81,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
             'tipo_dte' => '03',
             'numero_control' => $dte->numero_control,
             'fecha_emision' => '2026-09-18',
-            'monto' => '123.74',
+            'monto' => '118.46',
         ]);
     }
 
@@ -91,7 +91,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
             'numero_albaran' => $numero,
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => self::OC,
             'sala_codigo' => '0917',
         ]);

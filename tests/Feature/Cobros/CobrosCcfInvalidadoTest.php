@@ -64,13 +64,13 @@ class CobrosCcfInvalidadoTest extends TestCase
             'codigo_generacion' => strtoupper((string) Str::uuid()),
             'sello_recepcion' => '2026SELLOREAL'.Str::random(8),
             'fecha_procesamiento_mh' => now(), 'numero_orden_compra' => $oc,
-            'fecha_emision' => '2026-09-18', 'hora_emision' => '08:00:00', 'total_pagar' => '123.74',
+            'fecha_emision' => '2026-09-18', 'hora_emision' => '08:00:00', 'total_pagar' => '118.46',
         ]);
 
         return CobroDocumento::create([
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value,
             'dte_id' => $dte->id, 'tipo_dte' => '03', 'numero_control' => $dte->numero_control,
-            'fecha_emision' => '2026-09-18', 'monto' => '123.74',
+            'fecha_emision' => '2026-09-18', 'monto' => '118.46',
         ]);
     }
 
@@ -78,7 +78,7 @@ class CobrosCcfInvalidadoTest extends TestCase
     {
         return PpqAlbaran::create([
             'numero_albaran' => 'AC01/0917/00/'.$numero, 'tipo_codigo' => 'AC01',
-            'fecha_albaran' => '2026-09-17', 'monto_albaran' => '123.74',
+            'fecha_albaran' => '2026-09-17', 'monto_albaran' => '118.46',
             'numero_orden_compra' => $oc, 'sala_codigo' => '0917',
         ]);
     }
@@ -267,7 +267,7 @@ class CobrosCcfInvalidadoTest extends TestCase
     {
         $doc = CobroDocumento::create([
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Externo->value,
-            'tipo_dte' => '03', 'numero_control' => 'CCF-MANUAL-1', 'monto' => '123.74',
+            'tipo_dte' => '03', 'numero_control' => 'CCF-MANUAL-1', 'monto' => '118.46',
         ]);
         $this->assertFalse($doc->estaInvalidado());
         $this->assertFalse(CobroDocumento::invalidados()->whereKey($doc->id)->exists());
