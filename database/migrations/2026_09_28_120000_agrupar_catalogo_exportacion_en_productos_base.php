@@ -20,8 +20,8 @@ use Illuminate\Support\Facades\Schema;
  * (una lista más vieja que se finalice tarde no pisa un precio más nuevo) y
  * `precio_desde_exportacion_id` cuál fue.
  *
- * Aditiva y nullable: no toca datos. La agrupación de lo existente la hace el
- * comando `exportacion:unificar-catalogo`, que por defecto solo simula.
+ * Aditiva y nullable: no toca datos. La agrupación de lo existente se aplicó aparte
+ * el 28/09/2026, con un comando que después se retiró.
  */
 return new class extends Migration
 {
