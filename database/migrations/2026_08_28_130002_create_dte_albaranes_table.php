@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Dte;
+use App\Models\DteAlbaran;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -20,9 +22,9 @@ use Illuminate\Support\Facades\Schema;
  * ELIMINA en blando y una NC puede quedar invalidada o rechazada-archivada; en los tres
  * casos el albarán vuelve a estar libre y debe poder usarse otra vez. Un único de base no
  * distingue esos estados y dejaría el albarán bloqueado para siempre tras un borrador
- * descartado. La regla vive en {@see \App\Models\DteAlbaran::scopeDeNotasVigentes()},
+ * descartado. La regla vive en {@see DteAlbaran::scopeDeNotasVigentes()},
  * reutilizando el MISMO criterio de vigencia que el saldo acreditable
- * ({@see \App\Models\Dte::scopeConsumeSaldoAcreditable()}), para no inventar un segundo
+ * ({@see Dte::scopeConsumeSaldoAcreditable()}), para no inventar un segundo
  * concepto de «NC que todavía cuenta». Lo único que sí es estructural —una NC no puede
  * tener dos albaranes— sí va como único de base.
  */
