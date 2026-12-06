@@ -9,7 +9,7 @@ use App\Support\Sala;
 use Illuminate\Console\Command;
 
 /**
- * Asigna manualmente el código de sala de Calleja (4 dígitos, ej. 0230) a una
+ * Asigna manualmente el código de sala de Calleja (4 dígitos, ej. 0930) a una
  * sucursal existente. Para carga masiva, usar la importación CSV de salas
  * (Administración → Importaciones) que ahora admite la columna "Código de sala".
  */

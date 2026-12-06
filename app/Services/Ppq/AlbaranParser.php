@@ -51,12 +51,12 @@ class AlbaranParser
 
         $oc = $this->buscar($texto, '/(?:orden\s*de\s*compra|orden|o\.?\s*c\.?|OC)\D{0,15}(\d{8,})/i', $debug, 'oc');
         // Formato actual de Calleja: «Pedido de Compras 00/6492/26 de Fecha 23/09/2026 Ref.
-        // 26090011006492». La OC es la referencia de 14 dígitos que sigue a «Ref.».
+        // 26090911006492». La OC es la referencia de 14 dígitos que sigue a «Ref.».
         $oc ??= $this->buscar($texto, '/Pedido\s+de\s+Compras[^\n]*?Ref\.?\s*(\d{14})\b/i', $debug, 'oc_pedido');
         if (preg_match('/\bAC04\s*-\s*Albar[aá]n\s+Devoluci[oó]n\b/iu', $texto)) {
             return $this->devolucion($texto, $oc, $debug);
         }
-        // Código canónico del albarán (AC01/0236/00/6359), no la palabra "Total":
+        // Código canónico del albarán (AC01/0936/00/9359), no la palabra "Total":
         // prefijo + 3 grupos numéricos, tolerando espacios y descartando el "/año".
         $numero = $this->buscar($texto, '/([A-Za-z]{1,4}\s*\d+(?:\s*\/\s*\d+){2,3})/', $debug, 'numero');
         $numero = $numero !== null ? preg_replace('/\s+/', '', $numero) : null;
@@ -211,7 +211,7 @@ class AlbaranParser
     private function fecha(string $texto, array &$debug): ?string
     {
         // Fecha real dd/mm/aaaa con día 01-31 y mes 01-12 (excluye trozos del código
-        // como "36/00/6359", cuyo "mes" 00 no es válido).
+        // como "36/00/9359", cuyo "mes" 00 no es válido).
         $fechaRe = '((?:0?[1-9]|[12]\d|3[01])[/\-.](?:0?[1-9]|1[0-2])[/\-.](?:\d{4}|\d{2}))';
 
         $rotulada = $this->buscar($texto, '#(?:fecha\s*(?:de\s*)?(?:creaci[oó]n|emisi[oó]n|albar[aá]n)|f\.\s*creaci[oó]n)\D{0,20}'.$fechaRe.'\b#iu', $debug, 'fecha_rotulada');
@@ -227,7 +227,7 @@ class AlbaranParser
 
     /**
      * Nombre comercial de la sala si aparece en el texto del PDF (ej. "SÚPER SELECTOS
-     * SANTO TOMAS"). Devuelve null si no está (lo habitual: el nombre va en el logo).
+     * SALA DE EJEMPLO NORTE"). Devuelve null si no está (lo habitual: el nombre va en el logo).
      */
     private function nombreSala(string $texto, array &$debug): ?string
     {

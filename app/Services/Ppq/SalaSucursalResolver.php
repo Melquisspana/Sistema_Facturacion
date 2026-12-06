@@ -8,7 +8,7 @@ use App\Models\PpqSala;
 use App\Support\Sala;
 
 /**
- * Resuelve un código de sala de 4 dígitos (ej. 0236) a la SUCURSAL FISCAL del cliente.
+ * Resuelve un código de sala de 4 dígitos (ej. 0936) a la SUCURSAL FISCAL del cliente.
  *
  * Orden de resolución (fijo):
  *  1. `cliente_sucursales.codigo` — fuente PRINCIPAL y única autoritativa: da el
@@ -82,7 +82,7 @@ class SalaSucursalResolver
     }
 
     /**
-     * Sucursal por código, tolerando que esté guardado sin el cero inicial ('230' == '0230')
+     * Sucursal por código, tolerando que esté guardado sin el cero inicial ('930' == '0930')
      * y acotando al cliente del módulo (Calleja) si está configurado, para que un mismo
      * código de otro cliente no se cuele.
      */

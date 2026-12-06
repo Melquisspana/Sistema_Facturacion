@@ -79,7 +79,7 @@ class ExcelCallejaExporter
             // Monto del CCF/NC con signo: CCF suma (+), NC resta (−).
             $hoja->setCellValue([7, $fila], $item->montoDteConSigno());
             $hoja->setCellValueExplicit([8, $fila], (string) ($item->sello_recepcion ?? $item->dte?->sello_recepcion), DataType::TYPE_STRING);
-            // Sala de venta: nombre comercial de la sucursal (ej. "Súper Selectos La Sultana");
+            // Sala de venta: nombre comercial de la sucursal (ej. "Sala de prueba Sur");
             // si la sala no está registrada en la BD, cae al código de 4 dígitos.
             $salaCodigo = (string) OrdenCompra::salaDesde($oc, $posicionSala);
             // Nombre comercial: snapshot del item → sucursal relacionada → código. Si no hay
