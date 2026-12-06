@@ -94,7 +94,7 @@ class DatosInicialesNegritaSeederTest extends TestCase
         foreach (['DUL-001', 'DUL-002', 'DUL-003', 'DUL-004'] as $codigo) {
             $this->assertDatabaseHas('productos', ['codigo' => $codigo, 'activo' => true]);
         }
-        $this->assertSame('Pepitoria', Producto::where('codigo', 'DUL-001')->value('nombre'));
+        $this->assertSame(['Dulce de ejemplo 1', 'Dulce de ejemplo 2', 'Dulce de ejemplo 3', 'Dulce de ejemplo 4'], Producto::whereIn('codigo', ['DUL-001', 'DUL-002', 'DUL-003', 'DUL-004'])->orderBy('codigo')->pluck('nombre')->all());
     }
 
     public function test_es_idempotente_y_no_reinicia_correlativos(): void
