@@ -101,8 +101,8 @@ class AlbaranNotaCreditoService
      * Descompone lo que escribió el operador en tipo / sala / número / canónico.
      *
      * Acepta tres formas, de la más completa a la más cómoda: el número canónico
-     * (AC04/0033/00/3209), el nombre del archivo que manda el cliente
-     * (26-04-0045-00-002270-AC02-0001.PDF) y el número suelto (3209), en cuyo caso el
+     * (AC04/0933/00/9209), el nombre del archivo que manda el cliente
+     * (26-04-0945-00-009270-AC02-0001.PDF) y el número suelto (9209), en cuyo caso el
      * tipo lo pone el mapeo del perfil y la sala, la sucursal del documento.
      *
      * @param  array<string, mixed>  $validado
@@ -145,7 +145,7 @@ class AlbaranNotaCreditoService
         }
 
         // PRECEDENCIA DE LA SALA: manda la que viene DENTRO del número completo. Si el
-        // operador escribió «AC04/0207/00/3874» o el nombre del PDF, esa es la sala que
+        // operador escribió «AC04/0907/00/9874» o el nombre del PDF, esa es la sala que
         // imprime el albarán y no puede quedar tapada por el valor que la pantalla trajo
         // precargado. El campo suelto sirve para el caso que lo necesita —cuando solo se
         // capturó el correlativo— y la sucursal del documento es el último recurso.
