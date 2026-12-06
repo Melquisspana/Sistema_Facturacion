@@ -65,7 +65,7 @@ class DteExportacionEditorLineaLibreTest extends TestCase
             'estado' => 'aprobada',
         ]);
         $lista->items()->create([
-            'nombre_es' => 'Canillitas 85 g', 'nombre_en' => 'Little canes 85 g',
+            'nombre_es' => 'Producto de ejemplo 85 g', 'nombre_en' => 'Example product 85 g',
             'unidad' => 'Bolsa', 'unidades_por_caja' => 144, 'cantidad_cajas' => 10, 'precio_caja' => 18.00,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3.00,
             'peso_neto_caja_kg' => 12, 'peso_bruto_caja_kg' => 13, 'peso_neto_caja_lb' => 26, 'peso_bruto_caja_lb' => 28,
@@ -103,7 +103,7 @@ class DteExportacionEditorLineaLibreTest extends TestCase
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.lineas-libres.store', $dte), [
-                'descripcion' => 'Dulce de nance',
+                'descripcion' => 'Producto de ejemplo 2',
                 'unidad_codigo' => '99',
                 'cantidad' => 5,
                 'precio_unitario' => 20,
@@ -111,7 +111,7 @@ class DteExportacionEditorLineaLibreTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame(2, $dte->lineas()->count());
-        $this->assertDatabaseHas('dte_lineas', ['dte_id' => $dte->id, 'descripcion' => 'Dulce de nance', 'producto_id' => null]);
+        $this->assertDatabaseHas('dte_lineas', ['dte_id' => $dte->id, 'descripcion' => 'Producto de ejemplo 2', 'producto_id' => null]);
     }
 
     public function test_editor_fex_permite_editar_descripcion_y_precio_de_linea_libre(): void
@@ -121,14 +121,14 @@ class DteExportacionEditorLineaLibreTest extends TestCase
 
         $this->actingAs($this->usuario())
             ->patch(route('facturacion.lineas.update', [$dte, $linea]), [
-                'descripcion' => 'Canillitas 85 g (corregido)',
+                'descripcion' => 'Producto de ejemplo 85 g (corregido)',
                 'precio_unitario' => 19.50,
                 'cantidad' => 10,
             ])
             ->assertRedirect();
 
         $linea->refresh();
-        $this->assertSame('Canillitas 85 g (corregido)', $linea->descripcion);
+        $this->assertSame('Producto de ejemplo 85 g (corregido)', $linea->descripcion);
         $this->assertSame('19.500000', $linea->precio_unitario);
     }
 
@@ -212,7 +212,7 @@ class DteExportacionEditorLineaLibreTest extends TestCase
         app(DteBorradorService::class)->actualizarLinea($linea, ['descripcion' => 'Cambiado solo en la FEX', 'precio_unitario' => 99, 'cantidad' => (int) $linea->cantidad]);
 
         $item->refresh();
-        $this->assertSame('Canillitas 85 g', $item->nombre_es);
+        $this->assertSame('Producto de ejemplo 85 g', $item->nombre_es);
         $this->assertEquals(18.00, (float) $item->precio_caja);
     }
 

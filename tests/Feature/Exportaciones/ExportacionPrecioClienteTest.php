@@ -40,8 +40,8 @@ class ExportacionPrecioClienteTest extends TestCase
     private function producto(array $extra = []): ExportacionProducto
     {
         return ExportacionProducto::create($extra + [
-            'nombre_es' => 'Caja de semilla de marañón',
-            'nombre_en' => 'Cashew seed box - 216 units',
+            'nombre_es' => 'Producto de ejemplo 1',
+            'nombre_en' => 'Example product 1 - 216 units',
             'unidad' => 'Bolsa 12X18',
             'unidades_por_caja' => 216,
             'gramos_por_unidad' => 45,
@@ -100,7 +100,7 @@ class ExportacionPrecioClienteTest extends TestCase
         $item = ExportacionItem::firstOrFail();
         // Precio del CLIENTE (no el base 259.20) y snapshot completo copiado.
         $this->assertSame('300.00', $item->precio_caja);
-        $this->assertSame('Caja de semilla de marañón', $item->nombre_es);
+        $this->assertSame('Producto de ejemplo 1', $item->nombre_es);
         $this->assertSame(216, $item->unidades_por_caja);
         $this->assertSame('10.30', $item->peso_neto_caja_kg);
         // Con precio propio del cliente no hay aviso de fallback.
@@ -155,7 +155,7 @@ class ExportacionPrecioClienteTest extends TestCase
     public function test_update_conserva_el_snapshot_de_items_existentes(): void
     {
         $producto = $this->producto();
-        $otro = $this->producto(['nombre_es' => 'Caja de espumillas', 'nombre_en' => 'Espumillas box']);
+        $otro = $this->producto(['nombre_es' => 'Producto de ejemplo 2', 'nombre_en' => 'Example product 2']);
         $cliente = $this->cliente();
         $asignacion = $cliente->productos()->create([
             'exportacion_producto_id' => $producto->id,

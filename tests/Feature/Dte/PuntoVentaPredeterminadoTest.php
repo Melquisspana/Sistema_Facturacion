@@ -182,7 +182,7 @@ class PuntoVentaPredeterminadoTest extends TestCase
             'exportador_nombre' => 'Dulces La Negrita', 'fecha' => '2026-07-20', 'estado' => 'aprobada',
         ]);
         $lista->items()->create([
-            'nombre_es' => 'Canillitas 85 g', 'nombre_en' => 'Little canes 85 g', 'unidad' => 'Bolsa',
+            'nombre_es' => 'Producto de ejemplo 85 g', 'nombre_en' => 'Example product 85 g', 'unidad' => 'Bolsa',
             'unidades_por_caja' => 144, 'cantidad_cajas' => 10, 'precio_caja' => 18.00,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3.00,
             'peso_neto_caja_kg' => 12, 'peso_bruto_caja_kg' => 13,

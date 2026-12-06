@@ -83,8 +83,8 @@ class ListaEmpaqueFlujoTest extends TestCase
     private function producto(): ExportacionProducto
     {
         return ExportacionProducto::create([
-            'nombre_es' => 'Caja de camote',
-            'nombre_en' => 'Sweet potato candy box',
+            'nombre_es' => 'Producto de ejemplo 1',
+            'nombre_en' => 'Example product 1',
             'unidad' => 'Bolsa',
             'unidades_por_caja' => 144,
             'gramos_por_unidad' => 85,
@@ -120,7 +120,7 @@ class ListaEmpaqueFlujoTest extends TestCase
         ]);
 
         $lista->items()->create([
-            'nombre_es' => 'Caja de camote', 'nombre_en' => 'Sweet potato candy box', 'unidad' => 'Bolsa',
+            'nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Example product 1', 'unidad' => 'Bolsa',
             'unidades_por_caja' => 144, 'cantidad_cajas' => 10, 'precio_caja' => 144.00,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3,
             'peso_neto_caja_kg' => 19.40, 'peso_bruto_caja_kg' => 20.40,
@@ -394,7 +394,7 @@ class ListaEmpaqueFlujoTest extends TestCase
         $this->assertTrue($lista->fresh()->estaFinalizada());
 
         // Con motivo: se reabre y queda registrado.
-        $motivo = 'Faltó una caja de camote en el contenedor 2';
+        $motivo = 'Faltó una caja del producto de ejemplo 1 en el contenedor 2';
         $this->actingAs($usuario)->post(route('facturacion.listas.reabrir', $lista), ['motivo' => $motivo])
             ->assertSessionHas('status');
 

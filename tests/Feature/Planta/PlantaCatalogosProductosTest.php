@@ -52,11 +52,11 @@ class PlantaCatalogosProductosTest extends TestCase
 
         $this->actingAs($admin)
             ->put(route('planta.productos-base.update', $producto), [
-                'codigo' => 'COCO', 'nombre' => 'Dulce de coco rallado', 'activo' => '1',
+                'codigo' => 'COCO', 'nombre' => 'Dulce de coco corregido', 'activo' => '1',
             ])
             ->assertRedirect(route('planta.productos-base.index'));
 
-        $this->assertSame('Dulce de coco rallado', $producto->fresh()->nombre);
+        $this->assertSame('Dulce de coco corregido', $producto->fresh()->nombre);
 
         $this->actingAs($admin)->patch(route('planta.productos-base.toggle-activo', $producto));
         $this->assertFalse($producto->fresh()->activo);

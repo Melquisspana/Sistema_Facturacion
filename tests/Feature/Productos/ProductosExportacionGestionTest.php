@@ -44,8 +44,8 @@ class ProductosExportacionGestionTest extends TestCase
     private function producto(array $extra = []): ExportacionProducto
     {
         return ExportacionProducto::create($extra + [
-            'nombre_es' => 'Caja de semilla de marañón',
-            'nombre_en' => 'Cashew seed box',
+            'nombre_es' => 'Producto de ejemplo',
+            'nombre_en' => 'Example product',
             'unidad' => 'Bolsa 12X18',
             'unidades_por_caja' => 216,
             'gramos_por_unidad' => 45,
@@ -63,15 +63,15 @@ class ProductosExportacionGestionTest extends TestCase
 
     public function test_busqueda_por_nombre_espanol_ingles_codigo_y_empaque(): void
     {
-        $this->producto(['nombre_es' => 'Caja de camote', 'nombre_en' => 'Sweet potato candy', 'codigo' => 'EXP-CAM', 'unidad' => 'Bolsa polipropileno']);
-        $this->producto(['nombre_es' => 'Caja de nance', 'nombre_en' => 'Yellow cherry candy', 'codigo' => 'EXP-NAN', 'unidad' => 'Caja de cartón']);
+        $this->producto(['nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Sample item one', 'codigo' => 'EJ-EXP-1', 'unidad' => 'Bolsa polipropileno']);
+        $this->producto(['nombre_es' => 'Producto de ejemplo 2', 'nombre_en' => 'Sample item two', 'codigo' => 'EJ-EXP-2', 'unidad' => 'Caja de cartón']);
 
         $usuario = $this->usuario();
 
-        foreach (['camote', 'Sweet potato', 'EXP-CAM', 'polipropileno'] as $termino) {
+        foreach (['ejemplo 1', 'item one', 'EJ-EXP-1', 'polipropileno'] as $termino) {
             $this->actingAs($usuario)->get(route('productos.exportacion.index', ['q' => $termino]))->assertOk()
-                ->assertSee('Caja de camote')
-                ->assertDontSee('Caja de nance');
+                ->assertSee('Producto de ejemplo 1')
+                ->assertDontSee('Producto de ejemplo 2');
         }
     }
 

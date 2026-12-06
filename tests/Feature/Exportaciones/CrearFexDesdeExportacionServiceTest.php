@@ -80,8 +80,8 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
     private function item(Exportacion $e, array $extra = []): ExportacionItem
     {
         return $e->items()->create($extra + [
-            'nombre_es' => 'Canillitas 85 g',
-            'nombre_en' => 'Little canes 85 g',
+            'nombre_es' => 'Producto de ejemplo 85 g',
+            'nombre_en' => 'Example product 85 g',
             'unidad' => 'Bolsa',
             'unidades_por_caja' => 144,
             'cantidad_cajas' => 10,
@@ -124,7 +124,7 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
 
         $linea = $dte->lineas->first();
         $this->assertNull($linea->producto_id);
-        $this->assertSame('Canillitas 85 g / Little canes 85 g - 144 units', $linea->descripcion);
+        $this->assertSame('Producto de ejemplo 85 g / Example product 85 g - 144 units', $linea->descripcion);
         $this->assertSame('10.0000', $linea->cantidad); // cajas, NO cajas*unidades_por_caja
         $this->assertSame('18.000000', $linea->precio_unitario); // precio por CAJA, no por bolsa
         $this->assertSame('99', $linea->unidad_codigo);
@@ -147,8 +147,8 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         $this->emisor();
         ['clienteExpo' => $clienteExpo] = $this->clienteVinculado();
         $lista = $this->lista($clienteExpo);
-        $this->item($lista, ['nombre_es' => 'Canillitas 85 g', 'cantidad_cajas' => 10, 'precio_caja' => 18.00]);
-        $this->item($lista, ['nombre_es' => 'Dulce de nance', 'cantidad_cajas' => 5, 'precio_caja' => 20.00]);
+        $this->item($lista, ['nombre_es' => 'Producto de ejemplo 85 g', 'cantidad_cajas' => 10, 'precio_caja' => 18.00]);
+        $this->item($lista, ['nombre_es' => 'Producto de ejemplo 2', 'cantidad_cajas' => 5, 'precio_caja' => 20.00]);
 
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista);
 

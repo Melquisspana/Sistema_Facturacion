@@ -79,7 +79,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
             'tipo_item_expor' => 1, 'recinto_fiscal' => '08', 'tipo_regimen' => 'EX-1', 'regimen' => '1000.000', 'cod_incoterms' => '09',
         ]);
         app(DteBorradorService::class)->agregarLineaLibre($dte, [
-            'descripcion' => 'Caja de alfeñique',
+            'descripcion' => 'Producto de ejemplo 1',
             'unidad_codigo' => '99',
             'cantidad' => $cajas,
             'precio_unitario' => $precioCaja,

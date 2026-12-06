@@ -85,14 +85,14 @@ class DteBorradorServiceAgregarLineaLibreTest extends TestCase
         $dte = $this->fex();
 
         $linea = $this->service->agregarLineaLibre($dte, [
-            'descripcion' => 'Canillitas 85 g',
+            'descripcion' => 'Producto de ejemplo 85 g',
             'unidad_codigo' => '99',
             'cantidad' => 10,
             'precio_unitario' => 18.00,
         ]);
 
         $this->assertNull($linea->producto_id);
-        $this->assertSame('Canillitas 85 g', $linea->descripcion);
+        $this->assertSame('Producto de ejemplo 85 g', $linea->descripcion);
         $this->assertSame('99', $linea->unidad_codigo);
         $this->assertSame('10.0000', $linea->cantidad);
         $this->assertSame('18.000000', $linea->precio_unitario);
@@ -128,7 +128,7 @@ class DteBorradorServiceAgregarLineaLibreTest extends TestCase
 
         $this->expectException(DocumentoInmutableException::class);
         $this->service->agregarLineaLibre($dte, [
-            'descripcion' => 'Canillitas 85 g',
+            'descripcion' => 'Producto de ejemplo 85 g',
             'unidad_codigo' => '99',
             'cantidad' => 10,
             'precio_unitario' => 18,
@@ -154,7 +154,7 @@ class DteBorradorServiceAgregarLineaLibreTest extends TestCase
 
         $this->expectException(ValidationException::class);
         $this->service->agregarLineaLibre($dte, [
-            'descripcion' => 'Canillitas 85 g',
+            'descripcion' => 'Producto de ejemplo 85 g',
             'unidad_codigo' => '99',
             'cantidad' => 0,
             'precio_unitario' => 18,
@@ -167,7 +167,7 @@ class DteBorradorServiceAgregarLineaLibreTest extends TestCase
 
         $this->expectException(ValidationException::class);
         $this->service->agregarLineaLibre($dte, [
-            'descripcion' => 'Canillitas 85 g',
+            'descripcion' => 'Producto de ejemplo 85 g',
             'unidad_codigo' => '99',
             'cantidad' => 10,
             'precio_unitario' => -1,
@@ -180,7 +180,7 @@ class DteBorradorServiceAgregarLineaLibreTest extends TestCase
 
         $this->expectException(ValidationException::class);
         $this->service->agregarLineaLibre($dte, [
-            'descripcion' => 'Canillitas 85 g',
+            'descripcion' => 'Producto de ejemplo 85 g',
             'cantidad' => 10,
             'precio_unitario' => 18,
         ]);

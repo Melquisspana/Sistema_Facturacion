@@ -52,7 +52,7 @@ class ProductosSelectorTest extends TestCase
 
         return Producto::create($extra + [
             'codigo' => 'NAC-'.fake()->unique()->numerify('####'),
-            'nombre' => 'Canillitas de leche 85 g',
+            'nombre' => 'Producto de ejemplo 85 g',
             'tipo_producto' => TipoProducto::Bien,
             'unidad_medida_id' => $unidad->id,
             'precio_unitario' => 0.85,
@@ -64,8 +64,8 @@ class ProductosSelectorTest extends TestCase
     private function productoExportacion(array $extra = []): ExportacionProducto
     {
         return ExportacionProducto::create($extra + [
-            'nombre_es' => 'Caja de semilla de marañón',
-            'nombre_en' => 'Cashew seed box',
+            'nombre_es' => 'Producto de ejemplo 1',
+            'nombre_en' => 'Example product 1',
             'unidad' => 'Bolsa 12X18',
             'unidades_por_caja' => 216,
             'gramos_por_unidad' => 45,

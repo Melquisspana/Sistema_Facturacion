@@ -45,7 +45,7 @@ class ExportacionesPresentacionTest extends TestCase
     private function producto(): ExportacionProducto
     {
         return ExportacionProducto::create([
-            'nombre_es' => 'Caja de camote', 'nombre_en' => 'Sweet potato candy box', 'unidad' => 'Bolsa',
+            'nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Example product 1', 'unidad' => 'Bolsa',
             'unidades_por_caja' => 144, 'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3,
             'precio_caja' => 144.00,
             'peso_neto_caja_kg' => 19.40, 'peso_bruto_caja_kg' => 20.40,
@@ -64,7 +64,7 @@ class ExportacionesPresentacionTest extends TestCase
         ]);
 
         $lista->items()->create([
-            'nombre_es' => 'Caja de camote', 'nombre_en' => 'Sweet potato candy box', 'unidad' => 'Bolsa',
+            'nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Example product 1', 'unidad' => 'Bolsa',
             'unidades_por_caja' => 144, 'cantidad_cajas' => 10, 'precio_caja' => 144.00,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3,
             'peso_neto_caja_kg' => 19.40, 'peso_bruto_caja_kg' => 20.40,
@@ -191,7 +191,7 @@ class ExportacionesPresentacionTest extends TestCase
         $cliente = Cliente::factory()->exportacion()->create();
         ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => $cliente->nombre, 'activo' => true]);
         $base = app(\App\Services\Exportaciones\CatalogoExportacion::class)->crearProducto(
-            ['nombre_es' => 'Maní dulce', 'nombre_en' => 'Sweet baked peanut'],
+            ['nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Example product 1'],
             ['unidad' => 'Bolsa de polipropileno 12x12', 'unidades_por_caja' => 144, 'gramos_por_unidad' => 85, 'peso_neto_caja_kg' => 13],
         );
 
