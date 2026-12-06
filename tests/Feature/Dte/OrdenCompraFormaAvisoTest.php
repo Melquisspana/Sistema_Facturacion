@@ -191,14 +191,14 @@ class OrdenCompraFormaAvisoTest extends TestCase
 
     public function test_orden_de_otra_sala_avisa(): void
     {
-        // La orden trae la sala 0025 y la factura va para la 0950.
-        $dte = $this->borrador(HoraNegocio::hoy()->format('ym').'00250004665', codigoSala: '0950');
+        // La orden trae la sala 0095 y la factura va para la 0950 (un 0 de más al copiarla).
+        $dte = $this->borrador(HoraNegocio::hoy()->format('ym').'00950004665', codigoSala: '0950');
 
         $this->actingAs($this->usuario('facturacion'))
             ->post(route('facturacion.generar', $dte))
             ->assertSessionHasErrors('generar');
         $this->assertSame(EstadoDte::Borrador, $dte->refresh()->estado);
-        $this->assertStringContainsString('es de la sala 0025 y la factura va para', session('errors')->first('generar'));
+        $this->assertStringContainsString('es de la sala 0095 y la factura va para', session('errors')->first('generar'));
     }
 
     public function test_sala_con_codigo_que_no_es_de_calleja_no_compara(): void
@@ -243,8 +243,8 @@ class OrdenCompraFormaAvisoTest extends TestCase
 
     public function test_auditoria_lista_el_ccf_cuya_orden_es_de_otra_sala(): void
     {
-        // Forma bien, pero la orden trae la sala 0025 y el CCF fue a la 0950.
-        $otraSala = $this->borrador(HoraNegocio::hoy()->format('ym').'00250004665', codigoSala: '0950');
+        // Forma bien, pero la orden trae la sala 0095 y el CCF fue a la 0950 (un 0 de más al copiarla).
+        $otraSala = $this->borrador(HoraNegocio::hoy()->format('ym').'00950004665', codigoSala: '0950');
         $suSala = $this->borrador($this->ordenValida(), codigoSala: '0123');
         $otraSala->forceFill(['estado' => EstadoDte::Generado->value, 'numero_interno' => 'INT-OTRA-SALA'])->saveQuietly();
         $suSala->forceFill(['estado' => EstadoDte::Generado->value, 'numero_interno' => 'INT-SU-SALA'])->saveQuietly();
@@ -253,7 +253,7 @@ class OrdenCompraFormaAvisoTest extends TestCase
             ->get(route('auditoria.ordenes_compra'))
             ->assertOk()
             ->assertSee('INT-OTRA-SALA')
-            ->assertSee('es de la sala 0025 y la factura va para')
+            ->assertSee('es de la sala 0095 y la factura va para')
             ->assertDontSee('INT-SU-SALA');
     }
 
@@ -282,7 +282,7 @@ class OrdenCompraFormaAvisoTest extends TestCase
             $this->borrador($orden, codigoSala: $sala)
                 ->forceFill(['estado' => EstadoDte::Generado->value, 'numero_interno' => $numero])->saveQuietly();
         };
-        $otraSala = HoraNegocio::hoy()->format('ym').'00250004665';
+        $otraSala = HoraNegocio::hoy()->format('ym').'00950004665';
 
         $emitir($otraSala, '0950', 'INT-1');
         $conUno = $contar();
