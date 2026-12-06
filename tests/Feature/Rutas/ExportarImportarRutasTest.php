@@ -24,7 +24,7 @@ class ExportarImportarRutasTest extends TestCase
 
     private string $archivo;
 
-    private ClienteSucursal $faro;
+    private ClienteSucursal $salaPlaya;
 
     private Distrito $laLibertad;
 
@@ -37,7 +37,7 @@ class ExportarImportarRutasTest extends TestCase
         $departamento = Departamento::create(['codigo' => '05', 'nombre' => 'La Libertad']);
         $this->laLibertad = Distrito::create(['departamento_id' => $departamento->id, 'municipio' => 'La Libertad Costa', 'nombre' => 'La Libertad']);
         Departamento::create(['codigo' => '12', 'nombre' => 'San Miguel']);
-        $this->faro = Cliente::factory()->create()->sucursales()->create(['nombre' => 'Súper Selectos El Faro', 'codigo' => '0212']);
+        $this->salaPlaya = Cliente::factory()->create()->sucursales()->create(['nombre' => 'Sala de prueba Playa', 'codigo' => '0912']);
     }
 
     protected function tearDown(): void
@@ -53,7 +53,7 @@ class ExportarImportarRutasTest extends TestCase
         $puerto->coberturas()->create(['distrito_id' => $this->laLibertad->id]);
         $sanMiguel = Ruta::create(['nombre' => 'San Miguel', 'frecuencia_objetivo_dias' => 30]);
         $sanMiguel->coberturas()->create(['departamento_id' => Departamento::where('nombre', 'San Miguel')->value('id')]);
-        $this->faro->update(['ruta_id' => $puerto->id]);
+        $this->salaPlaya->update(['ruta_id' => $puerto->id]);
         PersonalRuta::create(['nombre' => 'Carlos', 'telefono' => '7777-0000'])->funciones()->create(['funcion' => 'vendedor']);
 
         $this->artisan('rutas:exportar', ['archivo' => $this->archivo])->assertSuccessful();
@@ -74,7 +74,7 @@ class ExportarImportarRutasTest extends TestCase
 
         $this->assertSame(0, Ruta::count());
         $this->assertSame(0, RutaCobertura::count());
-        $this->assertNull($this->faro->refresh()->ruta_id);
+        $this->assertNull($this->salaPlaya->refresh()->ruta_id);
         $this->assertSame(0, PersonalRuta::count());
     }
 
@@ -89,7 +89,7 @@ class ExportarImportarRutasTest extends TestCase
         $puerto = Ruta::where('nombre', 'Puerto')->sole();
         $this->assertSame(15, $puerto->frecuencia_objetivo_dias);
         $this->assertSame($this->laLibertad->id, $puerto->coberturas()->sole()->distrito_id);
-        $this->assertSame($puerto->id, $this->faro->refresh()->ruta_id);
+        $this->assertSame($puerto->id, $this->salaPlaya->refresh()->ruta_id);
         $this->assertSame(30, Ruta::where('nombre', 'San Miguel')->sole()->frecuencia_objetivo_dias);
         $this->assertTrue(PersonalRuta::where('nombre', 'Carlos')->sole()->tieneFuncion(FuncionPersonalRuta::Vendedor));
 
@@ -104,13 +104,13 @@ class ExportarImportarRutasTest extends TestCase
     public function test_una_sala_cuyo_nombre_no_coincide_no_se_asigna(): void
     {
         $this->exportarYVaciar();
-        $this->faro->update(['nombre' => 'Otra sala con el mismo id']);
+        $this->salaPlaya->update(['nombre' => 'Otra sala con el mismo id']);
 
         $this->artisan('rutas:importar', ['archivo' => $this->archivo, '--aplicar' => true])
-            ->expectsOutputToContain('no se encontró la sala «Súper Selectos El Faro»')
+            ->expectsOutputToContain('no se encontró la sala «Sala de prueba Playa»')
             ->assertSuccessful();
 
-        $this->assertNull($this->faro->refresh()->ruta_id);
+        $this->assertNull($this->salaPlaya->refresh()->ruta_id);
     }
 
     public function test_un_lugar_que_ya_cubre_otra_ruta_no_se_le_quita(): void

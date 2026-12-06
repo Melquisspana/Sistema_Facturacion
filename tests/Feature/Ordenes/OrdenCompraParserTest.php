@@ -13,7 +13,7 @@ use Tests\TestCase;
 class OrdenCompraParserTest extends TestCase
 {
     /** Texto de una orden con la forma del EDI. */
-    public static function texto(string $numero, string $sala = '0232', string $creacion = '05-11-2026', string $despacho = '07-11-2026'): string
+    public static function texto(string $numero, string $sala = '0932', string $creacion = '05-11-2026', string $despacho = '07-11-2026'): string
     {
         return <<<TXT
         06/11/2026            Orden de Compra            # 4
@@ -55,8 +55,8 @@ class OrdenCompraParserTest extends TestCase
      * @param  list<array{0: string, 1: string, 2: string, 3: string}>  $lineas
      */
     public static function textoEdi(
-        string $numero = '26110317008136',
-        string $sala = "0317 SUPERMERCADO DE PRUEBA LAS \nCOLINAS",
+        string $numero = '26110917008136',
+        string $sala = "0917 SUPERMERCADO DE PRUEBA LAS \nCOLINAS",
         array $lineas = self::LINEAS_EDI,
         string $operador = 'OPER9901 OPERADOR DE PRUEBA',
         string $descuento = '3.90',
@@ -95,10 +95,10 @@ class OrdenCompraParserTest extends TestCase
 
     public function test_lee_numero_de_15_digitos_sala_fechas_lineas_y_total(): void
     {
-        $datos = (new OrdenCompraParser)->desdeTexto(self::texto('261102320017265'));
+        $datos = (new OrdenCompraParser)->desdeTexto(self::texto('261109320017265'));
 
-        $this->assertSame('261102320017265', $datos['numero']);
-        $this->assertSame('0232', $datos['sala_codigo']);
+        $this->assertSame('261109320017265', $datos['numero']);
+        $this->assertSame('0932', $datos['sala_codigo']);
         $this->assertSame('2026-11-05', $datos['fecha_creacion']);
         $this->assertSame('2026-11-07', $datos['fecha_despacho']);
         $this->assertSame('leida', $datos['estado']);
@@ -113,13 +113,13 @@ class OrdenCompraParserTest extends TestCase
     {
         $parser = new OrdenCompraParser;
 
-        $this->assertSame('2611023200172', $parser->desdeTexto(self::texto('2611023200172'))['numero']);
-        $this->assertSame('26110232001726', $parser->desdeTexto(self::texto('26110232001726'))['numero']);
+        $this->assertSame('2611093200172', $parser->desdeTexto(self::texto('2611093200172'))['numero']);
+        $this->assertSame('26110932001726', $parser->desdeTexto(self::texto('26110932001726'))['numero']);
     }
 
     public function test_el_total_impreso_manda_sobre_la_suma(): void
     {
-        $datos = (new OrdenCompraParser)->desdeTexto(self::texto('261102320017265')."\nTotal: 1,025.88\n");
+        $datos = (new OrdenCompraParser)->desdeTexto(self::texto('261109320017265')."\nTotal: 1,025.88\n");
 
         $this->assertSame('1025.88', $datos['total']);
     }
@@ -127,13 +127,13 @@ class OrdenCompraParserTest extends TestCase
     public function test_tolera_otro_orden_y_otros_espacios(): void
     {
         // Como lo puede sacar smalot: la etiqueta separada del número y las columnas con tabuladores.
-        $texto = "Entrega en:0045 -  SALA DE PRUEBA SUR\tDespacho:\t08/11/2026\nOrden de Compra\nCreación:\t06/11/2026\n"
-            ."EDI 2611004500123\n0\t7400000000017\tDULCE DE PRUEBA\t3\t3\t1.0400\t0.0000\t0.4056\t3.1200\n";
+        $texto = "Entrega en:0945 -  SALA DE PRUEBA SUR\tDespacho:\t08/11/2026\nOrden de Compra\nCreación:\t06/11/2026\n"
+            ."EDI 2611094500123\n0\t7400000000017\tDULCE DE PRUEBA\t3\t3\t1.0400\t0.0000\t0.4056\t3.1200\n";
 
         $datos = (new OrdenCompraParser)->desdeTexto($texto);
 
-        $this->assertSame('2611004500123', $datos['numero']);
-        $this->assertSame('0045', $datos['sala_codigo']);
+        $this->assertSame('2611094500123', $datos['numero']);
+        $this->assertSame('0945', $datos['sala_codigo']);
         $this->assertSame('2026-11-06', $datos['fecha_creacion']);
         $this->assertSame('2026-11-08', $datos['fecha_despacho']);
         $this->assertSame('3.12', $datos['total']);
@@ -141,15 +141,15 @@ class OrdenCompraParserTest extends TestCase
 
     public function test_sin_entrega_en_la_sala_sale_del_numero(): void
     {
-        $texto = str_replace('Entrega en: 0232 - SALA DE PRUEBA NORTE', 'SALA DE PRUEBA NORTE', self::texto('261102320017265'));
+        $texto = str_replace('Entrega en: 0932 - SALA DE PRUEBA NORTE', 'SALA DE PRUEBA NORTE', self::texto('261109320017265'));
 
-        $this->assertSame('0232', (new OrdenCompraParser)->desdeTexto($texto)['sala_codigo']);
+        $this->assertSame('0932', (new OrdenCompraParser)->desdeTexto($texto)['sala_codigo']);
     }
 
     public function test_no_confunde_codigos_de_barras_con_el_numero(): void
     {
         // Sin la etiqueta junto al número, los códigos de 13 dígitos de productos y cliente no cuentan.
-        $texto = str_replace('Orden de Compra # 261102320017265 EDI', 'Orden de Compra', self::texto('261102320017265'));
+        $texto = str_replace('Orden de Compra # 261109320017265 EDI', 'Orden de Compra', self::texto('261109320017265'));
 
         $datos = (new OrdenCompraParser)->desdeTexto($texto);
 
@@ -173,8 +173,8 @@ class OrdenCompraParserTest extends TestCase
     {
         $datos = (new OrdenCompraParser)->desdeTexto(self::textoEdi());
 
-        $this->assertSame('26110317008136', $datos['numero']);
-        $this->assertSame('0317', $datos['sala_codigo']);
+        $this->assertSame('26110917008136', $datos['numero']);
+        $this->assertSame('0917', $datos['sala_codigo']);
         // La fecha de emisión del encabezado, no la de entrega ni la de cancelación.
         $this->assertSame('2026-11-04', $datos['fecha_creacion']);
         $this->assertSame('2026-11-06', $datos['fecha_despacho']);
@@ -192,15 +192,15 @@ class OrdenCompraParserTest extends TestCase
     public function test_formato_del_edi_con_la_sala_en_una_linea_y_el_operador_con_tabulador(): void
     {
         $datos = (new OrdenCompraParser)->desdeTexto(self::textoEdi(
-            numero: '2611004500777',
-            sala: "\t0045 SALA DE PRUEBA SUR",
+            numero: '2611094500777',
+            sala: "\t0945 SALA DE PRUEBA SUR",
             lineas: array_slice(self::LINEAS_EDI, 0, 2),
             operador: "OPER0451\tOPERADOR DE PRUEBA SUR",
             descuento: '1.01',
         ));
 
-        $this->assertSame('2611004500777', $datos['numero']);
-        $this->assertSame('0045', $datos['sala_codigo']);
+        $this->assertSame('2611094500777', $datos['numero']);
+        $this->assertSame('0945', $datos['sala_codigo']);
         $this->assertCount(2, $datos['lineas']);
         $this->assertSame('CARAMELO DE PRUEBA DOS', $datos['lineas'][1]['articulo']);
         $this->assertSame('5.22', $datos['lineas'][1]['total']);
@@ -215,7 +215,7 @@ class OrdenCompraParserTest extends TestCase
         $sinNumero = $parser->desdeTexto(self::textoEdi(numero: ''));
         $this->assertNull($sinNumero['numero']);
         $this->assertSame('sin_leer', $sinNumero['estado']);
-        $this->assertSame('0317', $sinNumero['sala_codigo']);
+        $this->assertSame('0917', $sinNumero['sala_codigo']);
         $this->assertCount(10, $sinNumero['lineas']);
 
         // Tampoco sin la sala del encabezado, aunque un código tenga «0» donde iría la sala.
@@ -228,9 +228,9 @@ class OrdenCompraParserTest extends TestCase
 
         // Ni uno con la sala y un mes válidos pero de otro año (7410 = octubre de 2074):
         // tiene que ir a no más de un mes de la fecha del encabezado.
-        $this->assertNull($parser->desdeTexto(self::textoEdi(numero: '74100317008136'))['numero']);
-        $this->assertNull($parser->desdeTexto(self::textoEdi(numero: '26090317008136'))['numero']);
-        $this->assertSame('26100317008136', $parser->desdeTexto(self::textoEdi(numero: '26100317008136'))['numero']);
+        $this->assertNull($parser->desdeTexto(self::textoEdi(numero: '74100917008136'))['numero']);
+        $this->assertNull($parser->desdeTexto(self::textoEdi(numero: '26090917008136'))['numero']);
+        $this->assertSame('26100917008136', $parser->desdeTexto(self::textoEdi(numero: '26100917008136'))['numero']);
     }
 
     public function test_el_numero_con_etiqueta_pasa_por_los_mismos_controles(): void
@@ -238,12 +238,12 @@ class OrdenCompraParserTest extends TestCase
         $parser = new OrdenCompraParser;
 
         // Con etiqueta, pero de otra sala que «Entrega en»: no se toma.
-        $otraSala = str_replace('Orden de Compra # 261102320017265', 'Orden de Compra # 261109990017265', self::texto('261102320017265'));
+        $otraSala = str_replace('Orden de Compra # 261109320017265', 'Orden de Compra # 261109990017265', self::texto('261109320017265'));
         $this->assertNull($parser->desdeTexto($otraSala)['numero']);
 
         // Con etiqueta, pero es un código de barras de las líneas: sigue con el suelto del pie.
         $codigo = str_replace("1/\n", "Orden de Compra # 7410020300015\n1/\n", self::textoEdi());
-        $this->assertSame('26110317008136', $parser->desdeTexto($codigo)['numero']);
+        $this->assertSame('26110917008136', $parser->desdeTexto($codigo)['numero']);
     }
 
     public function test_si_los_bloques_no_cuadran_no_inventa_lineas(): void
@@ -254,8 +254,8 @@ class OrdenCompraParserTest extends TestCase
 
         $this->assertNull($datos['lineas']);
         $this->assertNull($datos['total']);
-        $this->assertSame('26110317008136', $datos['numero']);
-        $this->assertSame('0317', $datos['sala_codigo']);
+        $this->assertSame('26110917008136', $datos['numero']);
+        $this->assertSame('0917', $datos['sala_codigo']);
         $this->assertSame('2026-11-04', $datos['fecha_creacion']);
         $this->assertSame('2026-11-06', $datos['fecha_despacho']);
         $this->assertSame('leida', $datos['estado']);
@@ -268,7 +268,7 @@ class OrdenCompraParserTest extends TestCase
         $sinCantidad = (new OrdenCompraParser)->desdeTexto(preg_replace('/^ 20\.000\n/m', '', self::textoEdi(), 1));
         $this->assertNull($sinCantidad['lineas']);
         $this->assertNull($sinCantidad['total']);
-        $this->assertSame('26110317008136', $sinCantidad['numero']);
+        $this->assertSame('26110917008136', $sinCantidad['numero']);
     }
 
     public function test_si_el_descuento_general_no_cuadra_con_la_suma_no_hay_lineas_ni_total(): void
@@ -278,8 +278,8 @@ class OrdenCompraParserTest extends TestCase
 
         $this->assertNull($datos['lineas']);
         $this->assertNull($datos['total']);
-        $this->assertSame('26110317008136', $datos['numero']);
-        $this->assertSame('0317', $datos['sala_codigo']);
+        $this->assertSame('26110917008136', $datos['numero']);
+        $this->assertSame('0917', $datos['sala_codigo']);
         $this->assertSame('leida', $datos['estado']);
     }
 
@@ -289,29 +289,29 @@ class OrdenCompraParserTest extends TestCase
 
         $this->assertNull($datos['lineas']);
         $this->assertNull($datos['total']);
-        $this->assertSame('26110317008136', $datos['numero']);
-        $this->assertSame('0317', $datos['sala_codigo']);
+        $this->assertSame('26110917008136', $datos['numero']);
+        $this->assertSame('0917', $datos['sala_codigo']);
     }
 
     public function test_la_sala_solo_sale_de_las_lineas_despues_de_numero(): void
     {
-        // Sin sala después de «Número:», una descripción «0250 …» y una nota «0800 …» no
+        // Sin sala después de «Número:», una descripción «0950 …» y una nota «0800 …» no
         // cuentan: la sala sale del número.
         $lineas = self::LINEAS_EDI;
-        $lineas[2][1] = '0250 TURRON DE PRUEBA';
+        $lineas[2][1] = '0950 TURRON DE PRUEBA';
         $texto = str_replace("Nota:\n", "Nota:\n0800 ENTREGAR ANTES DE LAS 9\n", self::textoEdi(sala: 'SALA SIN CODIGO', lineas: $lineas));
 
         $datos = (new OrdenCompraParser)->desdeTexto($texto);
 
-        $this->assertSame('0317', $datos['sala_codigo']);
-        $this->assertSame('26110317008136', $datos['numero']);
-        $this->assertSame('0250 TURRON DE PRUEBA', $datos['lineas'][2]['articulo']);
+        $this->assertSame('0917', $datos['sala_codigo']);
+        $this->assertSame('26110917008136', $datos['numero']);
+        $this->assertSame('0950 TURRON DE PRUEBA', $datos['lineas'][2]['articulo']);
     }
 
     public function test_un_total_en_una_descripcion_no_es_el_total(): void
     {
         // Por filas: el «Total» impreso tiene que empezar la línea y llevar «:».
-        $filas = str_replace('CARAMELO DE PRUEBA 12 UN', 'LIMPIADOR TOTAL 2.50', self::texto('261102320017265'));
+        $filas = str_replace('CARAMELO DE PRUEBA 12 UN', 'LIMPIADOR TOTAL 2.50', self::texto('261109320017265'));
         $this->assertSame('22.90', (new OrdenCompraParser)->desdeTexto($filas)['total']);
 
         // Por columnas ni se busca: manda la suma.
@@ -322,10 +322,10 @@ class OrdenCompraParserTest extends TestCase
 
     public function test_lee_un_pdf_armado_con_dompdf(): void
     {
-        $datos = (new OrdenCompraParser)->desdePdf(self::pdf(self::texto('26110232001726')));
+        $datos = (new OrdenCompraParser)->desdePdf(self::pdf(self::texto('26110932001726')));
 
-        $this->assertSame('26110232001726', $datos['numero']);
-        $this->assertSame('0232', $datos['sala_codigo']);
+        $this->assertSame('26110932001726', $datos['numero']);
+        $this->assertSame('0932', $datos['sala_codigo']);
         $this->assertSame('2026-11-05', $datos['fecha_creacion']);
         $this->assertSame('leida', $datos['estado']);
     }

@@ -31,11 +31,10 @@ use Tests\TestCase;
  * FALTANTE DE ENTREGA: la modalidad interna que la pantalla agrupa con la devolución y que
  * el perfil del cliente nunca declara por separado.
  *
- * EL CASO REAL que obligó a esto es el albarán de crédito
- * `26-08-0207-00-003874-AC04-0001.PDF` de Calleja: sala 0207 (Santa Rosa de Lima), albarán
- * AC04 número 3874 del 27/08/2026, contra el CCF DTE-03-M001P002-000000000090059. Un solo
- * renglón —Producto de ejemplo 4, facturado 10, recibido 9, una unidad de diferencia— con
- * costo proveedor $0.9800, y el papel imprime:
+ * EL CASO que obligó a esto es un albarán de crédito AC04 de Calleja (en estas pruebas, el
+ * inventado `26-08-0907-00-009874-AC04-0001.PDF`: sala 0907, albarán AC04 número 9874)
+ * contra un CCF de la misma sala. Un solo renglón —Producto de ejemplo 4, facturado 10,
+ * recibido 9, una unidad de diferencia— con costo proveedor $0.9800, y el papel imprime:
  *
  *     Gravado 0.98 · Exento 0.00 · I.V.A 0.13 · TOTAL 1.11
  *     Descuentos Generales: Monetario 0.00 · Porcentaje 0
@@ -195,19 +194,19 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
     // ============================================================ 1. el cálculo
 
     /**
-     * DORADA · el albarán AC04 3874 real, capturado como FALTANTE DE ENTREGA.
+     * DORADA · el albarán AC04 9874 del caso, capturado como FALTANTE DE ENTREGA.
      *
      * Una unidad a $0.98: gravado 0.98, descuento global 0.00 —el albarán imprime
      * «Porcentaje 0» y el costo proveedor ya trae aplicados todos los descuentos—, IVA 0.13
      * y total 1.11. Antes de la corrección salía 0.93 + 0.12 = 1.05, porque el faltante no
      * encontraba la regla declarada para su modalidad operativa y heredaba el 5 % del CCF.
      */
-    public function test_dorada_faltante_reproduce_el_albaran_ac04_3874(): void
+    public function test_dorada_faltante_reproduce_el_albaran_ac04_9874(): void
     {
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0207', 'Súper Selectos Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
 
         $producto = $this->producto(0.98, 'Producto de ejemplo 4');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 10]]);
@@ -241,7 +240,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
 
         $producto = $this->producto(0.98, 'Producto de ejemplo 4');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 10]]);
@@ -271,7 +270,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
     }
 
     /**
-     * La AVERÍA no se movió: sigue heredando el 5 % del CCF. Reproduce el AC02 real
+     * La AVERÍA no se movió: sigue heredando el 5 % del CCF. Reproduce un AC02 de avería
      * (0.90 + 0.95 + 1.04 = 2.89 bruto · descuento 0.14 · gravado neto 2.75 · IVA 0.36 ·
      * total 3.11), con el mismo perfil que ahora resuelve el faltante por hermandad.
      */
@@ -280,7 +279,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0045', 'Sonsonate II');
+        $sala = $this->sala($cliente, '0945', 'Sala de prueba Occidente');
 
         $uno = $this->producto(0.90, 'Producto de ejemplo 1');
         $dos = $this->producto(0.95, 'Producto de ejemplo 2');
@@ -322,7 +321,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         ]);
         app(PerfilDocumentoResolver::class)->olvidar();
 
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $producto = $this->producto(1.04, 'Producto de ejemplo 3');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 20]]);
         $linea = $ccf->lineas()->firstOrFail();
@@ -364,7 +363,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         ]);
         app(PerfilDocumentoResolver::class)->olvidar();
 
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(1.04), 20]]);
 
         $nc = $this->ncDesdeCcf($ccf, 'otro_ajuste');
@@ -409,7 +408,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         ]);
         app(PerfilDocumentoResolver::class)->olvidar();
 
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(1.04), 20]]);
 
         // Por la ruta que sí acepta la modalidad interna directa (documentos ya existentes).
@@ -430,7 +429,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente, exigeAlbaran: true);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(1.04), 20]]);
 
         $nc = $this->ncDesdeCcf($ccf, 'pronto_pago');
@@ -449,7 +448,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
     {
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();   // sin perfil
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
 
         $producto = $this->producto(1.04, 'Producto de ejemplo 3');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 20]]);
@@ -476,7 +475,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
 
         $producto = $this->producto(0.98, 'Producto de ejemplo 4');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 10]]);
@@ -513,24 +512,24 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
         $this->actingAs($this->usuario())
-            ->post(route('facturacion.albaran.store', $nc), ['numero' => 'AC02/0207/00/3874'])
+            ->post(route('facturacion.albaran.store', $nc), ['numero' => 'AC02/0907/00/9874'])
             ->assertSessionHasErrors('numero');
         $this->assertNull($nc->refresh()->albaran);
 
         // Y el número SUELTO se completa con el AC04 del perfil, sin escribirlo.
         $this->actingAs($this->usuario())
-            ->post(route('facturacion.albaran.store', $nc), ['numero' => '3874'])
+            ->post(route('facturacion.albaran.store', $nc), ['numero' => '9874'])
             ->assertRedirect()->assertSessionHasNoErrors();
 
         $albaran = $nc->refresh()->albaran;
         $this->assertSame('AC04', $albaran->tipo_codigo);
-        $this->assertSame('0207', $albaran->sala_codigo);
-        $this->assertSame('3874', $albaran->numero);
+        $this->assertSame('0907', $albaran->sala_codigo);
+        $this->assertSame('9874', $albaran->numero);
     }
 
     /**
@@ -543,7 +542,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente, exigeAlbaran: true);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
@@ -553,7 +552,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
 
         // Solo el número: se guarda.
         $this->actingAs($this->usuario())
-            ->post(route('facturacion.albaran.store', $nc), ['numero' => 'AC04/0207/00/3874'])
+            ->post(route('facturacion.albaran.store', $nc), ['numero' => 'AC04/0907/00/9874'])
             ->assertRedirect()->assertSessionHasNoErrors();
 
         $albaran = $nc->refresh()->albaran;
@@ -574,7 +573,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         // Completado: genera.
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0207/00/3874', 'fecha' => '2026-08-27', 'total' => 1.11,
+                'numero' => 'AC04/0907/00/9874', 'fecha' => '2026-08-27', 'total' => 1.11,
             ])->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertSame([], app(AlbaranNotaCreditoService::class)->datosObligatoriosFaltantes($nc->refresh()));
@@ -591,7 +590,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente, exigeAlbaran: true);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
@@ -611,7 +610,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
     {
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
@@ -634,18 +633,18 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0210', 'Otra sala');
+        $sala = $this->sala($cliente, '0910', 'Otra sala');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0207/00/3874',
-                'sala_codigo' => '0210',           // la que la pantalla trajo sugerida
+                'numero' => 'AC04/0907/00/9874',
+                'sala_codigo' => '0910',           // la que la pantalla trajo sugerida
                 'fecha' => '2026-08-27', 'total' => 1.11,
             ])->assertRedirect()->assertSessionHasNoErrors();
 
-        $this->assertSame('0207', $nc->refresh()->albaran->sala_codigo);
+        $this->assertSame('0907', $nc->refresh()->albaran->sala_codigo);
     }
 
     /** El formulario del albarán muestra los CINCO datos, con lo conocido ya puesto. */
@@ -654,7 +653,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente, exigeAlbaran: true);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
@@ -669,7 +668,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
             // Tipo y sala vienen puestos: son lo único que el sistema ya sabe.
             ->assertSee('name="tipo_codigo" type="text" readonly maxlength="10"', false)
             ->assertSee('value="AC04"', false)
-            ->assertSee('value="0207"', false)
+            ->assertSee('value="0907"', false)
             // Y se dice que no se puede generar todavía, con el detalle de qué falta.
             ->assertSee('No se puede generar todavía', false);
     }
@@ -686,15 +685,15 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
         $linea = $ccf->lineas()->firstOrFail();
 
-        // Albarán del caso real: $1.11, que es lo que vale UNA unidad.
+        // Albarán por $1.11, que es lo que vale UNA unidad.
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0207/00/3874', 'fecha' => '2026-08-27', 'total' => 1.11,
+                'numero' => 'AC04/0907/00/9874', 'fecha' => '2026-08-27', 'total' => 1.11,
             ])->assertSessionHasNoErrors();
 
         // Ruta `acreditar.cantidad`: la IDEMPOTENTE, que es la que usa el editor
@@ -731,7 +730,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
@@ -741,7 +740,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
 
         $r = $this->actingAs($this->usuario())
             ->postJson(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0207/00/3874', 'fecha' => '2026-08-27', 'total' => 1.11,
+                'numero' => 'AC04/0907/00/9874', 'fecha' => '2026-08-27', 'total' => 1.11,
             ])->assertOk()->assertJson(['ok' => true]);
 
         $this->assertStringContainsString('albaran-nc-panel', $r->json('albaran_html'));
@@ -759,12 +758,12 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
         $r = $this->actingAs($this->usuario())
-            ->postJson(route('facturacion.albaran.store', $nc), ['numero' => 'AC02/0207/00/3874'])
+            ->postJson(route('facturacion.albaran.store', $nc), ['numero' => 'AC02/0907/00/9874'])
             ->assertStatus(422)
             ->assertJson(['ok' => false]);
 
@@ -789,7 +788,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
     {
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ajeno = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
 
         // Mismo caso que en la instalación real: aceptado de verdad, pero de un ambiente
@@ -818,7 +817,7 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
     {
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
 
         $r = $this->actingAs($this->usuario())
@@ -842,13 +841,13 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();
         $this->perfilComoElReal($cliente);
-        $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
+        $sala = $this->sala($cliente, '0907', 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$this->producto(0.98), 10]]);
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0207/00/3874', 'fecha' => '2026-08-27', 'total' => 1.11,
+                'numero' => 'AC04/0907/00/9874', 'fecha' => '2026-08-27', 'total' => 1.11,
             ])->assertSessionHasNoErrors();
 
         $r = $this->actingAs($this->usuario())

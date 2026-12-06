@@ -57,8 +57,8 @@ class AlbaranPersistidorTest extends TestCase
     public function test_registrar_dos_veces_el_mismo_numero_y_oc_no_duplica(): void
     {
         $datos = [
-            'numero_albaran' => 'AC01/0236/00/6359',
-            'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359',
+            'numero_orden_compra' => '26060936907318',
             'monto_albaran' => 250.75,
             'fecha_albaran' => '14/07/2026',
         ];
@@ -76,32 +76,32 @@ class AlbaranPersistidorTest extends TestCase
     {
         // El mismo albarán escrito con espacios y con el "/año" pegado es UNO solo.
         $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236 /00 /6359', 'numero_orden_compra' => 'OC-1',
+            'numero_albaran' => 'AC01/0936 /00 /9359', 'numero_orden_compra' => 'OC-1',
         ], 'gmail');
         $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236/00/6359/26', 'numero_orden_compra' => 'OC-1',
+            'numero_albaran' => 'AC01/0936/00/9359/26', 'numero_orden_compra' => 'OC-1',
         ], 'gmail');
 
         $this->assertSame(1, PpqAlbaran::count());
-        $this->assertSame('AC01/0236/00/6359', PpqAlbaran::sole()->numero_albaran);
+        $this->assertSame('AC01/0936/00/9359', PpqAlbaran::sole()->numero_albaran);
     }
 
     public function test_autocorrige_monto_null_pero_no_pisa_uno_bueno(): void
     {
         $sinMonto = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0230/00/2878', 'numero_orden_compra' => '26050230002658',
+            'numero_albaran' => 'AC01/0930/00/9878', 'numero_orden_compra' => '26050930902658',
             'monto_albaran' => null, 'origen' => 'gmail',
         ]);
 
         $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0230/00/2878', 'numero_orden_compra' => '26050230002658',
+            'numero_albaran' => 'AC01/0930/00/9878', 'numero_orden_compra' => '26050930902658',
             'monto_albaran' => 138.87,
         ], 'gmail');
         $this->assertSame('138.87', (string) $sinMonto->refresh()->monto_albaran);
 
         // Un reparseo posterior con otro valor NO lo pisa.
         $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0230/00/2878', 'numero_orden_compra' => '26050230002658',
+            'numero_albaran' => 'AC01/0930/00/9878', 'numero_orden_compra' => '26050930902658',
             'monto_albaran' => 999.99,
         ], 'gmail');
         $this->assertSame('138.87', (string) $sinMonto->refresh()->monto_albaran);
@@ -111,22 +111,22 @@ class AlbaranPersistidorTest extends TestCase
 
     public function test_sala_se_resuelve_por_codigo_de_cliente_sucursales(): void
     {
-        $sucursal = $this->sala('0236', 'Súper Selectos Santa Elena');
+        $sucursal = $this->sala('0936', 'Sala de prueba Norte');
 
         $albaran = $this->persistidor()->registrarConSala([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'gmail');
 
-        $this->assertSame('0236', $albaran->sala_codigo);
+        $this->assertSame('0936', $albaran->sala_codigo);
         $this->assertSame($sucursal->id, $albaran->cliente_sucursal_id);
     }
 
     public function test_codigo_guardado_sin_cero_inicial_igual_resuelve(): void
     {
-        $sucursal = $this->sala('230', 'Súper Selectos La Unión');
+        $sucursal = $this->sala('930', 'Sala de prueba Oriente');
 
         $albaran = $this->persistidor()->registrarConSala([
-            'numero_albaran' => 'AC01/0230/00/2878', 'numero_orden_compra' => '26050230002658',
+            'numero_albaran' => 'AC01/0930/00/9878', 'numero_orden_compra' => '26050930902658',
         ], 'gmail');
 
         $this->assertSame($sucursal->id, $albaran->cliente_sucursal_id);
@@ -136,27 +136,27 @@ class AlbaranPersistidorTest extends TestCase
     {
         // La sala NO está en cliente_sucursales pero sí en el mapa auxiliar de PPQ:
         // se conoce el nombre, pero NO hay vínculo fiscal (cliente_sucursal_id null).
-        PpqSala::recordar('0260', 'Súper Selectos Escalón', 'ccf_json');
+        PpqSala::recordar('0960', 'Sala de prueba Lago', 'ccf_json');
 
         $albaran = $this->persistidor()->registrarConSala([
-            'numero_albaran' => 'AC01/0260/00/1111', 'numero_orden_compra' => '2606026003857',
+            'numero_albaran' => 'AC01/0960/00/1111', 'numero_orden_compra' => '2606096093857',
         ], 'gmail');
 
-        $this->assertSame('0260', $albaran->sala_codigo);
+        $this->assertSame('0960', $albaran->sala_codigo);
         $this->assertNull($albaran->cliente_sucursal_id);
 
-        $resolucion = app(SalaSucursalResolver::class)->resolver('0260');
+        $resolucion = app(SalaSucursalResolver::class)->resolver('0960');
         $this->assertSame(SalaSucursalResolver::FUENTE_MAPA, $resolucion['fuente']);
-        $this->assertSame('Súper Selectos Escalón', $resolucion['nombre']);
+        $this->assertSame('Sala de prueba Lago', $resolucion['nombre']);
         $this->assertFalse($resolucion['excepcion']); // el fallback resolvió: no es excepción
     }
 
     public function test_cliente_sucursales_gana_sobre_ppq_salas(): void
     {
-        $sucursal = $this->sala('0236', 'Nombre Fiscal');
-        PpqSala::recordar('0236', 'Nombre Del Mapa', 'ccf_json');
+        $sucursal = $this->sala('0936', 'Nombre Fiscal');
+        PpqSala::recordar('0936', 'Nombre Del Mapa', 'ccf_json');
 
-        $resolucion = app(SalaSucursalResolver::class)->resolver('0236');
+        $resolucion = app(SalaSucursalResolver::class)->resolver('0936');
 
         $this->assertSame(SalaSucursalResolver::FUENTE_SUCURSAL, $resolucion['fuente']);
         $this->assertSame('Nombre Fiscal', $resolucion['nombre']);
@@ -187,11 +187,11 @@ class AlbaranPersistidorTest extends TestCase
 
     public function test_scope_sala_sin_resolver_excluye_las_resueltas(): void
     {
-        $this->sala('0236', 'Con sucursal');
-        PpqSala::recordar('0260', 'Solo en el mapa', 'ccf_json');
+        $this->sala('0936', 'Con sucursal');
+        PpqSala::recordar('0960', 'Solo en el mapa', 'ccf_json');
 
-        $conSucursal = $this->persistidor()->registrarConSala(['numero_albaran' => 'AC01/0236/00/1', 'numero_orden_compra' => '26060236000001'], 'gmail');
-        $soloMapa = $this->persistidor()->registrarConSala(['numero_albaran' => 'AC01/0260/00/2', 'numero_orden_compra' => '26060260000002'], 'gmail');
+        $conSucursal = $this->persistidor()->registrarConSala(['numero_albaran' => 'AC01/0936/00/1', 'numero_orden_compra' => '26060936000001'], 'gmail');
+        $soloMapa = $this->persistidor()->registrarConSala(['numero_albaran' => 'AC01/0960/00/2', 'numero_orden_compra' => '26060960000002'], 'gmail');
         $desconocida = $this->persistidor()->registrarConSala(['numero_albaran' => 'AC01/0999/00/3', 'numero_orden_compra' => '26060999000003'], 'gmail');
 
         $excepciones = PpqAlbaran::salaSinResolver()->pluck('id')->all();
@@ -205,25 +205,25 @@ class AlbaranPersistidorTest extends TestCase
     {
         // Sin OC parseable, la sala se deriva del 2º segmento del número de Calleja.
         $albaran = $this->persistidor()->registrarConSala([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => null,
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => null,
         ], 'gmail');
 
-        $this->assertSame('0236', $albaran->sala_codigo);
+        $this->assertSame('0936', $albaran->sala_codigo);
     }
 
     public function test_no_pisa_un_vinculo_de_sucursal_ya_establecido(): void
     {
         $corregida = $this->sala('0111', 'Corregida a mano');
-        $otra = $this->sala('0236', 'La del código');
+        $otra = $this->sala('0936', 'La del código');
 
         // Alguien ya corrigió el vínculo a mano hacia otra sucursal.
         $existente = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
             'origen' => 'gmail', 'cliente_sucursal_id' => $corregida->id,
         ]);
 
         $this->persistidor()->registrarConSala([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'gmail');
 
         $this->assertSame($corregida->id, $existente->refresh()->cliente_sucursal_id);
@@ -235,13 +235,13 @@ class AlbaranPersistidorTest extends TestCase
     public function test_registrar_un_albaran_dado_de_baja_lanza_error_controlado(): void
     {
         $borrado = $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'manual');
         $borrado->delete();
 
         try {
             $this->persistidor()->registrar([
-                'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+                'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
             ], 'manual');
             $this->fail('Se esperaba AlbaranDadoDeBajaException.');
         } catch (AlbaranDadoDeBajaException $e) {
@@ -258,13 +258,13 @@ class AlbaranPersistidorTest extends TestCase
     public function test_la_via_automatica_tambien_corta_ante_un_albaran_dado_de_baja(): void
     {
         $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'manual')->delete();
 
         $this->expectException(AlbaranDadoDeBajaException::class);
 
         $this->persistidor()->registrarConSala([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'gmail');
     }
 
@@ -272,19 +272,19 @@ class AlbaranPersistidorTest extends TestCase
     {
         // Con OC nula el índice único no protege (los NULL no colisionan en SQL), así que
         // el guard tiene que encontrarlo igual por la consulta.
-        $this->persistidor()->registrar(['numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => null], 'manual')->delete();
+        $this->persistidor()->registrar(['numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => null], 'manual')->delete();
 
         $this->expectException(AlbaranDadoDeBajaException::class);
 
-        $this->persistidor()->registrar(['numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => null], 'manual');
+        $this->persistidor()->registrar(['numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => null], 'manual');
     }
 
     public function test_una_baja_de_otra_oc_no_bloquea_el_alta(): void
     {
         // La identidad es número + OC: una baja de OTRA OC no debe frenar este alta.
-        $this->persistidor()->registrar(['numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => 'OC-A'], 'manual')->delete();
+        $this->persistidor()->registrar(['numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => 'OC-A'], 'manual')->delete();
 
-        $nuevo = $this->persistidor()->registrar(['numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => 'OC-B'], 'manual');
+        $nuevo = $this->persistidor()->registrar(['numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => 'OC-B'], 'manual');
 
         $this->assertTrue($nuevo->exists);
         $this->assertSame(1, PpqAlbaran::count());
@@ -296,10 +296,10 @@ class AlbaranPersistidorTest extends TestCase
     {
         // La sucursal existe y el código sale limpio de la OC: la automática la
         // vincularía. Por registrar() (la vía de la pantalla) el vínculo FISCAL no se toca.
-        $sucursal = $this->sala('0236', 'Súper Selectos Santa Elena');
+        $sucursal = $this->sala('0936', 'Sala de prueba Norte');
 
         $albaran = $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'manual');
 
         $this->assertNull($albaran->cliente_sucursal_id);
@@ -312,7 +312,7 @@ class AlbaranPersistidorTest extends TestCase
 
         // `sala_codigo` sí queda, pero NO lo puso el persistidor: lo deriva de la OC el
         // hook `saving` del modelo, que es independiente de esta vía.
-        $this->assertSame('0236', $albaran->sala_codigo);
+        $this->assertSame('0936', $albaran->sala_codigo);
     }
 
     public function test_sin_oc_el_alta_manual_ni_siquiera_deriva_el_codigo_de_sala(): void
@@ -320,10 +320,10 @@ class AlbaranPersistidorTest extends TestCase
         // Sin OC el hook del modelo no tiene de dónde derivar, y el fallback por número de
         // albarán vive en el persistidor: es exclusivo de la vía automática. La fila queda
         // sin sala de ningún tipo.
-        $this->sala('0236', 'Súper Selectos Santa Elena');
+        $this->sala('0936', 'Sala de prueba Norte');
 
         $albaran = $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => null,
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => null,
         ], 'manual');
 
         $this->assertNull($albaran->sala_codigo);
@@ -335,10 +335,10 @@ class AlbaranPersistidorTest extends TestCase
         // `origen` describe de dónde salieron los datos, NO la vía: la pantalla registra
         // con 'gmail' cuando el albarán vino de un correo. La sucursal igual queda sin
         // vincular, porque lo que decide es el método llamado.
-        $this->sala('0236', 'Súper Selectos Santa Elena');
+        $this->sala('0936', 'Sala de prueba Norte');
 
         $albaran = $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'gmail');
 
         $this->assertNull($albaran->cliente_sucursal_id);
@@ -346,16 +346,16 @@ class AlbaranPersistidorTest extends TestCase
 
     public function test_el_alta_manual_no_completa_la_sucursal_de_un_albaran_ya_existente(): void
     {
-        $this->sala('0236', 'Súper Selectos Santa Elena');
+        $this->sala('0936', 'Sala de prueba Norte');
 
         $existente = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
             'monto_albaran' => null, 'origen' => 'gmail',
         ]);
 
         // Reusar la fila desde la pantalla sí autocorrige el monto, pero no la sucursal.
         $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
             'monto_albaran' => 100.00,
         ], 'manual');
 
@@ -368,20 +368,20 @@ class AlbaranPersistidorTest extends TestCase
     {
         // Las dos vías conviven sobre la MISMA fila: la pantalla la crea sin sala y la
         // corrida automática posterior la completa, sin duplicar.
-        $sucursal = $this->sala('0236', 'Súper Selectos Santa Elena');
+        $sucursal = $this->sala('0936', 'Sala de prueba Norte');
 
         $manual = $this->persistidor()->registrar([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'manual');
         $this->assertNull($manual->cliente_sucursal_id);
 
         $sincronizado = $this->persistidor()->registrarConSala([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
         ], 'gmail');
 
         $this->assertSame($manual->id, $sincronizado->id);
         $this->assertSame(1, PpqAlbaran::count());
-        $this->assertSame('0236', $manual->refresh()->sala_codigo);
+        $this->assertSame('0936', $manual->refresh()->sala_codigo);
         $this->assertSame($sucursal->id, $manual->cliente_sucursal_id);
     }
 }

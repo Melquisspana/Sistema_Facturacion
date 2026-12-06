@@ -20,7 +20,7 @@ class ImportadorSalas
         'nombre_de_sucursal' => 'nombre',
         'sucursal' => 'nombre',
         'nombre' => 'nombre',
-        // Código de sala de 4 dígitos de Calleja (0230). Opcional.
+        // Código de sala de 4 dígitos de Calleja (0930). Opcional.
         'codigo' => 'codigo',
         'codigo_de_sala' => 'codigo',
         'codigo_sala' => 'codigo',
@@ -136,7 +136,7 @@ class ImportadorSalas
         return $resultado;
     }
 
-    /** Código de sala: dígitos a 4 con cero inicial (230→0230); vacío → null. */
+    /** Código de sala: dígitos a 4 con cero inicial (930→0930); vacío → null. */
     private function normalizarCodigo(?string $valor): ?string
     {
         $valor = trim((string) $valor);

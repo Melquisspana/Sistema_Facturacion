@@ -185,46 +185,46 @@ class CatalogoExportacionTest extends TestCase
 
     public function test_al_crear_el_producto_se_eligen_sus_clientes_y_precios(): void
     {
-        $carolinas = $this->clienteExportacion('IMPORTADOR NORTE LLC');
-        $diamond = $this->clienteExportacion('IMPORTADOR ESTE INC.');
-        $solfi = $this->clienteExportacion('PROVEEDOR ALFA INC');
+        $clienteAlfa = $this->clienteExportacion('IMPORTADOR NORTE LLC');
+        $clienteBeta = $this->clienteExportacion('IMPORTADOR ESTE INC.');
+        $clienteGama = $this->clienteExportacion('PROVEEDOR ALFA INC');
 
         $this->actingAs($this->usuario())
             ->post(route('productos.exportacion.store'), $this->nuevo(['clientes' => [
-                $carolinas->id => ['activo' => 1, 'precio' => 140],
-                $diamond->id => ['activo' => 1, 'precio' => ''],   // vacío = precio base
-                $solfi->id => ['precio' => 999],                  // sin marcar: no se asigna
+                $clienteAlfa->id => ['activo' => 1, 'precio' => 140],
+                $clienteBeta->id => ['activo' => 1, 'precio' => ''],   // vacío = precio base
+                $clienteGama->id => ['precio' => 999],                  // sin marcar: no se asigna
             ]]))
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
         $precios = ExportacionClienteProducto::where('exportacion_producto_id', ExportacionProducto::sole()->id)
             ->pluck('precio_caja', 'exportacion_cliente_id');
-        $this->assertSame(['140.00', '136.80'], [$precios[$carolinas->id], $precios[$diamond->id]]);
-        $this->assertFalse($precios->has($solfi->id));
+        $this->assertSame(['140.00', '136.80'], [$precios[$clienteAlfa->id], $precios[$clienteBeta->id]]);
+        $this->assertFalse($precios->has($clienteGama->id));
     }
 
     public function test_marcar_un_cliente_sin_precio_ni_precio_base_no_crea_nada(): void
     {
-        $carolinas = $this->clienteExportacion('IMPORTADOR NORTE LLC');
+        $clienteAlfa = $this->clienteExportacion('IMPORTADOR NORTE LLC');
 
         $this->actingAs($this->usuario())
             ->post(route('productos.exportacion.store'), $this->nuevo([
                 'precio_caja' => '',
-                'clientes' => [$carolinas->id => ['activo' => 1, 'precio' => '']],
+                'clientes' => [$clienteAlfa->id => ['activo' => 1, 'precio' => '']],
             ]))
-            ->assertSessionHasErrors("clientes.{$carolinas->id}.precio");
+            ->assertSessionHasErrors("clientes.{$clienteAlfa->id}.precio");
 
         $this->assertSame(0, ExportacionProductoBase::count(), 'producto y clientes van en la misma transacción');
     }
 
     public function test_desde_el_catalogo_se_asignan_cambian_y_quitan_clientes(): void
     {
-        $carolinas = $this->clienteExportacion('IMPORTADOR NORTE LLC');
-        $diamond = $this->clienteExportacion('IMPORTADOR ESTE INC.');
+        $clienteAlfa = $this->clienteExportacion('IMPORTADOR NORTE LLC');
+        $clienteBeta = $this->clienteExportacion('IMPORTADOR ESTE INC.');
         $presentacion = $this->base()->presentaciones()->sole();
         ExportacionClienteProducto::create([
-            'exportacion_cliente_id' => $diamond->id, 'exportacion_producto_id' => $presentacion->id,
+            'exportacion_cliente_id' => $clienteBeta->id, 'exportacion_producto_id' => $presentacion->id,
             'precio_caja' => 120.96, 'precio_fijado_en' => '2026-09-08', 'activo' => true,
         ]);
         $usuario = $this->usuario();
@@ -234,28 +234,28 @@ class CatalogoExportacionTest extends TestCase
 
         $this->actingAs($usuario)
             ->put(route('productos.exportacion.clientes', $presentacion), ['clientes' => [
-                $carolinas->id => ['activo' => 1, 'precio' => 136.80],
-                $diamond->id => ['precio' => 120.96],            // desmarcado
+                $clienteAlfa->id => ['activo' => 1, 'precio' => 136.80],
+                $clienteBeta->id => ['precio' => 120.96],            // desmarcado
             ]])
             ->assertRedirect()
             ->assertSessionHas('status');
 
-        $carol = ExportacionClienteProducto::where('exportacion_cliente_id', $carolinas->id)->sole();
-        $this->assertSame('136.80', $carol->precio_caja);
-        $this->assertSame(now()->toDateString(), $carol->precio_fijado_en->toDateString());
+        $asignacionAlfa = ExportacionClienteProducto::where('exportacion_cliente_id', $clienteAlfa->id)->sole();
+        $this->assertSame('136.80', $asignacionAlfa->precio_caja);
+        $this->assertSame(now()->toDateString(), $asignacionAlfa->precio_fijado_en->toDateString());
 
         // Quitar no borra: apaga la asignación y conserva el precio.
-        $diam = ExportacionClienteProducto::where('exportacion_cliente_id', $diamond->id)->sole();
-        $this->assertFalse($diam->activo);
-        $this->assertSame('120.96', $diam->precio_caja);
+        $asignacionBeta = ExportacionClienteProducto::where('exportacion_cliente_id', $clienteBeta->id)->sole();
+        $this->assertFalse($asignacionBeta->activo);
+        $this->assertSame('120.96', $asignacionBeta->precio_caja);
     }
 
     public function test_desmarcar_un_cliente_asignado_desde_el_catalogo_lo_apaga(): void
     {
-        $diamond = $this->clienteExportacion('IMPORTADOR ESTE INC.');
+        $clienteBeta = $this->clienteExportacion('IMPORTADOR ESTE INC.');
         $presentacion = $this->base()->presentaciones()->sole();
         ExportacionClienteProducto::create([
-            'exportacion_cliente_id' => $diamond->id, 'exportacion_producto_id' => $presentacion->id,
+            'exportacion_cliente_id' => $clienteBeta->id, 'exportacion_producto_id' => $presentacion->id,
             'precio_caja' => 120.96, 'precio_fijado_en' => '2026-09-08', 'activo' => true,
         ]);
         $usuario = $this->usuario();
@@ -263,18 +263,18 @@ class CatalogoExportacionTest extends TestCase
         // El navegador no envía una casilla desmarcada (ni su precio, que queda
         // deshabilitado): sin este campo oculto el cliente no llega al servidor.
         $this->actingAs($usuario)->get(route('productos.exportacion.index'))->assertOk()
-            ->assertSee('<input type="hidden" name="clientes['.$diamond->id.'][activo]" value="0">', false);
+            ->assertSee('<input type="hidden" name="clientes['.$clienteBeta->id.'][activo]" value="0">', false);
 
         $this->actingAs($usuario)
             ->put(route('productos.exportacion.clientes', $presentacion), ['clientes' => [
-                $diamond->id => ['activo' => '0'],
+                $clienteBeta->id => ['activo' => '0'],
             ]])
             ->assertRedirect()
             ->assertSessionHas('status', fn (string $m) => str_starts_with($m, 'Clientes actualizados'));
 
-        $diam = ExportacionClienteProducto::where('exportacion_cliente_id', $diamond->id)->sole();
-        $this->assertFalse($diam->activo);
-        $this->assertSame('120.96', $diam->precio_caja);
+        $asignacionBeta = ExportacionClienteProducto::where('exportacion_cliente_id', $clienteBeta->id)->sole();
+        $this->assertFalse($asignacionBeta->activo);
+        $this->assertSame('120.96', $asignacionBeta->precio_caja);
     }
 
     public function test_la_ficha_del_cliente_ya_no_asigna_productos(): void

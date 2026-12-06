@@ -390,7 +390,7 @@ class DteNotaCreditoIndependienteTest extends TestCase
     {
         $emisor = $this->emisor();
         $cliente = Cliente::factory()->contribuyente()->create();
-        $sucursal = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Selectos Santa Rosa']);
+        $sucursal = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Sala de prueba Norte']);
         $ccf = $this->ccfConOrden($emisor, 'OC-IMPRESA', $cliente, $sucursal);
 
         $nc = $this->borradores->crearNotaCredito($ccf, ['tipo' => 'pronto_pago', 'motivo' => 'Pronto pago Calleja']);
@@ -398,7 +398,7 @@ class DteNotaCreditoIndependienteTest extends TestCase
         $this->assertImprimeElPdf($nc, $this->usuario('facturacion'));
 
         $html = $this->htmlDelPdf($nc);
-        $this->assertStringContainsString('Selectos Santa Rosa', $html);  // sala
+        $this->assertStringContainsString('Sala de prueba Norte', $html);  // sala
         $this->assertStringContainsString('Pronto pago', $html);          // tipo
         $this->assertStringContainsString('Pronto pago Calleja', $html);  // motivo
         $this->assertStringContainsString('OC-IMPRESA', $html);           // orden de compra

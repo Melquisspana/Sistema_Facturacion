@@ -273,12 +273,12 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
         $this->conectarGmail();
         $sucursal = ClienteSucursal::create([
             'cliente_id' => $this->calleja()->id,
-            'nombre' => 'Súper Selectos Ilobasco',
-            'codigo' => '0232',
+            'nombre' => 'Sala de prueba Centro',
+            'codigo' => '0932',
         ]);
         $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000000987', ['cliente_sucursal_id' => $sucursal->id]);
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0232/00/7788',
+            'numero_albaran' => 'AC01/0932/00/9788',
             'numero_orden_compra' => $ccf->numero_orden_compra,
             'monto_albaran' => 113.58,
             'fecha_albaran' => now(),
@@ -290,8 +290,8 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
         $resp = $this->actingAs($this->usuario())->get(route('ppq.index', ['q' => '0987']));
 
         $resp->assertOk();
-        $resp->assertSee('Súper Selectos Ilobasco', false);   // sala, vía la sucursal local
-        $resp->assertSee('AC01/0232/00/7788', false);         // albarán, vía ppq_albaranes
+        $resp->assertSee('Sala de prueba Centro', false);   // sala, vía la sucursal local
+        $resp->assertSee('AC01/0932/00/9788', false);         // albarán, vía ppq_albaranes
         $resp->assertSee('Albarán sincronizado', false);      // y se dice de dónde salió
         $this->assertSame([], $gmail->llamadas);
     }
@@ -299,65 +299,65 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
     public function test_un_ccf_local_sin_albaran_sincronizado_busca_solo_el_ac01_en_gmail(): void
     {
         $this->conectarGmail();
-        $oc = '260600232004055';
-        $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000004055', [
+        $oc = '260600232009055';
+        $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000009055', [
             'numero_orden_compra' => $oc,
             'total_pagar' => 113.58,
         ]);
         $gmail = $this->usarGmail($this->gmailContador([], [[
-            'id' => 'albaran-4055',
-            'asunto' => 'Entrega AC01/0232/00/4055',
+            'id' => 'albaran-9055',
+            'asunto' => 'Entrega AC01/0932/00/9055',
             'fecha' => '2026-07-08',
-            'json' => $this->jsonDte('DTE-03-M001P001-000000000004055', 'GEN-4055', oc: $oc),
+            'json' => $this->jsonDte('DTE-03-M001P001-000000000009055', 'GEN-9055', oc: $oc),
         ]]));
 
-        $resp = $this->actingAs($this->usuario())->get(route('ppq.index', ['q' => '4055']));
+        $resp = $this->actingAs($this->usuario())->get(route('ppq.index', ['q' => '9055']));
 
         $resp->assertOk();
         $resp->assertSee($ccf->numero_control, false);
-        $resp->assertSee('AC01/0232/00/4055', false);
+        $resp->assertSee('AC01/0932/00/9055', false);
         $resp->assertSee('Consultado en Gmail', false);
         $resp->assertSee('El albarán faltante se buscó en Gmail', false);
-        $this->assertNotContains('buscarEnviadosDetallado:4055', $gmail->llamadas);
+        $this->assertNotContains('buscarEnviadosDetallado:9055', $gmail->llamadas);
         $this->assertContains('buscarAlbaranes:'.$oc, $gmail->llamadas);
     }
 
     public function test_el_ac01_encontrado_para_un_ccf_local_se_conserva_al_agregarlo_al_lote(): void
     {
         $this->conectarGmail();
-        $oc = '260600232004056';
-        $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000004056', [
+        $oc = '260600232009056';
+        $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000009056', [
             'numero_orden_compra' => $oc,
             'total_pagar' => 113.58,
         ]);
         $this->usarGmail($this->gmailContador([], [[
-            'id' => 'albaran-4056',
-            'asunto' => 'Entrega AC01/0232/00/4056',
+            'id' => 'albaran-9056',
+            'asunto' => 'Entrega AC01/0932/00/9056',
             'fecha' => '2026-07-08',
-            'json' => $this->jsonDte('DTE-03-M001P001-000000000004056', 'GEN-4056', oc: $oc),
+            'json' => $this->jsonDte('DTE-03-M001P001-000000000009056', 'GEN-9056', oc: $oc),
         ]]));
         $usuario = $this->usuario();
         $lote = PpqLote::create(['referencia' => 'PPQ urgente', 'fecha' => now(), 'estado' => 'borrador']);
 
-        $this->actingAs($usuario)->get(route('ppq.index', ['q' => '4056']))
+        $this->actingAs($usuario)->get(route('ppq.index', ['q' => '9056']))
             ->assertOk()
-            ->assertSee('value="albaran-4056"', false);
+            ->assertSee('value="albaran-9056"', false);
 
         $this->actingAs($usuario)->post(route('ppq.lotes.items.store', $lote), [
             'dte_id' => $ccf->id,
             'sin_albaran' => '0',
-            'numero_albaran' => 'AC01/0232/00/4056',
+            'numero_albaran' => 'AC01/0932/00/9056',
             'fecha_albaran' => '2026-07-08',
             'monto_albaran' => '113.58',
-            'gmail_message_id' => 'albaran-4056',
+            'gmail_message_id' => 'albaran-9056',
         ])->assertRedirect();
 
         $this->assertDatabaseHas('ppq_albaranes', [
-            'numero_albaran' => 'AC01/0232/00/4056',
+            'numero_albaran' => 'AC01/0932/00/9056',
             'numero_orden_compra' => $oc,
             'tipo_codigo' => 'AC01',
             'origen' => 'gmail',
-            'gmail_message_id' => 'albaran-4056',
+            'gmail_message_id' => 'albaran-9056',
         ]);
         $this->assertDatabaseHas('ppq_items', [
             'ppq_lote_id' => $lote->id,
@@ -369,51 +369,51 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
     public function test_un_albaran_de_credito_en_gmail_no_se_usa_como_prueba_de_entrega(): void
     {
         $this->conectarGmail();
-        $oc = '260600232004057';
-        $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000004057', ['numero_orden_compra' => $oc]);
+        $oc = '260600232009057';
+        $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000009057', ['numero_orden_compra' => $oc]);
         $this->usarGmail($this->gmailContador([], [[
-            'id' => 'credito-4057',
-            'asunto' => 'Avería AC02/0232/00/4057',
-            'json' => $this->jsonDte('DTE-05-M001P001-000000000004057', 'GEN-NC-4057', '05', $oc),
+            'id' => 'credito-9057',
+            'asunto' => 'Avería AC02/0932/00/9057',
+            'json' => $this->jsonDte('DTE-05-M001P001-000000000009057', 'GEN-NC-9057', '05', $oc),
         ]]));
 
-        $resp = $this->actingAs($this->usuario())->get(route('ppq.index', ['q' => '4057']));
+        $resp = $this->actingAs($this->usuario())->get(route('ppq.index', ['q' => '9057']));
 
         $resp->assertOk();
         $resp->assertSee($ccf->numero_control, false);
-        $resp->assertDontSee('AC02/0232/00/4057', false);
+        $resp->assertDontSee('AC02/0932/00/9057', false);
         $resp->assertSee('No se encontró albarán para esta orden de compra', false);
     }
 
     public function test_busca_el_ac01_aunque_gmail_devuelva_primero_una_nota_de_credito_de_la_misma_oc(): void
     {
         $this->conectarGmail();
-        $oc = '260600232004058';
-        $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000004058', [
+        $oc = '260600232009058';
+        $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000009058', [
             'numero_orden_compra' => $oc,
             'total_pagar' => 113.58,
         ]);
         $this->usarGmail($this->gmailContador([], [
             [
-                'id' => 'nota-4058',
-                'asunto' => 'Crédito AC02/0232/00/4058',
+                'id' => 'nota-9058',
+                'asunto' => 'Crédito AC02/0932/00/9058',
                 'fecha' => '2026-07-08',
-                'json' => $this->jsonDte('DTE-05-M001P001-000000000004058', 'GEN-NC-4058', '05', $oc),
+                'json' => $this->jsonDte('DTE-05-M001P001-000000000009058', 'GEN-NC-9058', '05', $oc),
             ],
             [
-                'id' => 'albaran-4058',
-                'asunto' => 'Entrega AC01/0232/00/4058',
+                'id' => 'albaran-9058',
+                'asunto' => 'Entrega AC01/0932/00/9058',
                 'fecha' => '2026-07-08',
-                'json' => $this->jsonDte('DTE-03-M001P001-000000000004058', 'GEN-4058', oc: $oc),
+                'json' => $this->jsonDte('DTE-03-M001P001-000000000009058', 'GEN-9058', oc: $oc),
             ],
         ]));
 
-        $resp = $this->actingAs($this->usuario())->get(route('ppq.index', ['q' => '4058']));
+        $resp = $this->actingAs($this->usuario())->get(route('ppq.index', ['q' => '9058']));
 
         $resp->assertOk();
         $resp->assertSee($ccf->numero_control, false);
-        $resp->assertSee('AC01/0232/00/4058', false);
-        $resp->assertDontSee('AC02/0232/00/4058', false);
+        $resp->assertSee('AC01/0932/00/9058', false);
+        $resp->assertDontSee('AC02/0932/00/9058', false);
     }
 
     // ------------------------------------------------------------------ 2. Gmail como fallback
@@ -462,7 +462,7 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
 
     public function test_un_local_no_elegible_cede_ante_la_evidencia_de_gmail_y_no_duplica(): void
     {
-        // EL CASO REAL DE CALLEJA, medido en la base de producción: cinco CCF de la serie
+        // EL CASO QUE MOTIVÓ ESTA REGLA: los CCF de la serie
         // P001 que emitió ContaPortable. Este sistema los tiene registrados en estado
         // «generado» —nunca los transmitió, por eso no tienen sello— mientras que el
         // correo de Conta sí trae el sello real.
@@ -554,7 +554,7 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
     {
         $this->conectarGmail();
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0232/00/9090',
+            'numero_albaran' => 'AC01/0932/00/9090',
             'numero_orden_compra' => '260600232003816',
             'monto_albaran' => 113.58,
             'fecha_albaran' => now(),
@@ -569,7 +569,7 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
         $resp = $this->actingAs($this->usuario())->get(route('ppq.index', ['q' => '0808']));
 
         $resp->assertOk();
-        $resp->assertSee('AC01/0232/00/9090', false);
+        $resp->assertSee('AC01/0932/00/9090', false);
         $resp->assertSee('Albarán sincronizado', false);
         // …pero el ALBARÁN ya estaba sincronizado: no se vuelve a buscar ni a bajar.
         $this->assertNotContains('buscarAlbaranes:260600232003816', $gmail->llamadas);
@@ -659,7 +659,7 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
         $ccf = $this->ccfResolutivo('DTE-03-M001P002-000000000003030');
         $nc = $this->ccfResolutivo('DTE-05-M001P002-000000000003030', ['tipo_dte' => '05', 'total_pagar' => 20.0]);
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0232/00/3030',
+            'numero_albaran' => 'AC01/0932/00/3030',
             'numero_orden_compra' => '260600232003816',
             'monto_albaran' => 113.58,
             'origen' => 'gmail',
@@ -706,8 +706,8 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
         $usuario = $this->usuario();
 
         // Un documento con su albarán.
-        $this->ccfResolutivo('DTE-03-M001P002-000000000005001', ['numero_orden_compra' => '260600232005001']);
-        PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/5001', 'numero_orden_compra' => '260600232005001', 'monto_albaran' => 1, 'origen' => 'gmail']);
+        $this->ccfResolutivo('DTE-03-M001P002-000000000009001', ['numero_orden_compra' => '260600232009001']);
+        PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9001', 'numero_orden_compra' => '260600232009001', 'monto_albaran' => 1, 'origen' => 'gmail']);
 
         $peticion = fn () => $this->actingAs($usuario)->get(route('ppq.index', ['oc' => '2606002320']));
 
@@ -717,7 +717,7 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
         foreach (range(5002, 5010) as $n) {
             $oc = '26060023200'.$n;
             $this->ccfResolutivo('DTE-03-M001P002-00000000000'.$n, ['numero_orden_compra' => $oc]);
-            PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/'.$n, 'numero_orden_compra' => $oc, 'monto_albaran' => 1, 'origen' => 'gmail']);
+            PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/'.$n, 'numero_orden_compra' => $oc, 'monto_albaran' => 1, 'origen' => 'gmail']);
         }
 
         $conDiez = $this->contarQueries($peticion);

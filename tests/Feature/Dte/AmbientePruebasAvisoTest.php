@@ -23,7 +23,7 @@ use Tests\TestCase;
 /**
  * Advertencia "AMBIENTE DE PRUEBAS" en PDF, impresión y ficha. Debe aparecer
  * SIEMPRE que $dte->ambiente === '00', sin importar sello/estado (bug real:
- * DTE #127 y #130 quedaron aceptados con sello real de APITEST y no se
+ * dos documentos quedaron aceptados con sello real de APITEST y no se
  * distinguían visualmente de un documento de producción). Para ambiente '01'
  * no debe aparecer y el resto del documento debe verse exactamente igual.
  */

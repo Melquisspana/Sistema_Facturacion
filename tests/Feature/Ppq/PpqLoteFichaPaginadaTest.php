@@ -29,7 +29,7 @@ class PpqLoteFichaPaginadaTest extends TestCase
     use CuentaLecturasDeAjustes;
     use RefreshDatabase;
 
-    private const OC = '26050230002658';
+    private const OC = '26050930902658';
 
     protected function setUp(): void
     {
@@ -80,7 +80,7 @@ class PpqLoteFichaPaginadaTest extends TestCase
         foreach (range(40, 1) as $n) {
             $tipo = $n % 4 === 0 ? '05' : '03';
             $albaran = $n % 5 === 0 ? PpqAlbaran::create([
-                'numero_albaran' => 'AC01/0230/00/'.$n,
+                'numero_albaran' => 'AC01/0930/00/'.$n,
                 'numero_orden_compra' => self::OC,
                 'monto_albaran' => 10.00,
                 'origen' => 'gmail',
@@ -163,7 +163,7 @@ class PpqLoteFichaPaginadaTest extends TestCase
         $this->assertSame($lote->cantidadConDiferencia(), $pagina1['con_diferencia']);
         $this->assertSame($lote->cantidadAlbaranSinMonto(), $pagina1['sin_monto']);
         $this->assertSame($lote->cantidadOtraSala(), $pagina1['otra_sala']);
-        $this->assertSame(1, $pagina1['otra_sala'], 'El albarán de la sala 0999 contra una OC de la 0230.');
+        $this->assertSame(1, $pagina1['otra_sala'], 'El albarán de la sala 0999 contra una OC de la 0930.');
     }
 
     public function test_el_excel_sigue_llevando_el_lote_completo(): void
@@ -183,7 +183,7 @@ class PpqLoteFichaPaginadaTest extends TestCase
         $lote = $this->lote();
         foreach (range($desde, $desde + $cuantos - 1) as $n) {
             $this->item($lote, '03', 'DTE-03-M001P002-'.str_pad((string) $n, 15, '0', STR_PAD_LEFT), 10.00, PpqAlbaran::create([
-                'numero_albaran' => 'AC01/0230/00/'.$n, 'numero_orden_compra' => self::OC, 'monto_albaran' => 10.00, 'origen' => 'gmail',
+                'numero_albaran' => 'AC01/0930/00/'.$n, 'numero_orden_compra' => self::OC, 'monto_albaran' => 10.00, 'origen' => 'gmail',
             ]));
         }
 

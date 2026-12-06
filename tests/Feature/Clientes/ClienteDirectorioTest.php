@@ -106,17 +106,17 @@ class ClienteDirectorioTest extends TestCase
     }
 
     /**
-     * La búsqueda por SALA es la que faltaba: quien atiende conoce «Sala Metrocentro»,
+     * La búsqueda por SALA es la que faltaba: quien atiende conoce «Sala Plaza Ejemplo»,
      * no la razón social que la factura.
      */
     public function test_busqueda_por_nombre_de_sala_encuentra_al_cliente(): void
     {
         $admin = $this->admin();
         $calleja = Cliente::factory()->contribuyente()->create(['nombre' => 'Operadora del Sur SA de CV']);
-        ClienteSucursal::factory()->for($calleja)->create(['nombre' => 'Sala Metrocentro', 'codigo' => 'MTC-01']);
+        ClienteSucursal::factory()->for($calleja)->create(['nombre' => 'Sala Plaza Ejemplo', 'codigo' => 'PLZ-01']);
         Cliente::factory()->create(['nombre' => 'Cliente Sin Relacion']);
 
-        $this->actingAs($admin)->get(route('clientes.index', ['q' => 'Metrocentro']))
+        $this->actingAs($admin)->get(route('clientes.index', ['q' => 'Plaza Ejemplo']))
             ->assertOk()
             ->assertSee('Operadora del Sur SA de CV')
             ->assertDontSee('Cliente Sin Relacion');
@@ -143,15 +143,15 @@ class ClienteDirectorioTest extends TestCase
     {
         $admin = $this->admin();
         $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Operadora Central SA']);
-        ClienteSucursal::factory()->for($cliente)->create(['nombre' => 'Sala Metrocentro', 'codigo' => 'MTC-01']);
-        ClienteSucursal::factory()->for($cliente)->create(['nombre' => 'Bodega Soyapango', 'codigo' => 'SOY-02']);
+        ClienteSucursal::factory()->for($cliente)->create(['nombre' => 'Sala Plaza Ejemplo', 'codigo' => 'PLZ-01']);
+        ClienteSucursal::factory()->for($cliente)->create(['nombre' => 'Bodega Oriente', 'codigo' => 'ORI-02']);
 
-        $this->actingAs($admin)->get(route('clientes.index', ['q' => 'Metrocentro']))
+        $this->actingAs($admin)->get(route('clientes.index', ['q' => 'Plaza Ejemplo']))
             ->assertOk()
             ->assertSee('Coincide en')
-            ->assertSee('Sala Metrocentro')
+            ->assertSee('Sala Plaza Ejemplo')
             // Solo la sala que casó: la otra no explica nada y sería ruido.
-            ->assertDontSee('Bodega Soyapango');
+            ->assertDontSee('Bodega Oriente');
     }
 
     /** Cuando la coincidencia es por datos del cliente, no se inventa contexto de sala. */

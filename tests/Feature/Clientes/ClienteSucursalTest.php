@@ -40,7 +40,7 @@ class ClienteSucursalTest extends TestCase
             ?? Distrito::firstOrFail();
 
         return array_merge([
-            'nombre' => 'Selectos Santa Rosa',
+            'nombre' => 'Sala de prueba Norte',
             // Ubicación administrativa 2024 (obligatoria): departamento → municipio → distrito.
             'departamento_id' => $distrito->departamento_id,
             'municipio_2024' => $distrito->municipio,
@@ -126,14 +126,14 @@ class ClienteSucursalTest extends TestCase
 
         $this->actingAs($this->usuario('administrador'))
             ->put(route('clientes.sucursales.update', [$cliente, $sucursal]), $this->datosSucursal([
-                'nombre' => 'Selectos Olocuilta',
+                'nombre' => 'Sala de prueba Centro',
                 'municipio_id' => $municipio->id,
             ]))
             ->assertRedirect(route('clientes.show', $cliente));
 
         $this->assertDatabaseHas('cliente_sucursales', [
             'id' => $sucursal->id,
-            'nombre' => 'Selectos Olocuilta',
+            'nombre' => 'Sala de prueba Centro',
             'municipio_id' => $municipio->id,
         ]);
     }
@@ -271,7 +271,7 @@ class ClienteSucursalTest extends TestCase
         // Un solo cliente fiscal (mismo NIT/NRC), varias salas.
         $calleja = Cliente::factory()->contribuyente()->create(['nombre' => 'Calleja S.A. de C.V.']);
 
-        foreach (['Selectos Santa Rosa', 'Selectos Merliot', 'Selectos Cojutepeque'] as $sala) {
+        foreach (['Sala de prueba Norte', 'Sala de prueba Sur', 'Sala de prueba Oriente'] as $sala) {
             ClienteSucursal::factory()->create(['cliente_id' => $calleja->id, 'nombre' => $sala]);
         }
 
@@ -289,7 +289,7 @@ class ClienteSucursalTest extends TestCase
 
         $this->assertDatabaseHas('cliente_sucursales', [
             'cliente_id' => $cliente->id,
-            'nombre' => 'Selectos Santa Rosa',
+            'nombre' => 'Sala de prueba Norte',
             'requiere_orden_compra' => null, // heredó del cliente
         ]);
     }

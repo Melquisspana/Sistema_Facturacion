@@ -64,12 +64,12 @@ class CobrosCorreoRecuperacionTest extends TestCase
         $usuario = User::factory()->create();
 
         $albaran = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0017/00/5131',
+            'numero_albaran' => 'AC01/0917/00/9131',
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
-            'numero_orden_compra' => '26090017003927',
-            'sala_codigo' => '0017',
+            'monto_albaran' => '118.46',
+            'numero_orden_compra' => '26090917003927',
+            'sala_codigo' => '0917',
         ]);
 
         $dte = $this->dteVerificableCobros($cliente, 'DTE-03-M001P002-000000000090059', '2026-08-26', '100.00');
@@ -141,7 +141,7 @@ class CobrosCorreoRecuperacionTest extends TestCase
      */
     public function test_el_archivo_se_toma_de_la_marca_y_no_de_cualquier_numero_largo(): void
     {
-        $cuerpo = "Orden 26090017003927999 y monto 12345678901234\n"
+        $cuerpo = "Orden 26090917003927999 y monto 12345678901234\n"
             ."RECIBIDO (000123202609040951)\nREFERENCIA #31001";
 
         $leido = app(CorreoCobroParser::class)->interpretar(self::ASUNTO_REAL, $cuerpo);

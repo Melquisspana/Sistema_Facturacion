@@ -730,8 +730,8 @@ class DteBorradorService
      * El cliente fiscal (NIT/NRC/razón social) siempre es el del CCF relacionado; la
      * sala solo define el establecimiento mostrado y la DIRECCIÓN del receptor. Eso
      * permite el flujo real de PRONTO PAGO de Calleja: el CCF pertenece a una sala de
-     * Súper Selectos, pero la nota se emite a una sala administrativa ("Bodega Oficina
-     * Central Calleja") que normalmente nunca recibe un CCF propio.
+     * Súper Selectos, pero la nota se emite a una sala administrativa (por ejemplo
+     * "Bodega administrativa de prueba") que normalmente nunca recibe un CCF propio.
      *
      * Reglas:
      *  - Por defecto SIEMPRE la sala del CCF relacionado.

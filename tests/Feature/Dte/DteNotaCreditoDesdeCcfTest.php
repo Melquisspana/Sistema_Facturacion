@@ -63,7 +63,7 @@ class DteNotaCreditoDesdeCcfTest extends TestCase
     private function ccfGenerado(array $emisor): Dte
     {
         $cliente = Cliente::factory()->contribuyente()->create(['requiere_orden_compra' => true]);
-        $sucursal = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Súper Selectos Atiquizaya']);
+        $sucursal = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Sala de prueba Oriente']);
 
         $dte = $this->borradores->crearBorrador([
             'tipo_dte' => TipoDte::CreditoFiscal,

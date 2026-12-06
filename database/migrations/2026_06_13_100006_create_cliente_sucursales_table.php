@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\Schema;
  * Sucursales / salas comerciales de un cliente fiscal.
  *
  * El cliente fiscal (razón social, NIT, NRC) vive en `clientes`. Un mismo cliente
- * (ej. Calleja S.A. de C.V.) puede tener muchas salas (Selectos Santa Rosa,
- * Merliot, Cojutepeque…) SIN duplicar el cliente fiscal ni su documento.
+ * (ej. Calleja S.A. de C.V.) puede tener muchas salas (Sala de prueba Norte,
+ * Sala de prueba Sur…) SIN duplicar el cliente fiscal ni su documento.
  *
  * La sucursal es referencia COMERCIAL (a dónde se entregó/facturó); el receptor
  * fiscal del DTE sigue siendo el cliente principal.

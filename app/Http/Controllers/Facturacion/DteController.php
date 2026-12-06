@@ -212,7 +212,7 @@ class DteController extends Controller
                         ->orWhereHas('clienteSucursal', fn ($s) => $s->where('nombre', 'like', "%{$t}%"))
                         ->orWhereHas('dteRelacionado', fn ($r) => $r->where('numero_interno', 'like', "%{$t}%")->orWhere('numero_control', 'like', "%{$t}%"));
 
-                    // El albarán de crédito se busca exacto para que 3209 no traiga 13209.
+                    // El albarán de crédito se busca exacto para que 9209 no traiga 19209.
                     $albaran = NumeroAlbaran::desde($t);
                     if ($albaran !== null || preg_match('/^\d{1,10}$/', $t)) {
                         $w->orWhere(fn ($nc) => $nc
@@ -962,7 +962,7 @@ class DteController extends Controller
 
         // Salas del MISMO cliente que pueden RECIBIR una nota de crédito por monto
         // (pronto pago). Alimenta el selector "Sala receptora" del panel de NC: incluye
-        // salas administrativas sin CCF propio, como "Bodega Oficina Central Calleja".
+        // salas administrativas sin CCF propio, como "Bodega administrativa de prueba".
         $salasNotaCredito = $this->salasReceptorasNotaCredito($dte);
 
         // Orden de compra recibida por correo con el número de este CCF: habilita «PDF + orden».
@@ -980,8 +980,8 @@ class DteController extends Controller
     /**
      * Salas que pueden ser RECEPTORAS de una nota de crédito emitida contra este CCF:
      * las del mismo cliente, activas y con permiso de nota de crédito. NO se exige que
-     * la sala tenga un CCF propio previo (ese es justamente el caso de "Bodega Oficina
-     * Central Calleja" en el flujo de pronto pago).
+     * la sala tenga un CCF propio previo (ese es justamente el caso de una sala administrativa
+     * como "Bodega administrativa de prueba" en el flujo de pronto pago).
      *
      * Devuelve [] cuando el documento no es un CCF o no tiene cliente: el selector
      * simplemente no se muestra. La sala del CCF se marca para poder señalarla en la UI.
@@ -3212,7 +3212,7 @@ class DteController extends Controller
 
         // Salas RECEPTORAS posibles por cliente (activas y que permiten NC). Alimenta el
         // selector "Sala receptora" del formulario: una sala administrativa como "Bodega
-        // Oficina Central Calleja" aparece acá aunque nunca haya recibido un CCF propio.
+        // administrativa de prueba" aparece acá aunque nunca haya recibido un CCF propio.
         $salasPorCliente = $clientes->mapWithKeys(fn (Cliente $c) => [
             $c->id => $c->sucursales->map(fn (ClienteSucursal $s) => [
                 'id' => $s->id,

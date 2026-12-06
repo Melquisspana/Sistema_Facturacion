@@ -258,7 +258,7 @@
                         @unless ($albaranNc)
                             <div>
                                 <label class="block text-xs font-medium text-gray-600 mb-1">N° de albarán</label>
-                                <input type="text" name="numero_albaran" placeholder="AC01/0236/00/6359" class="w-full rounded-md border-gray-300 text-sm">
+                                <input type="text" name="numero_albaran" placeholder="AC01/0936/00/9359" class="w-full rounded-md border-gray-300 text-sm">
                             </div>
                         @endunless
                         @if (! $albaranNc || in_array('fecha', $albaranNc['faltantes'], true))

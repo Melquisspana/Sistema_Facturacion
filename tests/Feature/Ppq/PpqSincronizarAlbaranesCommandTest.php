@@ -144,9 +144,9 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
 
     public function test_sin_aplicar_no_escribe_nada(): void
     {
-        $this->sala('0236', 'Súper Selectos Santa Elena');
+        $this->sala('0936', 'Sala de prueba Norte');
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-1', 'AC01/0236/00/6359', '26060236007318', 250.75, '2026-07-14'),
+            $this->candidato('msg-1', 'AC01/0936/00/9359', '26060936907318', 250.75, '2026-07-14'),
         ]]);
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-07-14', '--hasta' => '2026-07-14'])
@@ -158,17 +158,17 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
 
     public function test_aplicar_persiste_el_albaran_con_su_sala(): void
     {
-        $sucursal = $this->sala('0236', 'Súper Selectos Santa Elena');
+        $sucursal = $this->sala('0936', 'Sala de prueba Norte');
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-1', 'AC01/0236/00/6359', '26060236007318', 250.75, '2026-07-14'),
+            $this->candidato('msg-1', 'AC01/0936/00/9359', '26060936907318', 250.75, '2026-07-14'),
         ]]);
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true])
             ->assertExitCode(0);
 
         $albaran = PpqAlbaran::sole();
-        $this->assertSame('AC01/0236/00/6359', $albaran->numero_albaran);
-        $this->assertSame('26060236007318', $albaran->numero_orden_compra);
+        $this->assertSame('AC01/0936/00/9359', $albaran->numero_albaran);
+        $this->assertSame('26060936907318', $albaran->numero_orden_compra);
         $this->assertSame('250.75', (string) $albaran->monto_albaran);
         $this->assertSame('2026-07-14', $albaran->fecha_albaran->toDateString());
         $this->assertSame('gmail', $albaran->origen);
@@ -180,9 +180,9 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
 
     public function test_dos_corridas_seguidas_no_duplican(): void
     {
-        $this->sala('0236', 'Súper Selectos Santa Elena');
+        $this->sala('0936', 'Sala de prueba Norte');
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-1', 'AC01/0236/00/6359', '26060236007318', 250.75, '2026-07-14'),
+            $this->candidato('msg-1', 'AC01/0936/00/9359', '26060936907318', 250.75, '2026-07-14'),
         ]]);
 
         $opciones = ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true];
@@ -195,7 +195,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
     public function test_segunda_corrida_omite_los_correos_ya_sincronizados(): void
     {
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-1', 'AC01/0236/00/6359', '26060236007318', 250.75, '2026-07-14'),
+            $this->candidato('msg-1', 'AC01/0936/00/9359', '26060936907318', 250.75, '2026-07-14'),
         ]]);
         $opciones = ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true];
 
@@ -210,8 +210,8 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
         // El mismo albarán llega dos veces con message id distinto (reenvío): el índice
         // único número+OC lo colapsa en una sola fila.
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-1', 'AC01/0236/00/6359', '26060236007318', 250.75, '2026-07-14'),
-            $this->candidato('msg-2', 'AC01/0236/00/6359', '26060236007318', 250.75, '2026-07-14'),
+            $this->candidato('msg-1', 'AC01/0936/00/9359', '26060936907318', 250.75, '2026-07-14'),
+            $this->candidato('msg-2', 'AC01/0936/00/9359', '26060936907318', 250.75, '2026-07-14'),
         ]]);
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true])
@@ -227,7 +227,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
         Carbon::setTestNow('2026-07-20 09:00:00');
 
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/1', 'numero_orden_compra' => 'OC-VIEJA',
+            'numero_albaran' => 'AC01/0936/00/1', 'numero_orden_compra' => 'OC-VIEJA',
             'fecha_albaran' => '2026-07-17', 'origen' => 'gmail',
         ]);
         $this->fakeServicio([]);
@@ -307,9 +307,9 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
 
     public function test_sala_conocida_solo_por_el_mapa_no_es_excepcion(): void
     {
-        PpqSala::recordar('0260', 'Súper Selectos Escalón', 'ccf_json');
+        PpqSala::recordar('0960', 'Sala de prueba Lago', 'ccf_json');
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-m', 'AC01/0260/00/1111', '2606026003857', 50.00, '2026-07-14'),
+            $this->candidato('msg-m', 'AC01/0960/00/1111', '2606096093857', 50.00, '2026-07-14'),
         ]]);
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true])
@@ -322,7 +322,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
     public function test_albaran_sin_numero_legible_no_se_guarda_y_se_reporta(): void
     {
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-sin-numero', '', '26060236007318', 10.00, '2026-07-14'),
+            $this->candidato('msg-sin-numero', '', '26060936907318', 10.00, '2026-07-14'),
         ]]);
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true])
@@ -379,7 +379,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
     public function test_dos_pdf_del_mismo_correo_guardan_ac04_y_ac01_sin_duplicar(): void
     {
         Storage::fake('local');
-        $this->sala('0236', 'Súper Selectos Santa Elena');
+        $this->sala('0936', 'Sala de prueba Norte');
         $this->app->instance(GmailClient::class, new class extends GmailClient
         {
             public function __construct() {}
@@ -391,7 +391,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
 
             protected function listar(string $q, int $limite): array
             {
-                return [['id' => 'msg-dos-pdf', 'asunto' => 'Albaranes Santa Elena', 'fecha' => '2026-10-28']];
+                return [['id' => 'msg-dos-pdf', 'asunto' => 'Albaranes Sala de prueba Norte', 'fecha' => '2026-10-28']];
             }
 
             public function adjuntos(string $messageId): array
@@ -403,7 +403,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
         {
             public function desdePdf(string $bytes): array
             {
-                return ['numero' => $bytes.'/0236/00/7152', 'oc' => '26060236007318', 'fecha' => '2026-10-28', 'monto' => $bytes === 'AC04' ? 22.60 : 226.00];
+                return ['numero' => $bytes.'/0936/00/9152', 'oc' => '26060936907318', 'fecha' => '2026-10-28', 'monto' => $bytes === 'AC04' ? 22.60 : 226.00];
             }
         });
         $this->app->forgetInstance(PpqGmailService::class);
@@ -411,7 +411,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
         for ($vez = 0; $vez < 2; $vez++) {
             $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-10-28', '--hasta' => '2026-10-28', '--aplicar' => true])->assertSuccessful();
             $this->assertSame(2, PpqAlbaran::where('gmail_message_id', 'msg-dos-pdf')->count());
-            $this->assertDatabaseHas('ppq_albaranes', ['numero_albaran' => 'AC01/0236/00/7152']);
+            $this->assertDatabaseHas('ppq_albaranes', ['numero_albaran' => 'AC01/0936/00/9152']);
         }
     }
 
@@ -423,7 +423,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
     public function test_con_un_solo_pdf_el_numero_sale_del_asunto_como_antes(): void
     {
         Storage::fake('local');
-        $this->sala('0236', 'Súper Selectos Santa Elena');
+        $this->sala('0936', 'Sala de prueba Norte');
         $this->app->instance(GmailClient::class, new class extends GmailClient
         {
             public function __construct() {}
@@ -435,7 +435,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
 
             protected function listar(string $q, int $limite): array
             {
-                return [['id' => 'msg-un-pdf', 'asunto' => 'Albarán AC01/0236/00/7153', 'fecha' => '2026-10-28']];
+                return [['id' => 'msg-un-pdf', 'asunto' => 'Albarán AC01/0936/00/9153', 'fecha' => '2026-10-28']];
             }
 
             public function adjuntos(string $messageId): array
@@ -448,23 +448,23 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
             public function desdePdf(string $bytes): array
             {
                 // El PDF trae una lectura distinta: no debe ganarle al asunto.
-                return ['numero' => 'AC01/0236/00/9999', 'oc' => '26060236007319', 'fecha' => '2026-10-28', 'monto' => 100.00];
+                return ['numero' => 'AC01/0936/00/9999', 'oc' => '26060936007319', 'fecha' => '2026-10-28', 'monto' => 100.00];
             }
         });
         $this->app->forgetInstance(PpqGmailService::class);
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-10-28', '--hasta' => '2026-10-28', '--aplicar' => true])->assertSuccessful();
 
-        $this->assertSame(['AC01/0236/00/7153'], PpqAlbaran::where('gmail_message_id', 'msg-un-pdf')->pluck('numero_albaran')->all());
+        $this->assertSame(['AC01/0936/00/9153'], PpqAlbaran::where('gmail_message_id', 'msg-un-pdf')->pluck('numero_albaran')->all());
     }
 
     public function test_correo_ya_visto_por_ac04_no_impide_recuperar_su_ac01(): void
     {
-        $this->sala('0236', 'Súper Selectos Santa Elena');
-        PpqAlbaran::create(['numero_albaran' => 'AC04/0236/00/7152', 'numero_orden_compra' => '26060236007318', 'gmail_message_id' => 'msg-mixto']);
+        $this->sala('0936', 'Sala de prueba Norte');
+        PpqAlbaran::create(['numero_albaran' => 'AC04/0936/00/9152', 'numero_orden_compra' => '26060936907318', 'gmail_message_id' => 'msg-mixto']);
         $this->fakeServicio(['2026-10-28' => [
-            $this->candidato('msg-mixto', 'AC04/0236/00/7152', '26060236007318', 22.60, '2026-10-28'),
-            $this->candidato('msg-mixto', 'AC01/0236/00/7153', '26060236007318', 226.00, '2026-10-28'),
+            $this->candidato('msg-mixto', 'AC04/0936/00/9152', '26060936907318', 22.60, '2026-10-28'),
+            $this->candidato('msg-mixto', 'AC01/0936/00/9153', '26060936907318', 226.00, '2026-10-28'),
         ]]);
         for ($vez = 0; $vez < 2; $vez++) {
             $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-10-28', '--hasta' => '2026-10-28', '--aplicar' => true])->assertSuccessful();
@@ -481,8 +481,8 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
             protected function listar(string $q, int $limite): array
             {
                 return [
-                    ['id' => 'devolucion', 'asunto' => 'Devolución AC04/0236/00/7152'],
-                    ['id' => 'nota', 'asunto' => 'Nota AC04/0236/00/7153'],
+                    ['id' => 'devolucion', 'asunto' => 'Devolución AC04/0936/00/9152'],
+                    ['id' => 'nota', 'asunto' => 'Nota AC04/0936/00/9153'],
                     ['id' => 'quedan', 'asunto' => 'QUEDAN con nota de julio'],
                 ];
             }
@@ -509,7 +509,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
         $dte = [
             'identificacion' => ['numeroControl' => 'DTE-03-M001P002-000000000001011', 'tipoDte' => '03', 'fecEmi' => '2026-07-14'],
             'resumen' => ['totalPagar' => 168.88],
-            'apendice' => [['campo' => 'ordenCompra', 'valor' => '26060236007318']],
+            'apendice' => [['campo' => 'ordenCompra', 'valor' => '26060936907318']],
         ];
 
         $this->app->instance(GmailClient::class, new class($dte) extends GmailClient
@@ -525,7 +525,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
             protected function listar(string $q, int $limite): array
             {
                 return [
-                    ['id' => 'msg-e2e', 'snippet' => '', 'asunto' => 'Albarán AC01/0236/00/6359 - TITULAR DE EJEMPLO', 'fecha' => '2026-07-14'],
+                    ['id' => 'msg-e2e', 'snippet' => '', 'asunto' => 'Albarán AC01/0936/00/9359 - TITULAR DE EJEMPLO', 'fecha' => '2026-07-14'],
                     // Otro documento del mismo label que NO es albarán: debe filtrarse.
                     ['id' => 'msg-quedan', 'snippet' => '', 'asunto' => 'QUEDAN de julio', 'fecha' => '2026-07-14'],
                 ];
@@ -538,15 +538,15 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
         });
 
         $this->app->forgetInstance(PpqGmailService::class);
-        $sucursal = $this->sala('0236', 'Súper Selectos Santa Elena');
+        $sucursal = $this->sala('0936', 'Sala de prueba Norte');
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true])
             ->assertExitCode(0);
 
         // Solo el albarán; el QUEDAN quedó fuera por el filtro de asunto del servicio real.
         $albaran = PpqAlbaran::sole();
-        $this->assertSame('AC01/0236/00/6359', $albaran->numero_albaran);
-        $this->assertSame('26060236007318', $albaran->numero_orden_compra); // OC salida del JSON
+        $this->assertSame('AC01/0936/00/9359', $albaran->numero_albaran);
+        $this->assertSame('26060936907318', $albaran->numero_orden_compra); // OC salida del JSON
         $this->assertSame('168.88', (string) $albaran->monto_albaran);
         $this->assertSame($sucursal->id, $albaran->cliente_sucursal_id);
     }
@@ -585,12 +585,12 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
         // message id no lo tapa) y después dado de baja. El índice único no distingue
         // borrados: sin el guard con withTrashed() esto reventaba la corrida entera.
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
             'origen' => 'manual',
         ])->delete();
 
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-1', 'AC01/0236/00/6359', '26060236007318', 250.75, '2026-07-14'),
+            $this->candidato('msg-1', 'AC01/0936/00/9359', '26060936907318', 250.75, '2026-07-14'),
         ]]);
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true])
@@ -605,14 +605,14 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
     public function test_la_corrida_sigue_con_los_demas_correos_despues_de_uno_dado_de_baja(): void
     {
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
             'origen' => 'manual',
         ])->delete();
 
         $this->fakeServicio(['2026-07-14' => [
-            $this->candidato('msg-1', 'AC01/0236/00/1111', '26060236001111', 10.00, '2026-07-14'),
-            $this->candidato('msg-2', 'AC01/0236/00/6359', '26060236007318', 250.75, '2026-07-14'), // dado de baja
-            $this->candidato('msg-3', 'AC01/0236/00/3333', '26060236003333', 30.00, '2026-07-14'),
+            $this->candidato('msg-1', 'AC01/0936/00/1111', '26060936001111', 10.00, '2026-07-14'),
+            $this->candidato('msg-2', 'AC01/0936/00/9359', '26060936907318', 250.75, '2026-07-14'), // dado de baja
+            $this->candidato('msg-3', 'AC01/0936/00/3333', '26060936003333', 30.00, '2026-07-14'),
         ]]);
 
         $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2026-07-14', '--hasta' => '2026-07-14', '--aplicar' => true])
@@ -620,8 +620,8 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
 
         // Los de antes Y los de después del caso problemático se guardaron igual.
         $this->assertSame(2, PpqAlbaran::count());
-        $this->assertTrue(PpqAlbaran::where('numero_albaran', 'AC01/0236/00/1111')->exists());
-        $this->assertTrue(PpqAlbaran::where('numero_albaran', 'AC01/0236/00/3333')->exists());
+        $this->assertTrue(PpqAlbaran::where('numero_albaran', 'AC01/0936/00/1111')->exists());
+        $this->assertTrue(PpqAlbaran::where('numero_albaran', 'AC01/0936/00/3333')->exists());
     }
 
     // ------------------------------------------------------------- truncado
@@ -713,7 +713,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
         // Un albarán ya sincronizado con el año mal parseado. Con el ancla vieja
         // (max fecha_albaran) la ventana saltaba a 2027 y el comando quedaba plantado.
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/9', 'numero_orden_compra' => 'OC-MALA',
+            'numero_albaran' => 'AC01/0936/00/9', 'numero_orden_compra' => 'OC-MALA',
             'fecha_albaran' => '2027-07-14', 'origen' => 'gmail', 'gmail_message_id' => 'msg-malo',
         ]);
         $this->fakeServicio([]);
@@ -782,7 +782,7 @@ class PpqSincronizarAlbaranesCommandTest extends TestCase
 
         // Hay un albarán fechado mucho antes: la marca (fecha de correo) es la que manda.
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/8', 'numero_orden_compra' => 'OC-VIEJA',
+            'numero_albaran' => 'AC01/0936/00/8', 'numero_orden_compra' => 'OC-VIEJA',
             'fecha_albaran' => '2026-07-02', 'origen' => 'gmail',
         ]);
         $this->fakeServicio([]);

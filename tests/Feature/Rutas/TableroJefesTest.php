@@ -204,13 +204,13 @@ class TableroJefesTest extends TestCase
         $otra = $this->sala('Tienda Inventada Dos', $ruta);
         foreach ([[$sala, '2026-10-01', '2026-10-03'], [$sala, '2026-10-12', '2026-10-14'], [$sala, '2026-10-22', '2026-10-25'], [$otra, '2026-10-05', '2026-10-06']] as $i => [$de, $emitido, $entregado]) {
             PpqAlbaran::create([
-                'numero_albaran' => 'AC01/0232/00/'.(6700 + $i), 'dte_id' => $this->ccf($de, $emitido)->id,
+                'numero_albaran' => 'AC01/0932/00/'.(6700 + $i), 'dte_id' => $this->ccf($de, $emitido)->id,
                 'monto_albaran' => 100, 'fecha_albaran' => $entregado, 'origen' => 'gmail',
             ]);
         }
         // Un albarán que no es de entrega no cuenta, aunque sea más nuevo.
         PpqAlbaran::create([
-            'numero_albaran' => 'AC02/0232/00/6799', 'dte_id' => Dte::where('cliente_sucursal_id', $sala->id)->latest('fecha_emision')->value('id'),
+            'numero_albaran' => 'AC02/0932/00/9799', 'dte_id' => Dte::where('cliente_sucursal_id', $sala->id)->latest('fecha_emision')->value('id'),
             'monto_albaran' => 2.89, 'fecha_albaran' => '2026-11-01', 'origen' => 'gmail',
         ]);
 

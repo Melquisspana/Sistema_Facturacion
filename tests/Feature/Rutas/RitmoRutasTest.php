@@ -121,7 +121,7 @@ class RitmoRutasTest extends TestCase
     {
         $ruta = Ruta::create(['nombre' => 'San Miguel', 'frecuencia_objetivo_dias' => 15]);
         $this->salida($ruta, now()->subDays(20)->toDateString(), EstadoSalidaRuta::Finalizada, now()->subDays(20)->toDateString());
-        Cliente::factory()->create()->sucursales()->create(['nombre' => 'Selectos Soyapango', 'activo' => true]);
+        Cliente::factory()->create()->sucursales()->create(['nombre' => 'Sala de prueba Soyapango', 'activo' => true]);
 
         $this->actingAs(User::factory()->create()->assignRole('administrador'))
             ->get(route('rutas.dashboard'))

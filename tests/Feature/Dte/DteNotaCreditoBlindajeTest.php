@@ -338,10 +338,10 @@ class DteNotaCreditoBlindajeTest extends TestCase
     }
 
     /**
-     * EL CASO REAL DE PRODUCCIÓN (Calleja): una NC por avería de $0.90 sobre un CCF que
-     * sí retuvo. El albarán del cliente llegó por $0.96 y SIN retención, porque la base
-     * neta de la NC ($0.85) no alcanza el umbral. La NC no puede inventar una retención
-     * de $0.01 que el cliente no reconoce.
+     * EL CASO REAL DE PRODUCCIÓN (la cadena de supermercados): una NC por avería de
+     * $0.90 sobre un CCF que sí retuvo. El albarán del cliente llegó por $0.96 y SIN
+     * retención, porque la base neta de la NC ($0.85) no alcanza el umbral. La NC no
+     * puede inventar una retención de $0.01 que el cliente no reconoce.
      */
     public function test_nc_de_090_sobre_ccf_con_retencion_no_retiene_y_da_096(): void
     {

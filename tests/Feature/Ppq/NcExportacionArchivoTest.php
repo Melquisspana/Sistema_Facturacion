@@ -108,9 +108,9 @@ class NcExportacionArchivoTest extends TestCase
 
         DteAlbaran::create([
             'dte_id' => $nc->id,
-            'numero_canonico' => 'AC04/0033/00/'.(3000 + $this->n),
+            'numero_canonico' => 'AC04/0933/00/'.(3000 + $this->n),
             'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0033',
+            'sala_codigo' => '0933',
             'numero' => (string) (3000 + $this->n),
             'fecha' => '2026-09-01',
             'total' => $total,

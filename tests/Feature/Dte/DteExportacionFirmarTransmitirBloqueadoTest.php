@@ -19,10 +19,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
 /**
- * Factura de exportación (tipo 11) quedó VALIDADA en APITEST (DTE #130 aceptado por
+ * Factura de exportación (tipo 11) quedó VALIDADA en APITEST (una FEX aceptada por
  * Hacienda real, con distrito y tributo C3 corregidos) y el guard temporal "en
  * revisión" (guardia 0.06 de DteController::firmarTransmitir) fue RETIRADO
  * deliberadamente: FEX ahora sigue EXACTAMENTE el mismo camino que CCF hacia
@@ -35,7 +36,7 @@ use Tests\TestCase;
  */
 class DteExportacionFirmarTransmitirBloqueadoTest extends TestCase
 {
-    use \Tests\Concerns\PreparaEmisorDte;
+    use PreparaEmisorDte;
     use RefreshDatabase;
 
     private Establecimiento $estab;

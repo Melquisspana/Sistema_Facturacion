@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
  *  - Por defecto corre en DRY-RUN: no escribe nada. Aplicar de verdad exige --aplicar
  *    Y la frase exacta "ALINEAR CORRELATIVO {proximo}".
  *  - Solo toca la fila del contador (tabla correlativos). NUNCA toca documentos DTE
- *    (dtes), ni el CCF 1078, ni el ambiente 00 (pruebas), ni emite/transmite/envía nada.
+ *    (dtes), ni los CCF ya emitidos, ni el ambiente 00 (pruebas), ni
+ *    emite/transmite/envía nada.
  *  - No abre candados ni cambia .env.
  */
 class AlinearCorrelativoProduccionCommand extends Command

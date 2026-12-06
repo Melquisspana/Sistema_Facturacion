@@ -47,7 +47,7 @@ use Tests\TestCase;
  * ({@see test_dorada_un_lote_mezcla_notas_de_tres_fechas_distintas}).
  *
  * Lo demás que protegen no es el formato en sí sino dos cosas que, si se rompen, el
- * cliente lo ve antes que nosotros: que `000123` y `0033` sigan siendo texto con sus
+ * cliente lo ve antes que nosotros: que `000123` y `0933` sigan siendo texto con sus
  * ceros, y que una nota no pueda viajar dos veces en dos archivos distintos.
  */
 class NcExportacionLoteTest extends TestCase
@@ -178,9 +178,9 @@ class NcExportacionLoteTest extends TestCase
 
             DteAlbaran::create([
                 'dte_id' => $nc->id,
-                'numero_canonico' => 'AC04/0033/00/'.(3200 + $n),
+                'numero_canonico' => 'AC04/0933/00/'.(3200 + $n),
                 'tipo_codigo' => 'AC04',
-                'sala_codigo' => '0033',
+                'sala_codigo' => '0933',
                 'numero' => (string) (3200 + $n),
                 'fecha' => $emitidas->toDateString(),
                 'total' => 7.46,
@@ -309,7 +309,7 @@ class NcExportacionLoteTest extends TestCase
         $this->assertArrayNotHasKey(13, $celdas);
 
         $this->assertSame('000123', $celdas[3]['A']);
-        $this->assertSame('0033', $celdas[3]['F']);
+        $this->assertSame('0933', $celdas[3]['F']);
 
         $albaranes = array_map(fn (int $f) => $celdas[$f]['H'], range(3, 12));
         $this->assertSame($albaranes, array_unique($albaranes));
@@ -362,7 +362,7 @@ class NcExportacionLoteTest extends TestCase
         $this->assertCount(0, $servicio->pendientes($cliente, ['tipo' => 'AC02']));
 
         // Sala.
-        $this->assertCount(5, $servicio->pendientes($cliente, ['sala' => '0033']));
+        $this->assertCount(5, $servicio->pendientes($cliente, ['sala' => '0933']));
         $this->assertCount(0, $servicio->pendientes($cliente, ['sala' => '9999']));
 
         // Búsqueda por número de albarán y por número de control.
@@ -513,8 +513,8 @@ class NcExportacionLoteTest extends TestCase
             $this->borradores->agregarProductoNotaCreditoAveria($nc, $p, 1);
         }
         DteAlbaran::create([
-            'dte_id' => $nc->id, 'numero_canonico' => 'AC02/0045/00/2270', 'tipo_codigo' => 'AC02',
-            'sala_codigo' => '0045', 'numero' => '2270', 'fecha' => Carbon::today()->toDateString(), 'total' => 3.86,
+            'dte_id' => $nc->id, 'numero_canonico' => 'AC02/0945/00/9270', 'tipo_codigo' => 'AC02',
+            'sala_codigo' => '0945', 'numero' => '9270', 'fecha' => Carbon::today()->toDateString(), 'total' => 3.86,
         ]);
         app(DteGeneracionService::class)->generar($nc->refresh());
         $nc->numero_control = 'DTE-05-M001P002-000000000000900';
@@ -531,14 +531,14 @@ class NcExportacionLoteTest extends TestCase
         $this->comprobarExportacionConAmbosJson([$nc], $lote, $celdas);
         $this->assertSame('000123', $celdas[3]['A']);
         $this->assertSame('ac02', $celdas[3]['G']);       // el formato del cliente lo lleva en minúsculas
-        $this->assertSame('0045', $celdas[3]['F']);
-        $this->assertSame('2270', $celdas[3]['H']);
+        $this->assertSame('0945', $celdas[3]['F']);
+        $this->assertSame('9270', $celdas[3]['H']);
         $this->assertSame('3.86', (string) round((float) $celdas[3]['I'], 2));
         $this->assertSame('0', (string) round((float) $celdas[3]['K'], 2));    // exento
         $this->assertSame('3.42', (string) round((float) $celdas[3]['L'], 2)); // GRAVADO NETO, no 3.60
         $this->assertSame('0.44', (string) round((float) $celdas[3]['M'], 2)); // IVA de cabecera
         $this->assertSame('0', (string) round((float) $celdas[3]['N'], 2));    // retención
-        $this->assertSame('3.86', (string) round((float) $celdas[3]['O'], 2)); // total REAL
+        $this->assertSame('3.86', (string) round((float) $celdas[3]['O'], 2)); // total de la nota, como valor
 
         $this->assertStringNotContainsString('=', $celdas[3]['O']);
         $this->assertSame('', $celdas[3]['P']);

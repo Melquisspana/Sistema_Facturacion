@@ -165,7 +165,7 @@ class CobrosBandejaTest extends TestCase
     public function test_lo_entregado_en_rutas_sin_albaran_dice_falta_albaran(): void
     {
         $cliente = $this->cliente();
-        $sala = $cliente->sucursales()->create(['nombre' => 'Selectos La Unión', 'ruta_id' => Ruta::create(['nombre' => 'Oriente'])->id]);
+        $sala = $cliente->sucursales()->create(['nombre' => 'Sala de prueba Oriente', 'ruta_id' => Ruta::create(['nombre' => 'Oriente'])->id]);
         $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '01', 'activo' => true]);
         $establecimiento = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
         $repartidor = PersonalRuta::create(['nombre' => 'Luis Muestra']);
@@ -450,21 +450,21 @@ class CobrosBandejaTest extends TestCase
     {
         $cliente = $this->cliente();
         $albaran = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0017/00/5131',
+            'numero_albaran' => 'AC01/0917/00/9131',
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
-            'numero_orden_compra' => '26090017003927',
-            'sala_codigo' => '0017',
+            'monto_albaran' => '118.46',
+            'numero_orden_compra' => '26090917003927',
+            'sala_codigo' => '0917',
         ]);
-        $documento = $this->documento($cliente, ['monto' => '123.74']);
+        $documento = $this->documento($cliente, ['monto' => '118.46']);
         $documento->forceFill(['ppq_albaran_id' => $albaran->id])->save();
 
         $this->actingAs($this->usuario())
             ->get(route('cobros.documentos.show', $documento))
             ->assertOk()
             ->assertSee($documento->numero_control)
-            ->assertSee('AC01/0017/00/5131')
+            ->assertSee('AC01/0917/00/9131')
             ->assertSee('Presentación')
             ->assertSee('Pago')
             ->assertSee('Historia del documento')

@@ -39,9 +39,9 @@ class QuedanCallejaExporterTest extends TestCase
 
     private $estab = null;
 
-    private const OC_A = '26050230002658'; // sala 0230
+    private const OC_A = '26050930902658'; // sala 0930
 
-    private const OC_B = '26050231002659'; // sala 0231
+    private const OC_B = '26050931902659'; // sala 0931
 
     protected function setUp(): void
     {
@@ -115,11 +115,11 @@ class QuedanCallejaExporterTest extends TestCase
         $cliente = Cliente::factory()->contribuyente()->create();
         $lote = $this->lote();
         $lote->update(['cliente_id' => $cliente->id]);
-        $albaran = $this->albaran('AC01/0262/00/247', '26050262002658');
+        $albaran = $this->albaran('AC01/0962/00/247', '26050962002658');
         if ($incoherente) {
-            $albaran->update(['sala_codigo' => '0620']);
+            $albaran->update(['sala_codigo' => '0920']);
         }
-        $item = $this->ccf($lote, 'DTE-03-M001P002-000000000000247', '26050620002658', $albaran);
+        $item = $this->ccf($lote, 'DTE-03-M001P002-000000000000247', '26050920002658', $albaran);
         CobroDocumento::create([
             'cliente_id' => $cliente->id,
             'origen' => 'externo',
@@ -141,11 +141,11 @@ class QuedanCallejaExporterTest extends TestCase
         $ruta = $this->exportador()->generar($lote->fresh());
         $libro = IOFactory::load($ruta);
         @unlink($ruta);
-        $this->assertSame('0262', $libro->getActiveSheet()->getCell('A2')->getValue());
+        $this->assertSame('0962', $libro->getActiveSheet()->getCell('A2')->getValue());
         $libro->disconnectWorksheets();
         $this->actingAs($this->usuario())->get(route('ppq.lotes.show', $lote))
             ->assertOk()
-            ->assertSee('Sala confirmada por vínculo manual (0262)')
+            ->assertSee('Sala confirmada por vínculo manual (0962)')
             ->assertSee('sala confirmada por vínculo manual de')
             ->assertSee('06/10/2026 10:00');
     }
@@ -167,8 +167,8 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_configuracion_tiene_prioridad_sobre_vinculo_manual(): void
     {
         $lote = $this->casoVinculoManual();
-        config(['ppq.quedan.salas_confirmadas' => ['DTE-03-M001P002-000000000000247' => '0620']]);
-        $this->expectExceptionMessage('sala confirmada 0620, pero el número del albarán indica 0262');
+        config(['ppq.quedan.salas_confirmadas' => ['DTE-03-M001P002-000000000000247' => '0920']]);
+        $this->expectExceptionMessage('sala confirmada 0920, pero el número del albarán indica 0962');
         $this->exportador()->generar($lote->fresh());
     }
 
@@ -178,7 +178,7 @@ class QuedanCallejaExporterTest extends TestCase
         $loteCon = function (int $cuantos, int $desde): PpqLote {
             $lote = $this->lote();
             foreach (range($desde, $desde + $cuantos - 1) as $n) {
-                $this->ccf($lote, 'DTE-03-M001P002-'.str_pad((string) $n, 15, '0', STR_PAD_LEFT), self::OC_A, $this->albaran('AC01/0230/00/'.$n, self::OC_A));
+                $this->ccf($lote, 'DTE-03-M001P002-'.str_pad((string) $n, 15, '0', STR_PAD_LEFT), self::OC_A, $this->albaran('AC01/0930/00/'.$n, self::OC_A));
             }
 
             return $lote->fresh();
@@ -199,9 +199,9 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_genera_encabezados_hoja_tipos_y_orden_de_la_plantilla(): void
     {
         $lote = $this->lote();
-        $albA = $this->albaran('AC01/0230/00/200', self::OC_A);
-        $albB = $this->albaran('AC01/0231/00/50', self::OC_B);
-        // A igual año y mes, la sala 0230 va antes de la 0231.
+        $albA = $this->albaran('AC01/0930/00/200', self::OC_A);
+        $albB = $this->albaran('AC01/0931/00/50', self::OC_B);
+        // A igual año y mes, la sala 0930 va antes de la 0931.
         $this->ccf($lote, 'DTE-03-M001P002-000000000000200', self::OC_A, $albA);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000050', self::OC_B, $albB);
 
@@ -220,14 +220,14 @@ class QuedanCallejaExporterTest extends TestCase
             (string) $hoja->getCell('E1')->getValue(),
         ]);
 
-        // Fila 2: sala 0230; fila 3: sala 0231.
-        $this->assertSame('0230', $hoja->getCell('A2')->getValue());
+        // Fila 2: sala 0930; fila 3: sala 0931.
+        $this->assertSame('0930', $hoja->getCell('A2')->getValue());
         $this->assertSame('200', $hoja->getCell('B2')->getValue());
         $this->assertSame(26, $hoja->getCell('C2')->getValue());
         $this->assertSame(5, $hoja->getCell('D2')->getValue());
         $this->assertSame('AC01', $hoja->getCell('E2')->getValue());
 
-        $this->assertSame('0231', $hoja->getCell('A3')->getValue());
+        $this->assertSame('0931', $hoja->getCell('A3')->getValue());
         $this->assertSame('50', $hoja->getCell('B3')->getValue());
 
         // Tipos de celda: A, B, E texto; C, D numéricos.
@@ -290,9 +290,9 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_las_nc_van_despues_de_los_ccf_con_su_albaran_de_credito(): void
     {
         $lote = $this->lote();
-        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0230/00/10', self::OC_A));
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', 'AC04/0207/00/3874');
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000002', 'AC02/0219/00/4534');
+        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0930/00/10', self::OC_A));
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', 'AC04/0907/00/9874');
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000002', 'AC02/0919/00/9534');
         $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000003', 'AC02/0001/00/9', estado: 'invalidado');
 
         $ruta = $this->exportador()->generar($lote->fresh());
@@ -301,11 +301,11 @@ class QuedanCallejaExporterTest extends TestCase
 
         $this->assertSame(4, $hoja->getHighestDataRow(), 'Encabezado + 1 CCF + 2 NC; la invalidada no va.');
         $this->assertSame('AC01', $hoja->getCell('E2')->getValue());
-        $this->assertSame(['0219', '4534', 26, 8, 'AC02'], [
+        $this->assertSame(['0919', '9534', 26, 8, 'AC02'], [
             $hoja->getCell('A3')->getValue(), $hoja->getCell('B3')->getValue(),
             $hoja->getCell('C3')->getValue(), $hoja->getCell('D3')->getValue(), $hoja->getCell('E3')->getValue(),
         ]);
-        $this->assertSame('3874', $hoja->getCell('B4')->getValue());
+        $this->assertSame('9874', $hoja->getCell('B4')->getValue());
         $this->assertSame('AC04', $hoja->getCell('E4')->getValue());
     }
 
@@ -313,14 +313,14 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_el_ccf_invalidado_sale_solo_del_quedan_y_la_ficha_avisa_cual_y_por_que(): void
     {
         $lote = $this->lote();
-        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0230/00/10', self::OC_A));
-        $anulado = $this->ccf($lote, 'DTE-03-M001P002-000000000000011', self::OC_B, $this->albaran('AC01/0231/00/11', self::OC_B));
+        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0930/00/10', self::OC_A));
+        $anulado = $this->ccf($lote, 'DTE-03-M001P002-000000000000011', self::OC_B, $this->albaran('AC01/0931/00/11', self::OC_B));
         $anulado->update(['dte_id' => $this->dteLocal('03', 'DTE-03-M001P002-000000000000011', 'invalidado')->id]);
 
         $ruta = $this->exportador()->generar($lote->fresh());
         $libro = IOFactory::load($ruta);
         @unlink($ruta);
-        $this->assertSame([['0230', '10', 26, 5, 'AC01']], array_slice($libro->getActiveSheet()->toArray(formatData: false), 1));
+        $this->assertSame([['0930', '10', 26, 5, 'AC01']], array_slice($libro->getActiveSheet()->toArray(formatData: false), 1));
         $libro->disconnectWorksheets();
 
         $this->assertSame(['CCF DTE-03-M001P002-000000000000011: fue invalidado ante Hacienda.'], $this->exportador()->fueraDelArchivo($lote->fresh()));
@@ -332,16 +332,16 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_las_nc_no_aceptadas_salen_solas_del_quedan_con_su_motivo(): void
     {
         $lote = $this->lote();
-        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0230/00/10', self::OC_A));
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', 'AC04/0207/00/3874');
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000002', 'AC02/0219/00/4534', estado: 'rechazado');
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000003', 'AC02/0219/00/4535', estado: 'borrador');
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000004', 'AC02/0219/00/4536', estado: 'invalidado');
+        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0930/00/10', self::OC_A));
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', 'AC04/0907/00/9874');
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000002', 'AC02/0919/00/9534', estado: 'rechazado');
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000003', 'AC02/0919/00/9535', estado: 'borrador');
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000004', 'AC02/0919/00/9536', estado: 'invalidado');
 
         $ruta = $this->exportador()->generar($lote->fresh());
         $libro = IOFactory::load($ruta);
         @unlink($ruta);
-        $this->assertSame([['0230', '10', 26, 5, 'AC01'], ['0207', '3874', 26, 8, 'AC04']],
+        $this->assertSame([['0930', '10', 26, 5, 'AC01'], ['0907', '9874', 26, 8, 'AC04']],
             array_slice($libro->getActiveSheet()->toArray(formatData: false), 1));
         $libro->disconnectWorksheets();
 
@@ -356,30 +356,30 @@ class QuedanCallejaExporterTest extends TestCase
     {
         $lote = $this->lote();
         foreach ([
-            ['AC01/0230/00/100', self::OC_A, '2026-10-05'],
-            ['AC01/0231/00/1', self::OC_B, '2026-05-15'],
-            ['AC01/0230/00/10', self::OC_A, '2026-05-15'],
-            ['AC01/0230/00/2', self::OC_A, '2026-05-15'],
+            ['AC01/0930/00/100', self::OC_A, '2026-10-05'],
+            ['AC01/0931/00/1', self::OC_B, '2026-05-15'],
+            ['AC01/0930/00/10', self::OC_A, '2026-05-15'],
+            ['AC01/0930/00/2', self::OC_A, '2026-05-15'],
         ] as $indice => [$numero, $oc, $fecha]) {
             $control = 'DTE-03-M001P002-'.str_pad((string) ($indice + 1), 15, '0', STR_PAD_LEFT);
             $this->ccf($lote, $control, $oc, $this->albaran($numero, $oc, fecha: $fecha));
         }
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', 'AC04/0207/00/6');
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000002', 'AC04/0207/00/4');
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000003', 'AC02/0207/00/3');
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', 'AC04/0907/00/6');
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000002', 'AC04/0907/00/4');
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000003', 'AC02/0907/00/3');
 
         $ruta = $this->exportador()->generar($lote->fresh());
         $libro = IOFactory::load($ruta);
         @unlink($ruta);
 
         $this->assertSame([
-            ['0230', '2', 26, 5, 'AC01'],
-            ['0230', '10', 26, 5, 'AC01'],
-            ['0231', '1', 26, 5, 'AC01'],
-            ['0230', '100', 26, 10, 'AC01'],
-            ['0207', '3', 26, 8, 'AC02'],
-            ['0207', '4', 26, 8, 'AC04'],
-            ['0207', '6', 26, 8, 'AC04'],
+            ['0930', '2', 26, 5, 'AC01'],
+            ['0930', '10', 26, 5, 'AC01'],
+            ['0931', '1', 26, 5, 'AC01'],
+            ['0930', '100', 26, 10, 'AC01'],
+            ['0907', '3', 26, 8, 'AC02'],
+            ['0907', '4', 26, 8, 'AC04'],
+            ['0907', '6', 26, 8, 'AC04'],
         ], array_slice($libro->getActiveSheet()->toArray(formatData: false), 1));
         $libro->disconnectWorksheets();
     }
@@ -388,8 +388,8 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_una_nc_con_albaran_ac06_bloquea_el_archivo(): void
     {
         $lote = $this->lote();
-        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0230/00/10', self::OC_A));
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', 'AC06/0207/00/6');
+        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0930/00/10', self::OC_A));
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', 'AC06/0907/00/6');
 
         $this->expectException(ArchivoQuedanIncompletoException::class);
         $this->expectExceptionMessage('la NC no tiene completo su albarán de crédito (AC02/AC04 con sala, número y fecha)');
@@ -399,14 +399,14 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_nc_de_un_lote_anterior_borrado_se_incluye_en_el_nuevo_quedan(): void
     {
         $anterior = $this->lote();
-        $nc = $this->ncConAlbaran($anterior, 'DTE-05-M001P002-000000000090008', 'AC02/0207/00/3854');
+        $nc = $this->ncConAlbaran($anterior, 'DTE-05-M001P002-000000000090008', 'AC02/0907/00/9854');
         $anterior->delete();
 
         $this->assertSoftDeleted($anterior);
         $this->assertTrue($anterior->items()->whereKey($nc->id)->exists());
 
         $lote = $this->lote();
-        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0230/00/10', self::OC_A));
+        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0930/00/10', self::OC_A));
         $lote->items()->create([
             'dte_id' => $nc->dte_id,
             'origen' => 'local',
@@ -423,33 +423,33 @@ class QuedanCallejaExporterTest extends TestCase
 
         $this->assertSame(3, $hoja->getHighestDataRow(), 'Encabezado + 1 CCF + la NC del lote borrado.');
         $this->assertSame('AC01', $hoja->getCell('E2')->getValue());
-        $this->assertSame(['0207', '3854', 26, 8, 'AC02'], [
+        $this->assertSame(['0907', '9854', 26, 8, 'AC02'], [
             $hoja->getCell('A3')->getValue(), $hoja->getCell('B3')->getValue(),
             $hoja->getCell('C3')->getValue(), $hoja->getCell('D3')->getValue(), $hoja->getCell('E3')->getValue(),
         ]);
         $libro->disconnectWorksheets();
     }
 
-    /** Casos reales del portal (25/09/2026): 3854 repetida, 4684 de otra sala, 4534 vs 4354. */
+    /** Casos del portal: 9854 repetida, 9684 de otra sala, 9534 vs 9354. */
     public function test_nc_usa_el_albaran_del_ppq_la_sala_confirmada_y_no_repite_lo_ya_presentado(): void
     {
         $anterior = $this->lote();
         $lote = $this->lote();
-        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0230/00/10', self::OC_A));
+        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0930/00/10', self::OC_A));
 
         // Ya viajó en un lote anterior: no se repite.
-        $repetida = $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000090008', 'AC02/0207/00/3854');
+        $repetida = $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000090008', 'AC02/0907/00/9854');
         $anterior->items()->create(['dte_id' => $repetida->dte_id, 'origen' => 'local', 'tipo_dte' => '05',
             'numero_control' => $repetida->numero_control, 'monto_dte' => 5.00, 'sin_albaran' => true]);
 
-        // El PPQ tiene 4354; la NC se registró con 4534 (error de tecleo): manda el PPQ.
-        $tecleo = $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000036', 'AC02/0219/00/4534');
-        $ppq = PpqAlbaran::create(['numero_albaran' => '4354', 'sala_codigo' => '0219', 'fecha_albaran' => '2026-09-09', 'origen' => 'manual']);
+        // El PPQ tiene 9354; la NC se registró con 9534 (error de tecleo): manda el PPQ.
+        $tecleo = $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000036', 'AC02/0919/00/9534');
+        $ppq = PpqAlbaran::create(['numero_albaran' => '9354', 'sala_codigo' => '0919', 'fecha_albaran' => '2026-09-09', 'origen' => 'manual']);
         $tecleo->update(['ppq_albaran_id' => $ppq->id, 'sin_albaran' => false]);
 
         // Sala confirmada a mano para la NC.
-        config(['ppq.quedan.salas_confirmadas' => ['DTE-05-M001P002-000000000000029' => '0058']]);
-        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000029', 'AC02/0059/00/4684');
+        config(['ppq.quedan.salas_confirmadas' => ['DTE-05-M001P002-000000000000029' => '0958']]);
+        $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000029', 'AC02/0959/00/9684');
 
         $ruta = $this->exportador()->generar($lote->fresh());
         $hoja = IOFactory::load($ruta)->getActiveSheet();
@@ -458,17 +458,17 @@ class QuedanCallejaExporterTest extends TestCase
         $filas = array_slice($hoja->toArray(), 1);
         $this->assertCount(3, $filas, '1 CCF + 2 NC; la ya presentada no va.');
         $numeros = array_map(fn ($f) => $f[0].'/'.$f[1].'/'.$f[4], $filas);
-        $this->assertContains('0219/4354/AC02', $numeros);
-        $this->assertContains('0058/4684/AC02', $numeros);
-        $this->assertNotContains('0207/3854/AC02', $numeros);
+        $this->assertContains('0919/9354/AC02', $numeros);
+        $this->assertContains('0958/9684/AC02', $numeros);
+        $this->assertNotContains('0907/9854/AC02', $numeros);
     }
 
     public function test_nc_prioriza_la_fecha_registrada_en_la_nc_sobre_la_del_ppq(): void
     {
         $lote = $this->lote();
-        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0230/00/10', self::OC_A));
-        $nc = $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000036', 'AC02/0219/00/4534');
-        $ppq = $this->albaran('AC02/0207/00/4354', '26050207002658', fecha: '2026-10-05', tipo: 'AC02');
+        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0930/00/10', self::OC_A));
+        $nc = $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000036', 'AC02/0919/00/9534');
+        $ppq = $this->albaran('AC02/0907/00/9354', '26050907002658', fecha: '2026-10-05', tipo: 'AC02');
         $nc->update(['ppq_albaran_id' => $ppq->id, 'sin_albaran' => false]);
 
         $ruta = $this->exportador()->generar($lote->fresh());
@@ -477,7 +477,7 @@ class QuedanCallejaExporterTest extends TestCase
         @unlink($ruta);
 
         $this->assertSame(3, $hoja->getHighestDataRow());
-        $this->assertSame(['0207', '4354', 26, 8, 'AC02'], [
+        $this->assertSame(['0907', '9354', 26, 8, 'AC02'], [
             $hoja->getCell('A3')->getValue(), $hoja->getCell('B3')->getValue(),
             $hoja->getCell('C3')->getValue(), $hoja->getCell('D3')->getValue(), $hoja->getCell('E3')->getValue(),
         ]);
@@ -487,7 +487,7 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_nc_sin_albaran_de_credito_bloquea_el_archivo(): void
     {
         $lote = $this->lote();
-        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0230/00/10', self::OC_A));
+        $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $this->albaran('AC01/0930/00/10', self::OC_A));
         $this->ncConAlbaran($lote, 'DTE-05-M001P002-000000000000001', null);
 
         $this->expectExceptionMessage('la NC no tiene completo su albarán de crédito');
@@ -506,7 +506,7 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_ccf_sin_albaran_bloquea_el_archivo_completo(): void
     {
         $lote = $this->lote();
-        $alb = $this->albaran('AC01/0230/00/10', self::OC_A);
+        $alb = $this->albaran('AC01/0930/00/10', self::OC_A);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $alb);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000011', self::OC_A, null); // sin albarán
 
@@ -523,7 +523,7 @@ class QuedanCallejaExporterTest extends TestCase
     {
         $lote = $this->lote();
         // Albarán de CRÉDITO (AC02), no de entrega: no prueba una entrega.
-        $alb = $this->albaran('AC02/0230/00/10', self::OC_A, tipo: 'AC02');
+        $alb = $this->albaran('AC02/0930/00/10', self::OC_A, tipo: 'AC02');
         $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $alb);
 
         try {
@@ -537,7 +537,7 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_dos_ccf_con_el_mismo_albaran_bloquean_el_archivo(): void
     {
         $lote = $this->lote();
-        $alb = $this->albaran('AC01/0230/00/10', self::OC_A);
+        $alb = $this->albaran('AC01/0930/00/10', self::OC_A);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $alb);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000011', self::OC_A, $alb);
 
@@ -552,9 +552,9 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_contradiccion_de_sala_bloquea_el_archivo(): void
     {
         $lote = $this->lote();
-        // El CCF va con OC de la sala 0230, pero el albarán vinculado es (consistentemente
-        // consigo mismo) de la sala 0231: contradicción entre el documento y su albarán.
-        $albOtraSala = $this->albaran('AC01/0231/00/10', self::OC_B);
+        // El CCF va con OC de la sala 0930, pero el albarán vinculado es (consistentemente
+        // consigo mismo) de la sala 0931: contradicción entre el documento y su albarán.
+        $albOtraSala = $this->albaran('AC01/0931/00/10', self::OC_B);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $albOtraSala);
 
         try {
@@ -565,17 +565,17 @@ class QuedanCallejaExporterTest extends TestCase
         }
     }
 
-    /** Caso 0136: albarán real de la sala 0231 guardado con la sala de la OC (0230). */
+    /** Albarán de la sala 0931 guardado con la sala de la OC (0930). */
     private function ccfConAlbaranDeOtraSala(PpqLote $lote): void
     {
-        $alb = $this->albaran('AC01/0231/00/4681', self::OC_A);
-        $alb->update(['sala_codigo' => '0230']);
+        $alb = $this->albaran('AC01/0931/00/9681', self::OC_A);
+        $alb->update(['sala_codigo' => '0930']);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000136', self::OC_A, $alb);
     }
 
     public function test_sala_confirmada_que_coincide_con_el_albaran_desbloquea_y_usa_esa_sala(): void
     {
-        config(['ppq.quedan.salas_confirmadas' => ['DTE-03-M001P002-000000000000136' => '231']]);
+        config(['ppq.quedan.salas_confirmadas' => ['DTE-03-M001P002-000000000000136' => '931']]);
         $lote = $this->lote();
         $this->ccfConAlbaranDeOtraSala($lote);
 
@@ -583,8 +583,8 @@ class QuedanCallejaExporterTest extends TestCase
         $hoja = IOFactory::load($ruta)->getActiveSheet();
         @unlink($ruta);
 
-        $this->assertSame('0231', $hoja->getCell('A2')->getValue());
-        $this->assertSame('4681', $hoja->getCell('B2')->getValue());
+        $this->assertSame('0931', $hoja->getCell('A2')->getValue());
+        $this->assertSame('9681', $hoja->getCell('B2')->getValue());
         $this->assertSame(2, $hoja->getHighestDataRow());
     }
 
@@ -599,18 +599,18 @@ class QuedanCallejaExporterTest extends TestCase
 
     public function test_sala_confirmada_distinta_del_numero_del_albaran_bloquea(): void
     {
-        config(['ppq.quedan.salas_confirmadas' => ['DTE-03-M001P002-000000000000136' => '0230']]);
+        config(['ppq.quedan.salas_confirmadas' => ['DTE-03-M001P002-000000000000136' => '0930']]);
         $lote = $this->lote();
         $this->ccfConAlbaranDeOtraSala($lote);
 
-        $this->expectExceptionMessage('sala confirmada 0230, pero el número del albarán indica 0231');
+        $this->expectExceptionMessage('sala confirmada 0930, pero el número del albarán indica 0931');
         $this->exportador()->generar($lote->fresh());
     }
 
     public function test_documento_ajeno_a_ccf_o_nc_bloquea_el_archivo(): void
     {
         $lote = $this->lote();
-        $alb = $this->albaran('AC01/0230/00/10', self::OC_A);
+        $alb = $this->albaran('AC01/0930/00/10', self::OC_A);
         $item = $this->ccf($lote, 'DTE-01-M001P002-000000000000010', self::OC_A, $alb);
         $item->update(['tipo_dte' => '01']);
 
@@ -631,7 +631,7 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_tipo_del_numero_contradictorio_bloquea_el_archivo(): void
     {
         $lote = $this->lote();
-        $alb = $this->albaran('AC02/0230/00/10', self::OC_A, tipo: 'AC01');
+        $alb = $this->albaran('AC02/0930/00/10', self::OC_A, tipo: 'AC01');
         $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $alb);
 
         $this->expectExceptionMessage('contradicción de tipo');
@@ -641,7 +641,7 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_no_muta_el_lote_ni_sus_estados_al_descargar(): void
     {
         $lote = $this->lote();
-        $alb = $this->albaran('AC01/0230/00/10', self::OC_A);
+        $alb = $this->albaran('AC01/0930/00/10', self::OC_A);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $alb);
 
         $estadoAntes = $lote->fresh()->estado;
@@ -657,7 +657,7 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_el_excel_ppq_de_diez_columnas_sigue_intacto(): void
     {
         $lote = $this->lote();
-        $alb = $this->albaran('AC01/0230/00/10', self::OC_A);
+        $alb = $this->albaran('AC01/0930/00/10', self::OC_A);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $alb);
         $this->nc($lote, 'DTE-05-M001P002-000000000000001', self::OC_A);
 
@@ -672,7 +672,7 @@ class QuedanCallejaExporterTest extends TestCase
     public function test_ruta_de_descarga_sirve_el_archivo_para_un_lote_valido(): void
     {
         $lote = $this->lote();
-        $alb = $this->albaran('AC01/0230/00/10', self::OC_A);
+        $alb = $this->albaran('AC01/0930/00/10', self::OC_A);
         $this->ccf($lote, 'DTE-03-M001P002-000000000000010', self::OC_A, $alb);
 
         $respuesta = $this->actingAs($this->usuario())->get(route('ppq.lotes.quedan', $lote));

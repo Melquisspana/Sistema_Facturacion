@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Schema;
  * «entregado» apoyándose en un albarán de abono, y tomar de él el monto contra el que se
  * calcula la diferencia.
  *
- * El tipo YA ESTABA en el propio número (`AC01/0236/00/6359`); lo que faltaba era leerlo y
+ * El tipo YA ESTABA en el propio número (`AC01/0936/00/9359`); lo que faltaba era leerlo y
  * guardarlo. Se rellena con {@see NumeroAlbaran::desde()}, que es el único lugar del
  * sistema que sabe desarmar ese número, para no escribir una segunda versión de la regla.
  *

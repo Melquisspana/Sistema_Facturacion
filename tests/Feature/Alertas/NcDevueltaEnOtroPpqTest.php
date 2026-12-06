@@ -55,8 +55,8 @@ class NcDevueltaEnOtroPpqTest extends TestCase
             'cliente_id' => $cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $ccf->id,
             'tipo_dte' => '03', 'numero_control' => $ccf->numero_control, 'fecha_emision' => '2026-11-10', 'monto' => '100.00',
         ]);
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/5001', 'tipo_codigo' => 'AC01', 'fecha_albaran' => '2026-11-05',
-            'monto_albaran' => '98.95', 'sala_codigo' => '0017', 'numero_orden_compra' => '26110017000001']);
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/9001', 'tipo_codigo' => 'AC01', 'fecha_albaran' => '2026-11-05',
+            'monto_albaran' => '98.95', 'sala_codigo' => '0917', 'numero_orden_compra' => '26110917000001']);
         $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
         $primero = app(CrearPpqDesdeSeguimiento::class)->crear($cliente, [$doc->id]);
         $nc = $dte('05', '000000000000031', $ccf->id);

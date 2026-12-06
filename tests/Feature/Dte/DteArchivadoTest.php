@@ -26,7 +26,7 @@ use Tests\TestCase;
  * conserva líneas, JSON, respuesta del MH, número de control, código de generación e
  * historial. Un archivado no admite ninguna acción operativa.
  *
- * Nace del DTE #150 (NC rechazada con "[resumen.montoTotalOperacion] CALCULO
+ * Nace de una NC real (rechazada con "[resumen.montoTotalOperacion] CALCULO
  * INCORRECTO"), que debía salir de la operación sin perder la evidencia.
  */
 class DteArchivadoTest extends TestCase

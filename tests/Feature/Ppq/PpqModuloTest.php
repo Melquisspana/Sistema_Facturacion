@@ -102,35 +102,35 @@ class PpqModuloTest extends TestCase
     public function test_helper_extrae_sala_y_ultimos_digitos(): void
     {
         // Sala = 4 dígitos justo después del prefijo YYMM, conservando el cero inicial.
-        $this->assertSame('0260', OrdenCompra::salaDesde('2606026003857'));
-        $this->assertSame('0236', OrdenCompra::salaDesde('26060236007318'));
-        $this->assertSame('0039', OrdenCompra::salaDesde('26050039006173'));
-        $this->assertSame('0230', OrdenCompra::salaDesde('26050230002658'));
+        $this->assertSame('0960', OrdenCompra::salaDesde('2606096093857'));
+        $this->assertSame('0936', OrdenCompra::salaDesde('26060936907318'));
+        $this->assertSame('0939', OrdenCompra::salaDesde('26050939906173'));
+        $this->assertSame('0930', OrdenCompra::salaDesde('26050930902658'));
         $this->assertNull(OrdenCompra::salaDesde('123'));
         $this->assertSame('0986', OrdenCompra::ultimosDigitos('DTE-03-M001P001-0000000000000986'));
         // Sin sucursal con ese código en la BD, la etiqueta es solo el código.
-        $this->assertSame('0260', Sala::etiqueta('0260'));
-        $this->assertNull(Sala::nombre('0260'));
+        $this->assertSame('0960', Sala::etiqueta('0960'));
+        $this->assertNull(Sala::nombre('0960'));
     }
 
     public function test_sala_muestra_nombre_cuando_la_sucursal_tiene_codigo(): void
     {
-        $this->calleja()->sucursales()->create(['nombre' => 'Selectos Santa Rosa', 'codigo' => '0230']);
+        $this->calleja()->sucursales()->create(['nombre' => 'Sala de prueba Occidente', 'codigo' => '0930']);
 
-        $this->assertSame('Selectos Santa Rosa', Sala::nombre('0230'));
-        $this->assertSame('0230 - Selectos Santa Rosa', Sala::etiqueta('0230'));
-        $this->assertSame('0231', Sala::etiqueta('0231')); // sin mapeo -> solo código
+        $this->assertSame('Sala de prueba Occidente', Sala::nombre('0930'));
+        $this->assertSame('0930 - Sala de prueba Occidente', Sala::etiqueta('0930'));
+        $this->assertSame('0931', Sala::etiqueta('0931')); // sin mapeo -> solo código
     }
 
     public function test_comando_asigna_codigo_de_sala_a_una_sucursal(): void
     {
         $calleja = $this->calleja();
-        $sucursal = $calleja->sucursales()->create(['nombre' => 'Selectos Merliot']);
+        $sucursal = $calleja->sucursales()->create(['nombre' => 'Sala de prueba Valle']);
 
-        $this->artisan('ppq:sala-codigo', ['codigo' => '236', '--id' => $sucursal->id, '--cliente' => $calleja->id])
+        $this->artisan('ppq:sala-codigo', ['codigo' => '936', '--id' => $sucursal->id, '--cliente' => $calleja->id])
             ->assertSuccessful();
 
-        $this->assertSame('0236', $sucursal->refresh()->codigo);
+        $this->assertSame('0936', $sucursal->refresh()->codigo);
     }
 
     public function test_buscar_albaran_por_fecha_renderiza_y_permite_sin_albaran(): void
@@ -140,18 +140,18 @@ class PpqModuloTest extends TestCase
 
         $this->actingAs($admin)->get(route('ppq.albaranes_por_fecha', [
             'origen' => 'gmail', 'numero_control' => 'DTE-03-Z', 'tipo_dte' => '03',
-            'numero_orden_compra' => '2606026003857', 'monto_dte' => 50.00, 'fecha' => '2026-06-10', 'q' => '0986',
+            'numero_orden_compra' => '2606096093857', 'monto_dte' => 50.00, 'fecha' => '2026-06-10', 'q' => '0986',
         ]))
             ->assertOk()
             ->assertSee('DTE-03-Z')
-            ->assertSee('0260')               // sala derivada de la OC
+            ->assertSee('0960')               // sala derivada de la OC
             ->assertSee('Agregar sin albarán');
     }
 
     public function test_numero_albaran_limpio(): void
     {
-        $sucio = 'Albarán AC01/0230 /00 /2878 - Titular de Ejemplo Fecha: 03/06/2026';
-        $this->assertSame('AC01/0230/00/2878', Albaran::numeroLimpio($sucio));
+        $sucio = 'Albarán AC01/0930 /00 /9878 - Titular de Ejemplo Fecha: 03/06/2026';
+        $this->assertSame('AC01/0930/00/9878', Albaran::numeroLimpio($sucio));
     }
 
     public function test_excel_exporta_oc_y_sala_como_texto(): void
@@ -160,14 +160,14 @@ class PpqModuloTest extends TestCase
         $lote = PpqLote::create(['referencia' => 'X', 'fecha' => now(), 'estado' => 'borrador']);
         // Item de Gmail con OC que en número daría notación científica.
         $this->actingAs($admin)->post(route('ppq.lotes.items.store', $lote), [
-            'origen' => 'gmail', 'numero_control' => 'DTE-03-X', 'numero_orden_compra' => '26050230002658', 'monto_dte' => 100.0,
+            'origen' => 'gmail', 'numero_control' => 'DTE-03-X', 'numero_orden_compra' => '26050930902658', 'monto_dte' => 100.0,
         ]);
 
         $ruta = app(ExcelCallejaExporter::class)->generar($lote->fresh());
         $hoja = IOFactory::load($ruta)->getActiveSheet();
 
-        $this->assertSame('26050230002658', (string) $hoja->getCell('A2')->getValue()); // OC completa, no científica
-        $this->assertSame('0230', (string) $hoja->getCell('I2')->getValue());            // sin sucursal: cae al código
+        $this->assertSame('26050930902658', (string) $hoja->getCell('A2')->getValue()); // OC completa, no científica
+        $this->assertSame('0930', (string) $hoja->getCell('I2')->getValue());            // sin sucursal: cae al código
         @unlink($ruta);
     }
 
@@ -187,14 +187,14 @@ class PpqModuloTest extends TestCase
     public function test_excel_usa_nombre_de_sala_y_columna_diferencia(): void
     {
         $admin = $this->usuario('administrador');
-        // La sala 0230 (OC offset 5, largo 4) tiene nombre comercial registrado.
-        $this->calleja()->sucursales()->create(['nombre' => 'Súper Selectos La Sultana', 'codigo' => '0230']);
+        // La sala 0930 (OC offset 5, largo 4) tiene nombre comercial registrado.
+        $this->calleja()->sucursales()->create(['nombre' => 'Sala de prueba Sur', 'codigo' => '0930']);
         $lote = PpqLote::create(['referencia' => 'X', 'fecha' => now(), 'estado' => 'borrador']);
 
         // CCF de 100 con albarán de 90 (fecha 15/06/2026) → diferencia 10.
         $this->actingAs($admin)->post(route('ppq.lotes.items.store', $lote), [
-            'origen' => 'gmail', 'numero_control' => 'DTE-03-X', 'numero_orden_compra' => '26050230002658',
-            'monto_dte' => 100.0, 'monto_albaran' => 90.0, 'numero_albaran' => 'AC01/0230/00/1',
+            'origen' => 'gmail', 'numero_control' => 'DTE-03-X', 'numero_orden_compra' => '26050930902658',
+            'monto_dte' => 100.0, 'monto_albaran' => 90.0, 'numero_albaran' => 'AC01/0930/00/1',
             'fecha_albaran' => '2026-06-15', 'sin_albaran' => '0',
         ]);
 
@@ -202,7 +202,7 @@ class PpqModuloTest extends TestCase
         $ruta = app(ExcelCallejaExporter::class)->generar($lote->fresh());
         $hoja = IOFactory::load($ruta)->getActiveSheet();
 
-        $this->assertSame('Súper Selectos La Sultana', (string) $hoja->getCell('I2')->getValue()); // nombre, no código
+        $this->assertSame('Sala de prueba Sur', (string) $hoja->getCell('I2')->getValue()); // nombre, no código
         $this->assertSame('15/06/2026', (string) $hoja->getCell('C2')->getValue());                 // fecha d/m/Y
         $this->assertSame('Diferencia (CCF − albarán)', (string) $hoja->getCell('J1')->getValue());
         $this->assertEqualsWithDelta(10.0, (float) $hoja->getCell('J2')->getValue(), 0.001);
@@ -400,22 +400,22 @@ class PpqModuloTest extends TestCase
     {
         $calleja = $this->calleja();
         config(['ppq.cliente_default_id' => $calleja->id]);
-        $sucursal = $calleja->sucursales()->create(['nombre' => 'Súper Selectos Santa Elena', 'codigo' => '0236']);
+        $sucursal = $calleja->sucursales()->create(['nombre' => 'Sala de prueba Norte', 'codigo' => '0936']);
 
         $admin = $this->usuario('administrador');
         $lote = PpqLote::create(['referencia' => 'SIN-SALA', 'fecha' => now(), 'estado' => 'borrador']);
 
         $this->actingAs($admin)->post(route('ppq.lotes.items.store', $lote), [
             'origen' => 'gmail', 'numero_control' => 'DTE-03-SS', 'tipo_dte' => '03',
-            'numero_orden_compra' => '26060236007318', 'monto_dte' => 100.00,
-            'numero_albaran' => 'AC01/0236/00/6359', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
+            'numero_orden_compra' => '26060936907318', 'monto_dte' => 100.00,
+            'numero_albaran' => 'AC01/0936/00/9359', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
         ])->assertRedirect();
 
         // `sala_codigo` queda porque el hook `saving` del modelo lo deriva de la OC; lo que
         // NO se establece por esta vía es el vínculo fiscal con la sucursal.
         $this->assertDatabaseHas('ppq_albaranes', [
-            'numero_albaran' => 'AC01/0236/00/6359',
-            'sala_codigo' => '0236',
+            'numero_albaran' => 'AC01/0936/00/9359',
+            'sala_codigo' => '0936',
             'cliente_sucursal_id' => null,
         ]);
         $this->assertSame(0, PpqAlbaran::where('cliente_sucursal_id', $sucursal->id)->count());
@@ -432,14 +432,14 @@ class PpqModuloTest extends TestCase
         $lote = PpqLote::create(['referencia' => 'BAJA', 'fecha' => now(), 'estado' => 'borrador']);
 
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/6359', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9359', 'numero_orden_compra' => '26060936907318',
             'origen' => 'manual',
         ])->delete();
 
         $this->actingAs($admin)->post(route('ppq.lotes.items.store', $lote), [
             'origen' => 'gmail', 'numero_control' => 'DTE-03-BAJA', 'tipo_dte' => '03',
-            'numero_orden_compra' => '26060236007318', 'monto_dte' => 100.00,
-            'numero_albaran' => 'AC01/0236/00/6359', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
+            'numero_orden_compra' => '26060936907318', 'monto_dte' => 100.00,
+            'numero_albaran' => 'AC01/0936/00/9359', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
         ])->assertRedirect()->assertSessionHas('error');
 
         // Ni duplicado, ni resucitado, ni item creado a medias.
@@ -462,21 +462,21 @@ class PpqModuloTest extends TestCase
 
         $this->actingAs($this->usuario('administrador'))->post(route('ppq.lotes.items.store', $lote), [
             'origen' => 'gmail', 'numero_control' => 'DTE-03-ATOMICO', 'tipo_dte' => '03',
-            'numero_orden_compra' => '26060236007318', 'monto_dte' => 100.00,
-            'numero_albaran' => 'AC01/0236/00/7001', 'monto_albaran' => 100.00,
+            'numero_orden_compra' => '26060936907318', 'monto_dte' => 100.00,
+            'numero_albaran' => 'AC01/0936/00/9001', 'monto_albaran' => 100.00,
             'sala_nombre' => 'Sala de prueba', 'sin_albaran' => '0',
         ])->assertStatus(500);
 
         $this->assertSame(0, PpqItem::count());
         $this->assertSame(0, PpqAlbaran::count(), 'La transacción deshace el albarán si el item falla.');
-        $this->assertSame(0, PpqSala::where('codigo', '0236')->count(), 'Sin alta no hay sala que recordar.');
+        $this->assertSame(0, PpqSala::where('codigo', '0936')->count(), 'Sin alta no hay sala que recordar.');
     }
 
     /** Un fallo al crear el renglón tampoco deja guardado el monto que se iba a completar. */
     public function test_desde_gmail_un_fallo_al_crear_el_item_no_completa_el_monto_del_albaran(): void
     {
         $viejo = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/7002', 'numero_orden_compra' => '26060236007318',
+            'numero_albaran' => 'AC01/0936/00/9002', 'numero_orden_compra' => '26060936907318',
             'monto_albaran' => null, 'origen' => 'gmail',
         ]);
         $lote = PpqLote::create(['referencia' => 'ATOMICO', 'fecha' => now(), 'estado' => 'borrador']);
@@ -487,8 +487,8 @@ class PpqModuloTest extends TestCase
 
         $this->actingAs($this->usuario('administrador'))->post(route('ppq.lotes.items.store', $lote), [
             'origen' => 'gmail', 'numero_control' => 'DTE-03-ATOMICO2', 'tipo_dte' => '03',
-            'numero_orden_compra' => '26060236007318', 'monto_dte' => 100.00,
-            'numero_albaran' => 'AC01/0236/00/7002', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
+            'numero_orden_compra' => '26060936907318', 'monto_dte' => 100.00,
+            'numero_albaran' => 'AC01/0936/00/9002', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
         ])->assertStatus(500);
 
         $this->assertSame(0, PpqItem::count());
@@ -503,20 +503,20 @@ class PpqModuloTest extends TestCase
         // CCF (suma) con su albarán automático de Gmail.
         $this->actingAs($admin)->post(route('ppq.lotes.items.store', $lote), [
             'origen' => 'gmail', 'numero_control' => 'DTE-03-A', 'tipo_dte' => '03',
-            'numero_orden_compra' => '26060236007318', 'monto_dte' => 100.00,
-            'numero_albaran' => 'AC01/0236/00/6359', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
+            'numero_orden_compra' => '26060936907318', 'monto_dte' => 100.00,
+            'numero_albaran' => 'AC01/0936/00/9359', 'monto_albaran' => 100.00, 'sin_albaran' => '0',
         ])->assertRedirect();
 
         // NC (resta) con albarán capturado a MANO (misma OC que el CCF).
         $this->actingAs($admin)->post(route('ppq.lotes.items.store', $lote), [
             'origen' => 'gmail', 'numero_control' => 'DTE-05-B', 'tipo_dte' => '05',
-            'numero_orden_compra' => '26060236007318', 'monto_dte' => 30.00,
-            'numero_albaran' => 'AC01/0236/00/9999', 'fecha_albaran' => '2026-06-10',
+            'numero_orden_compra' => '26060936907318', 'monto_dte' => 30.00,
+            'numero_albaran' => 'AC01/0936/00/9999', 'fecha_albaran' => '2026-06-10',
             'monto_albaran' => 30.00, 'observaciones' => 'avería', 'sin_albaran' => '0',
         ])->assertRedirect();
 
         // El albarán de la NC se registra como manual; el item guarda observaciones.
-        $this->assertDatabaseHas('ppq_albaranes', ['numero_albaran' => 'AC01/0236/00/9999', 'origen' => 'manual']);
+        $this->assertDatabaseHas('ppq_albaranes', ['numero_albaran' => 'AC01/0936/00/9999', 'origen' => 'manual']);
         $this->assertDatabaseHas('ppq_items', ['numero_control' => 'DTE-05-B', 'observaciones' => 'avería']);
 
         $lote->refresh()->load('items');
@@ -697,7 +697,7 @@ class PpqModuloTest extends TestCase
 
     public function test_busqueda_prefiere_el_dte_padded_sobre_excel_de_cobro(): void
     {
-        // "1078" aparece en 4 Excel de cobro (sin JSON) y el DTE real solo bajo su nº de
+        // "1078" aparece en 4 Excel de cobro (sin JSON) y el DTE solo bajo su nº de
         // control completo. El número corto NO debe ganar: se elige el DTE por la padded.
         $client = $this->gmailFake([
             ['id' => 'excel-1', 'numeros' => ['1078'], 'dte' => false],
@@ -808,9 +808,9 @@ class PpqModuloTest extends TestCase
 
     public function test_resolver_ccf_filtra_menciones_y_deduplica_reenvios(): void
     {
-        // Buscar "1078" trae 4 correos con JSON: el CCF real, un REENVÍO del mismo CCF
+        // Buscar "1078" trae 4 correos con JSON: el CCF buscado, un REENVÍO del mismo CCF
         // (mismo código de generación), y dos DTE ajenos que solo MENCIONAN 1078 (su
-        // control real es 1077 y 9999). Debe quedar UNA sola ficha: el CCF 1078.
+        // control es 1077 y 9999). Debe quedar UNA sola ficha: el CCF 1078.
         $json = fn (string $control, string $codigo) => [
             'identificacion' => ['numeroControl' => $control, 'codigoGeneracion' => $codigo, 'tipoDte' => '03', 'fecEmi' => '2026-07-07'],
             'resumen' => ['totalPagar' => 168.88],
@@ -841,32 +841,31 @@ class PpqModuloTest extends TestCase
 
     public function test_reagregar_autocorrige_monto_albaran_que_habia_quedado_null(): void
     {
-        // Caso real reportado (albarán de La Union, AC01/0230/00/2878, OC
-        // 26050230002658): quedó una fila ppq_albaranes VIEJA con monto NULL (de
+        // Caso reportado: quedó una fila ppq_albaranes VIEJA con monto NULL (de
         // una corrida anterior del parser que no pudo extraerlo). Quitar y volver
         // a agregar el CCF NO arreglaba nada porque firstOrCreate() devolvía esa
         // misma fila sin actualizarla. Ahora debe autocorregirse.
         $viejo = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0230/00/2878',
-            'numero_orden_compra' => '26050230002658',
+            'numero_albaran' => 'AC01/0930/00/9878',
+            'numero_orden_compra' => '26050930902658',
             'monto_albaran' => null,
             'fecha_albaran' => '2026-06-03',
             'origen' => 'gmail',
         ]);
 
         $admin = $this->usuario('administrador');
-        $lote = PpqLote::create(['referencia' => 'La Union', 'fecha' => now(), 'estado' => 'borrador']);
+        $lote = PpqLote::create(['referencia' => 'Lote de prueba', 'fecha' => now(), 'estado' => 'borrador']);
 
         // Re-agregar como lo hace la búsqueda HOY (ya con el parser corregido: 138.87).
         $this->actingAs($admin)->post(route('ppq.lotes.items.store', $lote), [
             'origen' => 'gmail', 'numero_control' => 'DTE-03-M001P001-000000000000940',
-            'numero_orden_compra' => '26050230002658', 'monto_dte' => 168.00,
-            'numero_albaran' => 'AC01/0230/00/2878', 'monto_albaran' => 138.87,
+            'numero_orden_compra' => '26050930902658', 'monto_dte' => 168.00,
+            'numero_albaran' => 'AC01/0930/00/9878', 'monto_albaran' => 138.87,
             'fecha_albaran' => '03/06/2026', 'sin_albaran' => '0',
         ])->assertRedirect();
 
         // La fila VIEJA se autocorrigió (mismo id, ya no NULL) — no se creó una duplicada.
-        $this->assertSame($viejo->id, PpqAlbaran::where('numero_albaran', 'AC01/0230/00/2878')->where('numero_orden_compra', '26050230002658')->sole()->id);
+        $this->assertSame($viejo->id, PpqAlbaran::where('numero_albaran', 'AC01/0930/00/9878')->where('numero_orden_compra', '26050930902658')->sole()->id);
         $this->assertSame('138.87', (string) $viejo->refresh()->monto_albaran);
 
         // El item nuevo ya trae el monto (no queda "Albarán sin monto").
@@ -880,18 +879,18 @@ class PpqModuloTest extends TestCase
     {
         // Si la fila YA tenía un monto correcto, un reparseo con otro valor NO debe pisarlo.
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0236/00/1', 'numero_orden_compra' => 'OC-X',
+            'numero_albaran' => 'AC01/0936/00/1', 'numero_orden_compra' => 'OC-X',
             'monto_albaran' => 100.00, 'fecha_albaran' => '2026-06-01', 'origen' => 'gmail',
         ]);
         $lote = PpqLote::create(['referencia' => 'Y', 'fecha' => now(), 'estado' => 'borrador']);
 
         $this->actingAs($this->usuario('administrador'))->post(route('ppq.lotes.items.store', $lote), [
             'origen' => 'gmail', 'numero_control' => 'DTE-03-Y', 'numero_orden_compra' => 'OC-X',
-            'monto_dte' => 100.0, 'numero_albaran' => 'AC01/0236/00/1', 'monto_albaran' => 999.99,
+            'monto_dte' => 100.0, 'numero_albaran' => 'AC01/0936/00/1', 'monto_albaran' => 999.99,
             'sin_albaran' => '0',
         ])->assertRedirect();
 
-        $this->assertDatabaseHas('ppq_albaranes', ['numero_albaran' => 'AC01/0236/00/1', 'monto_albaran' => 100.00]);
+        $this->assertDatabaseHas('ppq_albaranes', ['numero_albaran' => 'AC01/0936/00/1', 'monto_albaran' => 100.00]);
     }
 
     public function test_no_admite_cambios_si_el_lote_no_es_editable(): void
@@ -911,7 +910,7 @@ class PpqModuloTest extends TestCase
     {
         $admin = $this->usuario('administrador');
         // Sucursal de Calleja con su nombre comercial, enlazada al CCF.
-        $sucursal = $this->calleja()->sucursales()->create(['nombre' => 'Súper Selectos La Sultana']);
+        $sucursal = $this->calleja()->sucursales()->create(['nombre' => 'Sala de prueba Sur']);
         $ccf = Dte::create([
             'establecimiento_id' => Establecimiento::firstOrFail()->id, 'tipo_dte' => '03', 'estado' => 'aceptado',
             'cliente_id' => $this->calleja()->id, 'cliente_sucursal_id' => $sucursal->id,
@@ -929,31 +928,31 @@ class PpqModuloTest extends TestCase
         ])->assertRedirect();
 
         $item = PpqItem::firstOrFail();
-        $this->assertSame('Súper Selectos La Sultana', $item->sala_nombre);          // snapshot
-        $this->assertSame('Súper Selectos La Sultana', $item->salaDescripcion());     // accessor
+        $this->assertSame('Sala de prueba Sur', $item->sala_nombre);          // snapshot
+        $this->assertSame('Sala de prueba Sur', $item->salaDescripcion());     // accessor
     }
 
     public function test_resolver_de_sala_encuentra_nombre_por_orden_de_compra(): void
     {
-        $sucursal = $this->calleja()->sucursales()->create(['nombre' => 'Súper Selectos Ilobasco']);
+        $sucursal = $this->calleja()->sucursales()->create(['nombre' => 'Sala de prueba Centro']);
         // CCF local SIN número de control/código (datos parciales), pero con OC y sucursal.
         Dte::create([
             'establecimiento_id' => Establecimiento::firstOrFail()->id, 'tipo_dte' => '03', 'estado' => 'aceptado',
             'cliente_id' => $this->calleja()->id, 'cliente_sucursal_id' => $sucursal->id,
-            'numero_orden_compra' => '26060218001234', 'fecha_emision' => now(),
+            'numero_orden_compra' => '26060918001234', 'fecha_emision' => now(),
             'hora_emision' => now()->format('H:i:s'), 'total_pagar' => 50.0,
         ]);
 
         $resolver = app(SalaResolver::class);
         // Solo con la OC (como llega un CCF de Gmail) ya resuelve el nombre comercial.
-        $this->assertSame('Súper Selectos Ilobasco', $resolver->nombre('26060218001234'));
+        $this->assertSame('Sala de prueba Centro', $resolver->nombre('26060918001234'));
         $this->assertNull($resolver->nombre('99999999999')); // OC desconocida
     }
 
     public function test_sala_sin_nombre_muestra_texto_de_respaldo(): void
     {
-        $item = new PpqItem(['numero_orden_compra' => '26050230002658']); // sala 0230, sin sucursal
-        $this->assertSame('Sala 0230 sin nombre registrado', $item->salaDescripcion());
+        $item = new PpqItem(['numero_orden_compra' => '26050930902658']); // sala 0930, sin sucursal
+        $this->assertSame('Sala 0930 sin nombre registrado', $item->salaDescripcion());
     }
 
     public function test_helper_fecha_formatea_dmy_y_tolera_formatos(): void

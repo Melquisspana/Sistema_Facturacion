@@ -28,8 +28,8 @@ use Illuminate\Support\Facades\DB;
  *   - `clientes` y `cliente_sucursales`: NINGUNA fila se reasigna. Las salas apuntan por
  *     id a `municipios`/`distritos`; corregir el código del catálogo referenciado deja la
  *     relación correcta sin cambiar la identidad de la sala. Verificado contra las salas
- *     productivas 196 y 218 (Ilobasco, municipio_id 39 / distrito_id 210) y 224
- *     (Sensuntepeque, municipio_id 38 / distrito_id 215).
+ *     productivas de Ilobasco y Sensuntepeque, que apuntan a la fila de municipio y al
+ *     distrito de su localidad.
  *   - DTE históricos, su JSON, JWS, sellos, correlativos y estados: intactos. Un DTE ya
  *     emitido conserva el código con el que se selló; esta corrección aplica a lo que se
  *     emita de acá en adelante.

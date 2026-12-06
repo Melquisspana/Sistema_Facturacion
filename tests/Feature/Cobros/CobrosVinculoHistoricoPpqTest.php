@@ -32,7 +32,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     use PreparaEmisorDte;
     use RefreshDatabase;
 
-    private const OC = '26090017003927';
+    private const OC = '26090917003927';
 
     private const CONTROL = 'DTE-03-M001P002-000000000000131';
 
@@ -71,7 +71,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
             'numero_orden_compra' => $oc,
             'fecha_emision' => '2026-09-18',
             'hora_emision' => '08:00:00',
-            'total_pagar' => 123.74,
+            'total_pagar' => 118.46,
         ]);
     }
 
@@ -87,7 +87,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
             'tipo_dte' => '03',
             'numero_control' => $dte->numero_control,
             'fecha_emision' => '2026-09-18',
-            'monto' => '123.74',
+            'monto' => '118.46',
         ]);
     }
 
@@ -97,9 +97,9 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
             'numero_albaran' => $numero,
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => self::OC,
-            'sala_codigo' => '0017',
+            'sala_codigo' => '0917',
         ]);
     }
 
@@ -120,7 +120,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
             'numero_control' => self::CONTROL,
             'codigo_generacion' => self::CODIGO,
             'numero_orden_compra' => self::OC,
-            'monto_dte' => 123.74,
+            'monto_dte' => 118.46,
             'ppq_albaran_id' => $albaran?->id,
             'monto_albaran' => $albaran?->monto_albaran,
             'sin_albaran' => $albaran === null,
@@ -136,8 +136,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_recupera_el_albaran_guardado_cuando_la_oc_sola_es_ambigua(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
 
         // Sin item, la OC tiene dos albaranes: revisión (comportamiento de siempre).
@@ -157,12 +157,12 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_aplicar_vincula_sin_tocar_presentacion_pago_ni_revision_historica(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
         $documento->forceFill(['revisar_historico' => true, 'revisar_historico_motivo' => 'Ya viajó en PPQ-JUNIO.'])->save();
         // El item del lote figura conciliado: eso NO se copia al seguimiento.
-        $this->item($a, ['conciliacion_estado' => 'pagado', 'monto_pagado' => 123.74]);
+        $this->item($a, ['conciliacion_estado' => 'pagado', 'monto_pagado' => 118.46]);
 
         $estado = app(VinculadorAlbaranes::class)->aplicar($documento);
 
@@ -181,8 +181,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_con_muchos_lotes_de_referencia_larga_el_motivo_cabe_en_la_columna(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
 
         // Cinco lotes del mismo CCF, todos con el mismo albarán y referencias de 120 caracteres.
@@ -212,7 +212,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_muchos_ccf_con_la_misma_oc_se_guardan_en_revision_sin_desbordar_el_motivo(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
+        $a = $this->albaran('AC01/0917/00/9131');
         $documento = $this->documento();
         $this->item($a);
         // Doce CCF más con la misma OC: la lista de competidores pasa de 255 caracteres.
@@ -243,8 +243,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_el_snapshot_se_reconoce_por_el_control_completo_y_no_por_el_correlativo(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
 
         // Solo el correlativo: no es identidad. Se queda en la ambigüedad de la OC.
@@ -263,8 +263,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_un_item_sin_albaran_sigue_la_logica_de_la_oc(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
         // Marcado «sin albarán» aunque tenga un id puesto: no es evidencia.
         $this->item($a, ['sin_albaran' => true]);
@@ -279,7 +279,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_dos_ccf_que_comparten_oc_siguen_en_revision_aunque_haya_item(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
+        $a = $this->albaran('AC01/0917/00/9131');
         $documento = $this->documento();
         $this->documento($this->dte('DTE-03-M001P002-000000000000132'));
         $this->item($a);
@@ -292,7 +292,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_un_albaran_reclamado_por_items_de_dos_documentos_va_a_revision(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
+        $a = $this->albaran('AC01/0917/00/9131');
         $documento = $this->documento();
         $this->item($a);
         $this->item($a, ['numero_control' => 'DTE-03-M001P002-000000000000900']);
@@ -306,8 +306,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_dos_albaranes_distintos_para_el_mismo_ccf_van_a_revision(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $b = $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $b = $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
         $this->item($a);
         $this->item($b);
@@ -323,8 +323,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     {
         $dte = $this->dte();
         $documento = $this->documento($dte);
-        $explicito = $this->albaran('AC01/0017/00/5132', ['dte_id' => $dte->id]);
-        $this->item($this->albaran('AC01/0017/00/5131'));
+        $explicito = $this->albaran('AC01/0917/00/9132', ['dte_id' => $dte->id]);
+        $this->item($this->albaran('AC01/0917/00/9131'));
 
         $veredicto = $this->auditar($documento);
 
@@ -340,16 +340,16 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     public static function tiposQueNoPruebanEntrega(): array
     {
         return [
-            'avería AC02' => ['AC02/0017/00/5199', 'AC02'],
-            'devolución AC04' => ['AC04/0017/00/5199', 'AC04'],
-            'sin tipo' => ['5199', null],
+            'avería AC02' => ['AC02/0917/00/9199', 'AC02'],
+            'devolución AC04' => ['AC04/0917/00/9199', 'AC04'],
+            'sin tipo' => ['9199', null],
         ];
     }
 
     #[DataProvider('tiposQueNoPruebanEntrega')]
     public function test_un_albaran_que_no_es_de_entrega_no_se_usa(string $numero, ?string $tipo): void
     {
-        $entrega = $this->albaran('AC01/0017/00/5131');
+        $entrega = $this->albaran('AC01/0917/00/9131');
         $credito = $this->albaran($numero, ['tipo_codigo' => $tipo]);
         $documento = $this->documento();
         $this->item($credito);
@@ -380,9 +380,9 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     {
         return [
             'importe' => [['monto_albaran' => '100.00'], [], 'importe del CCF'],
-            'sala' => [['sala_codigo' => '0261'], [], 'sala 0017'],
-            'OC del albarán' => [['numero_orden_compra' => '26090261005392'], [], 'orden de compra no es'],
-            'OC del item' => [[], ['numero_orden_compra' => '26090261005392'], 'orden de compra no es'],
+            'sala' => [['sala_codigo' => '0961'], [], 'sala 0917'],
+            'OC del albarán' => [['numero_orden_compra' => '26090961005392'], [], 'orden de compra no es'],
+            'OC del item' => [[], ['numero_orden_compra' => '26090961005392'], 'orden de compra no es'],
         ];
     }
 
@@ -391,8 +391,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     public function test_un_item_sin_orden_de_compra_no_acredita_el_albaran(): void
     {
         // Antes la OC vacía del item se descartaba y el vínculo salía automático.
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
         $this->item($a, ['numero_orden_compra' => null]);
 
@@ -424,8 +424,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     #[DataProvider('segundaIdentidadDelSnapshot')]
     public function test_el_snapshot_exige_una_segunda_identidad_que_no_contradiga(array $datosItem, EstadoVinculacionAlbaran $esperado, string $motivo): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $dte = $this->dte();
         $dte->forceFill(['sello_recepcion' => 'SELLO-DEL-DTE'])->save();
         $documento = $this->documento($dte);
@@ -445,8 +445,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_un_item_sin_tipo_no_acredita_y_uno_de_otro_tipo_se_revisa(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
 
         // Sin tipo, aunque control, código y OC coincidan: no es evidencia; decide la OC.
@@ -465,8 +465,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
     public function test_un_item_con_dte_id_exacto_no_necesita_segundo_dato_pero_no_puede_contradecir(): void
     {
-        $a = $this->albaran('AC01/0017/00/5131');
-        $this->albaran('AC01/0017/00/5132', ['monto_albaran' => '99.10']);
+        $a = $this->albaran('AC01/0917/00/9131');
+        $this->albaran('AC01/0917/00/9132', ['monto_albaran' => '99.10']);
         $documento = $this->documento();
 
         $item = $this->item($a, ['origen' => 'local', 'dte_id' => $documento->dte_id, 'codigo_generacion' => null]);
@@ -486,7 +486,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     public static function historialQueContradiceAlExplicito(): array
     {
         return [
-            'OC del item distinta' => [['numero_orden_compra' => '26090261005392']],
+            'OC del item distinta' => [['numero_orden_compra' => '26090961005392']],
             'código de generación distinto' => [['codigo_generacion' => 'FFFFFFFF-0000-4000-8000-000000000131']],
         ];
     }
@@ -496,8 +496,8 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     {
         $dte = $this->dte();
         $documento = $this->documento($dte);
-        $explicito = $this->albaran('AC01/0017/00/5132', ['dte_id' => $dte->id]);
-        $historico = $this->albaran('AC01/0017/00/5131');
+        $explicito = $this->albaran('AC01/0917/00/9132', ['dte_id' => $dte->id]);
+        $historico = $this->albaran('AC01/0917/00/9131');
         $this->item($historico, $datosItem);
 
         $veredicto = $this->auditar($documento);
@@ -513,9 +513,9 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     {
         $dte = $this->dte();
         $documento = $this->documento($dte);
-        $explicito = $this->albaran('AC01/0017/00/5132', ['dte_id' => $dte->id]);
+        $explicito = $this->albaran('AC01/0917/00/9132', ['dte_id' => $dte->id]);
         // Item sin OC: no acredita nada, ni a favor ni en contra.
-        $this->item($this->albaran('AC01/0017/00/5131'), ['numero_orden_compra' => null]);
+        $this->item($this->albaran('AC01/0917/00/9131'), ['numero_orden_compra' => null]);
 
         $veredicto = $this->auditar($documento);
 
@@ -526,7 +526,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
     #[DataProvider('contradicciones')]
     public function test_una_contradiccion_manda_a_revision_aunque_el_item_lo_guarde(array $albaran, array $item, string $motivo): void
     {
-        $a = $this->albaran('AC01/0017/00/5131', $albaran);
+        $a = $this->albaran('AC01/0917/00/9131', $albaran);
         $documento = $this->documento();
         $this->item($a, $item);
 
