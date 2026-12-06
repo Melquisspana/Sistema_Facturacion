@@ -73,8 +73,8 @@ class ExportadorNcAlbaranV1 implements ExportadorNc
     ];
 
     /**
-     * Columnas que van como TEXTO explícito. Sin esto, `000123` se guarda como 1065 y
-     * `0033` como 33: Excel se come los ceros iniciales de cualquier cosa que parezca un
+     * Columnas que van como TEXTO explícito. Sin esto, `000123` se guarda como 123 y
+     * `0933` como 933: Excel se come los ceros iniciales de cualquier cosa que parezca un
      * número, y esos ceros son parte del código.
      */
     private const COLUMNAS_TEXTO = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'];
