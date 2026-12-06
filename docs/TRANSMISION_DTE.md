@@ -39,7 +39,7 @@ quedan solo en el DTE #71 (firma + aceptación).
 > realmente por apitest**, referenciando el CCF #71 ya aceptado. Modo seguro restaurado
 > al terminar. No se transmitió nada a producción.
 
-- **DTE `id=74`** (Nota de Crédito tipo 05, devolución parcial: 1 × «DULCE DE MIEL»,
+- **DTE `id=74`** (Nota de Crédito tipo 05, devolución parcial de una unidad,
   total **$1.02**) **ACEPTADO por apitest**.
 - **Referencia al CCF #71 aceptado**: `documentoRelacionado` apunta al `codigoGeneracion`
   real del CCF #71 (`00000000-0000-4000-8000-000000000002`, tipoDocumento `03`,

@@ -36,8 +36,8 @@ class ExportacionFormularioTest extends TestCase
     private function datosBase(): array
     {
         $producto = ExportacionProducto::create([
-            'nombre_es' => 'Caja de caramelo naranja',
-            'nombre_en' => 'Orange candy box - 144 units',
+            'nombre_es' => 'Producto de ejemplo 1',
+            'nombre_en' => 'Example product 1 - 144 units',
             'unidad' => 'Bolsa 12X12',
             'unidades_por_caja' => 144,
             'gramos_por_unidad' => 85,
@@ -69,7 +69,7 @@ class ExportacionFormularioTest extends TestCase
         // Hoja de pedido: los productos del cliente con un buscador para filtrarlos.
         $respuesta->assertSee('Buscar en los productos del cliente', false);
         // Datos que Alpine usa para filtrar: nombre, empaque y precio del cliente.
-        $respuesta->assertSee('Caja de caramelo naranja');
+        $respuesta->assertSee('Producto de ejemplo 1');
         $respuesta->assertSee('Bolsa 12X12');
         $respuesta->assertSee($cliente->nombre);
         // La lista de precios del cliente viaja al componente (precio específico 150).
@@ -96,7 +96,7 @@ class ExportacionFormularioTest extends TestCase
         // La hoja de pedido está disponible para sumar productos…
         $respuesta->assertSee('Buscar en los productos del cliente', false);
         // …y el item existente viaja con su snapshot (precio del cliente al crear).
-        $respuesta->assertSee('Caja de caramelo naranja');
+        $respuesta->assertSee('Producto de ejemplo 1');
         $respuesta->assertSee('150', false);
     }
 }

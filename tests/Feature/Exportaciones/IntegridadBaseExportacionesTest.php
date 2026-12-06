@@ -69,7 +69,7 @@ class IntegridadBaseExportacionesTest extends TestCase
     private function producto(): ExportacionProducto
     {
         return ExportacionProducto::create([
-            'nombre_es' => 'Caja de camote', 'nombre_en' => 'Sweet potato candy box', 'unidad' => 'Bolsa',
+            'nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Example product 1', 'unidad' => 'Bolsa',
             'unidades_por_caja' => 144, 'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3,
             'precio_caja' => 144.00,
             'peso_neto_caja_kg' => 19.40, 'peso_bruto_caja_kg' => 20.40,
@@ -122,7 +122,7 @@ class IntegridadBaseExportacionesTest extends TestCase
         $asignacion = ExportacionClienteProducto::create([
             'exportacion_cliente_id' => $perfil->id,
             'exportacion_producto_id' => $producto->id,
-            'precio_caja' => 172.80,
+            'precio_caja' => 165.60,
             'activo' => true,
         ]);
 
@@ -137,7 +137,7 @@ class IntegridadBaseExportacionesTest extends TestCase
         // Ni el producto ni el precio negociado desaparecieron.
         $this->assertNotNull(ExportacionProducto::find($producto->id));
         $this->assertNotNull(ExportacionClienteProducto::find($asignacion->id));
-        $this->assertSame('172.80', (string) $asignacion->fresh()->precio_caja);
+        $this->assertSame('165.60', (string) $asignacion->fresh()->precio_caja);
     }
 
     public function test_un_producto_sin_precios_si_se_puede_borrar_desde_la_base(): void
@@ -160,7 +160,7 @@ class IntegridadBaseExportacionesTest extends TestCase
         ExportacionClienteProducto::create([
             'exportacion_cliente_id' => $perfil->id,
             'exportacion_producto_id' => $producto->id,
-            'precio_caja' => 172.80,
+            'precio_caja' => 165.60,
             'activo' => true,
         ]);
 

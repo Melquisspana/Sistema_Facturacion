@@ -42,8 +42,8 @@ class CatalogoExportacionTest extends TestCase
     private function nuevo(array $extra = []): array
     {
         return $extra + [
-            'nombre_es' => 'Maní dulce',
-            'nombre_en' => 'Sweet baked peanut',
+            'nombre_es' => 'Producto de ejemplo 1',
+            'nombre_en' => 'Example product 1',
             'categoria' => 'semillas',
             'unidad' => 'Bolsa de polipropileno 12x12',
             'unidades_por_caja' => 144,
@@ -53,10 +53,10 @@ class CatalogoExportacionTest extends TestCase
         ];
     }
 
-    private function base(string $nombre = 'Maní dulce', ?CategoriaProductoExportacion $categoria = CategoriaProductoExportacion::Semillas): ExportacionProductoBase
+    private function base(string $nombre = 'Producto de ejemplo 1', ?CategoriaProductoExportacion $categoria = CategoriaProductoExportacion::Semillas): ExportacionProductoBase
     {
         return app(CatalogoExportacion::class)->crearProducto(
-            ['nombre_es' => $nombre, 'nombre_en' => 'Sweet baked peanut', 'categoria' => $categoria?->value],
+            ['nombre_es' => $nombre, 'nombre_en' => 'Example product 1', 'categoria' => $categoria?->value],
             ['unidad' => 'Bolsa de polipropileno 12x12', 'unidades_por_caja' => 144, 'gramos_por_unidad' => 85, 'peso_neto_caja_kg' => 13],
         );
     }
@@ -78,8 +78,8 @@ class CatalogoExportacionTest extends TestCase
 
         $p = ExportacionProducto::sole();
         $this->assertSame($base->id, $p->exportacion_producto_base_id);
-        $this->assertSame('Maní dulce', $p->nombre_es);
-        $this->assertSame('Sweet baked peanut', $p->nombre_en);
+        $this->assertSame('Producto de ejemplo 1', $p->nombre_es);
+        $this->assertSame('Example product 1', $p->nombre_en);
         $this->assertSame('3.00', $p->onzas_por_unidad);            // 85 g × 0.035274
         $this->assertSame('14.00', $p->peso_bruto_caja_kg);         // neto + 1 por defecto
         $this->assertSame('28.66', $p->peso_neto_caja_lb);          // 13 × 2.20462
@@ -125,7 +125,7 @@ class CatalogoExportacionTest extends TestCase
 
     public function test_renombrar_el_producto_cambia_sus_presentaciones_pero_no_las_listas_hechas(): void
     {
-        $base = $this->base('Mani dulce');
+        $base = $this->base('Producto de ejemplo 1');
         $presentacion = $base->presentaciones()->sole();
 
         $lista = Exportacion::create([
@@ -137,12 +137,12 @@ class CatalogoExportacionTest extends TestCase
 
         $this->actingAs($this->usuario())
             ->put(route('productos.exportacion.base.update', $base), [
-                'nombre_es' => 'Maní dulce', 'nombre_en' => 'Sweet baked peanut', 'categoria' => 'semillas',
+                'nombre_es' => 'Producto de ejemplo 1 renombrado', 'nombre_en' => 'Example product 1', 'categoria' => 'semillas',
             ])
             ->assertRedirect();
 
-        $this->assertSame('Maní dulce', $presentacion->fresh()->nombre_es);
-        $this->assertSame('Mani dulce', $item->fresh()->nombre_es);
+        $this->assertSame('Producto de ejemplo 1 renombrado', $presentacion->fresh()->nombre_es);
+        $this->assertSame('Producto de ejemplo 1', $item->fresh()->nombre_es);
     }
 
     public function test_archivar_el_producto_archiva_sus_presentaciones_y_lo_saca_de_las_listas(): void
@@ -163,8 +163,8 @@ class CatalogoExportacionTest extends TestCase
 
     public function test_el_catalogo_se_agrupa_por_categoria_y_muestra_lo_que_falta_agrupar(): void
     {
-        $this->base('Maní dulce', CategoriaProductoExportacion::Semillas);
-        $this->base('Paleta rosada', CategoriaProductoExportacion::Paletas);
+        $this->base('Producto de ejemplo 1', CategoriaProductoExportacion::Semillas);
+        $this->base('Producto de ejemplo 2', CategoriaProductoExportacion::Paletas);
         ExportacionProducto::create([
             'nombre_es' => 'Registro viejo suelto', 'nombre_en' => 'Old', 'unidad' => 'Caja', 'unidades_por_caja' => 12,
             'gramos_por_unidad' => 10, 'onzas_por_unidad' => 0.35, 'peso_neto_caja_kg' => 1, 'peso_bruto_caja_kg' => 2,
@@ -172,7 +172,7 @@ class CatalogoExportacionTest extends TestCase
         ]);
 
         $this->actingAs($this->usuario())->get(route('productos.exportacion.index'))->assertOk()
-            ->assertSeeInOrder(['Semillas y maní', 'Maní dulce', 'Paletas y nougat', 'Paleta rosada', 'Sin agrupar', 'Registro viejo suelto'])
+            ->assertSeeInOrder(['Semillas y maní', 'Producto de ejemplo 1', 'Paletas y nougat', 'Producto de ejemplo 2', 'Sin agrupar', 'Registro viejo suelto'])
             ->assertSee('Caja 12×12 · 144 u');
     }
 

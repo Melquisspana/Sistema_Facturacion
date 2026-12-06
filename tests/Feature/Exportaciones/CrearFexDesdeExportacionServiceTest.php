@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Exportaciones;
 
+use App\Enums\EstadoDte;
 use App\Enums\TipoCliente;
 use App\Enums\TipoDte;
 use App\Exceptions\Exportaciones\FexYaExisteException;
@@ -17,7 +18,12 @@ use App\Models\ExportacionCliente;
 use App\Models\ExportacionItem;
 use App\Models\PuntoVenta;
 use App\Models\User;
+use App\Services\Dte\CalculadoraDte;
 use App\Services\Dte\DteBorradorService;
+use App\Services\Dte\DteStateMachine;
+use App\Services\Dte\PerfilDocumentoResolver;
+use App\Services\Dte\PrecioProductoResolver;
+use App\Services\Dte\SnapshotProductoService;
 use App\Services\Exportaciones\CrearFexDesdeExportacionService;
 use Database\Seeders\CatalogosMhSeeder;
 use Database\Seeders\CatalogosMhTablaSeeder;
@@ -80,8 +86,8 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
     private function item(Exportacion $e, array $extra = []): ExportacionItem
     {
         return $e->items()->create($extra + [
-            'nombre_es' => 'Canillitas 85 g',
-            'nombre_en' => 'Little canes 85 g',
+            'nombre_es' => 'Producto de ejemplo 85 g',
+            'nombre_en' => 'Example product 85 g',
             'unidad' => 'Bolsa',
             'unidades_por_caja' => 144,
             'cantidad_cajas' => 10,
@@ -124,7 +130,7 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
 
         $linea = $dte->lineas->first();
         $this->assertNull($linea->producto_id);
-        $this->assertSame('Canillitas 85 g / Little canes 85 g - 144 units', $linea->descripcion);
+        $this->assertSame('Producto de ejemplo 85 g / Example product 85 g - 144 units', $linea->descripcion);
         $this->assertSame('10.0000', $linea->cantidad); // cajas, NO cajas*unidades_por_caja
         $this->assertSame('18.000000', $linea->precio_unitario); // precio por CAJA, no por bolsa
         $this->assertSame('99', $linea->unidad_codigo);
@@ -147,8 +153,8 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         $this->emisor();
         ['clienteExpo' => $clienteExpo] = $this->clienteVinculado();
         $lista = $this->lista($clienteExpo);
-        $this->item($lista, ['nombre_es' => 'Canillitas 85 g', 'cantidad_cajas' => 10, 'precio_caja' => 18.00]);
-        $this->item($lista, ['nombre_es' => 'Dulce de nance', 'cantidad_cajas' => 5, 'precio_caja' => 20.00]);
+        $this->item($lista, ['nombre_es' => 'Producto de ejemplo 85 g', 'cantidad_cajas' => 10, 'precio_caja' => 18.00]);
+        $this->item($lista, ['nombre_es' => 'Producto de ejemplo 2', 'cantidad_cajas' => 5, 'precio_caja' => 20.00]);
 
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista);
 
@@ -233,7 +239,7 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista);
 
         $this->assertCount(1, $dte->historial);
-        $this->assertSame(\App\Enums\EstadoDte::Borrador, $dte->historial->first()->estado_nuevo);
+        $this->assertSame(EstadoDte::Borrador, $dte->historial->first()->estado_nuevo);
     }
 
     public function test_no_envia_correo(): void
@@ -304,13 +310,8 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         // Subclase real (mismas dependencias resueltas del contenedor): crearBorrador()
         // corre SIN modificar; agregarLineaLibre() falla en la SEGUNDA línea, simulando
         // un error a mitad de la copia.
-        $fake = new class(
-            app(\App\Services\Dte\CalculadoraDte::class),
-            app(\App\Services\Dte\SnapshotProductoService::class),
-            app(\App\Services\Dte\DteStateMachine::class),
-            app(\App\Services\Dte\PrecioProductoResolver::class),
-            app(\App\Services\Dte\PerfilDocumentoResolver::class),
-        ) extends DteBorradorService {
+        $fake = new class(app(CalculadoraDte::class), app(SnapshotProductoService::class), app(DteStateMachine::class), app(PrecioProductoResolver::class), app(PerfilDocumentoResolver::class)) extends DteBorradorService
+        {
             public int $llamadas = 0;
 
             public function agregarLineaLibre(Dte $dte, array $datos): DteLinea
@@ -546,7 +547,7 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         $lista = $this->lista($clienteExpo);
         $this->item($lista);
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista);
-        $dte->estado = \App\Enums\EstadoDte::Generado;
+        $dte->estado = EstadoDte::Generado;
         $dte->save();
 
         $this->expectException(FexYaExisteException::class);

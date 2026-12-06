@@ -2,13 +2,13 @@
 
 namespace Tests\Feature\Exportaciones;
 
-use App\Enums\TipoDte;
 use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
 use App\Models\Exportacion;
 use App\Models\ExportacionCliente;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
@@ -123,7 +123,7 @@ class VinculacionExportacionDteTest extends TestCase
 
         $otraLista = $this->lista();
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         DB::transaction(fn () => $otraLista->update(['dte_id' => $dte->id]));
     }
 
@@ -177,7 +177,7 @@ class VinculacionExportacionDteTest extends TestCase
         $clienteExpo = $this->clienteExportacion(['cliente_id' => $clienteDte->id]);
         $lista = $this->lista($clienteExpo);
         $lista->items()->create([
-            'nombre_es' => 'Canillitas 85 g', 'nombre_en' => 'Little canes 85 g',
+            'nombre_es' => 'Producto de ejemplo 85 g', 'nombre_en' => 'Example product 85 g',
             'unidad' => 'Bolsa', 'unidades_por_caja' => 144, 'cantidad_cajas' => 10, 'precio_caja' => 18.00,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3.00,
             'peso_neto_caja_kg' => 12, 'peso_bruto_caja_kg' => 13, 'peso_neto_caja_lb' => 26, 'peso_bruto_caja_lb' => 28,

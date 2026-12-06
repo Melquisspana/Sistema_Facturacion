@@ -106,7 +106,7 @@ class ListaEmpaqueExcelTest extends TestCase
         ]);
 
         $lista->items()->create([
-            'nombre_es' => 'Caja de camote', 'nombre_en' => 'Sweet potato candy box', 'unidad' => 'Bolsa 12X18',
+            'nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Example product 1', 'unidad' => 'Bolsa 12X18',
             'unidades_por_caja' => 144, 'cantidad_cajas' => 10, 'precio_caja' => 144.00,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3.00,
             'peso_neto_caja_kg' => 19.40, 'peso_bruto_caja_kg' => 20.40,
@@ -114,8 +114,8 @@ class ListaEmpaqueExcelTest extends TestCase
         ]);
 
         $lista->items()->create([
-            'nombre_es' => 'Caja de nance', 'nombre_en' => 'Yellow cherry candy', 'unidad' => 'Bolsa 12X18',
-            'unidades_por_caja' => 216, 'cantidad_cajas' => 4, 'precio_caja' => 172.80,
+            'nombre_es' => 'Producto de ejemplo 2', 'nombre_en' => 'Example product 2', 'unidad' => 'Bolsa 12X18',
+            'unidades_por_caja' => 216, 'cantidad_cajas' => 4, 'precio_caja' => 165.60,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3.00,
             'peso_neto_caja_kg' => 13.96, 'peso_bruto_caja_kg' => 14.96,
             'peso_neto_caja_lb' => 30.78, 'peso_bruto_caja_lb' => 32.98,
@@ -294,7 +294,7 @@ class ListaEmpaqueExcelTest extends TestCase
 
         $this->assertSame(9, self::PRIMERA);
         $this->assertSame(10, $hoja->getCell('B9')->getValue());
-        $this->assertSame('Caja de camote \\ Sweet potato candy box', $hoja->getCell('C9')->getValue());
+        $this->assertSame('Producto de ejemplo 1 \\ Example product 1', $hoja->getCell('C9')->getValue());
         $this->assertNotSame('BOXES', $hoja->getCell('B9')->getValue());
     }
 
@@ -305,7 +305,7 @@ class ListaEmpaqueExcelTest extends TestCase
         $hoja = $this->hojaDe($this->lista());
 
         $this->assertSame(10, $hoja->getCell('B9')->getValue(), 'B: cantidad de cajas');
-        $this->assertSame('Caja de camote \\ Sweet potato candy box', $hoja->getCell('C9')->getValue(), 'C: descripción bilingüe');
+        $this->assertSame('Producto de ejemplo 1 \\ Example product 1', $hoja->getCell('C9')->getValue(), 'C: descripción bilingüe');
         $this->assertSame('Bolsa 12X18', $hoja->getCell('D9')->getValue(), 'D: unidad de empaque');
         $this->assertSame(144, $hoja->getCell('E9')->getValue(), 'E: unidades por caja');
         $this->assertEqualsWithDelta(85.0, (float) $hoja->getCell('F9')->getValue(), 0.001, 'F: gramos por unidad');
@@ -317,7 +317,7 @@ class ListaEmpaqueExcelTest extends TestCase
 
         // La segunda fila es la 10, sin huecos entre productos.
         $this->assertSame(4, $hoja->getCell('B10')->getValue());
-        $this->assertSame('Caja de nance \\ Yellow cherry candy', $hoja->getCell('C10')->getValue());
+        $this->assertSame('Producto de ejemplo 2 \\ Example product 2', $hoja->getCell('C10')->getValue());
     }
 
     /**
@@ -392,7 +392,7 @@ class ListaEmpaqueExcelTest extends TestCase
 
     public function test_un_nombre_largo_se_escribe_entero_y_ajusta_en_su_celda(): void
     {
-        $largo = 'Caja de bandejas de alfeñique grande con relleno de leche y ajonjolí tostado, presentación navideña de 36 unidades';
+        $largo = 'Caja de producto de ejemplo con relleno de leche y semillas tostadas, presentación navideña de 36 unidades';
         $hoja = $this->hojaDe($this->listaCon(1, $largo));
 
         $this->assertSame($largo.' 1 \\ Item 1', $hoja->getCell('C9')->getValue());
@@ -459,10 +459,10 @@ class ListaEmpaqueExcelTest extends TestCase
         $hoja = $this->hojaDe($this->lista());
         $fila = $this->filaTotales(2);
 
-        // 10 + 4 cajas; 10×144 + 4×216 unidades; 10×144.00 + 4×172.80 dólares.
+        // 10 + 4 cajas; 10×144 + 4×216 unidades; 10×144.00 + 4×165.60 dólares.
         $this->assertSame(14.0, (float) $hoja->getCell('B'.$fila)->getCalculatedValue());
         $this->assertSame(2304.0, (float) $hoja->getCell('I'.$fila)->getCalculatedValue());
-        $this->assertEqualsWithDelta(2131.20, (float) $hoja->getCell('K'.$fila)->getCalculatedValue(), 0.001);
+        $this->assertEqualsWithDelta(2102.40, (float) $hoja->getCell('K'.$fila)->getCalculatedValue(), 0.001);
         $this->assertEqualsWithDelta(10 * 19.40 + 4 * 13.96, (float) $hoja->getCell('N'.$fila)->getCalculatedValue(), 0.001);
     }
 
@@ -657,7 +657,7 @@ class ListaEmpaqueExcelTest extends TestCase
             ->assertSee('Acompaña a la factura · Accompanies the invoice')
             ->assertDontSee('No es factura')->assertDontSee('Documento interno')
             ->assertSee('IMPORTADOR NORTE LLC')
-            ->assertSee('Caja de camote \\ Sweet potato candy box')
+            ->assertSee('Producto de ejemplo 1 \\ Example product 1')
             ->assertSee('00000000001')
             // Totales: 10 + 4 cajas.
             ->assertSee('TOTALES / TOTALS')

@@ -194,7 +194,7 @@ Route::middleware('auth')->group(function () {
             Route::get('crear', [ExportacionProductoController::class, 'create'])->middleware($gestionar)->name('create');
             Route::post('/', [ExportacionProductoController::class, 'store'])->middleware($gestionar)->name('store');
             // Literales antes de {producto}, o «importar» se resolvería como un id.
-            // Producto base («Maní dulce») y alta de presentaciones nuevas.
+            // Producto base («Alfajor») y alta de presentaciones nuevas.
             Route::get('base/{base}/editar', [ExportacionProductoBaseController::class, 'edit'])->middleware($gestionar)->name('base.edit');
             Route::put('base/{base}', [ExportacionProductoBaseController::class, 'update'])->middleware($gestionar)->name('base.update');
             Route::patch('base/{base}/toggle-activo', [ExportacionProductoBaseController::class, 'toggleActivo'])->middleware($gestionar)->name('base.toggle-activo');

@@ -77,8 +77,8 @@ class DteDuplicarCcfTest extends TestCase
             'numero_orden_compra' => 'OC-DUP-1',
             'observaciones' => 'Entrega en bodega',
         ]);
-        $p1 = Producto::factory()->create(['nombre' => 'CANILLITAS', 'precio_unitario' => 10, 'tipo_impuesto' => TipoImpuesto::Gravado->value]);
-        $p2 = Producto::factory()->create(['nombre' => 'MAZAPAN', 'precio_unitario' => 5, 'tipo_impuesto' => TipoImpuesto::Gravado->value]);
+        $p1 = Producto::factory()->create(['nombre' => 'Producto de ejemplo 1', 'precio_unitario' => 10, 'tipo_impuesto' => TipoImpuesto::Gravado->value]);
+        $p2 = Producto::factory()->create(['nombre' => 'Producto de ejemplo 2', 'precio_unitario' => 5, 'tipo_impuesto' => TipoImpuesto::Gravado->value]);
         $b->agregarLineaDesdeProducto($dte, $p1, cantidad: 4);
         $b->agregarLineaDesdeProducto($dte, $p2, cantidad: 2);
 
@@ -171,11 +171,11 @@ class DteDuplicarCcfTest extends TestCase
     {
         $original = $this->ccfAceptado();
         // El precio vigente del producto cambia DESPUÉS de emitir el original.
-        Producto::where('nombre', 'CANILLITAS')->first()->update(['precio_unitario' => 99]);
+        Producto::where('nombre', 'Producto de ejemplo 1')->first()->update(['precio_unitario' => 99]);
 
         $nuevo = app(DteBorradorService::class)->duplicarCcf($original, $this->usuario());
 
-        $linea = $nuevo->lineas->firstWhere('descripcion', 'CANILLITAS');
+        $linea = $nuevo->lineas->firstWhere('descripcion', 'Producto de ejemplo 1');
         $this->assertSame('10.000000', (string) $linea->precio_unitario); // snapshot, no el vigente
     }
 

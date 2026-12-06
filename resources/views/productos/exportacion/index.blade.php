@@ -169,8 +169,14 @@
                         <section aria-labelledby="seccion-sin-agrupar">
                             <h3 id="seccion-sin-agrupar" class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Sin agrupar</h3>
                             <p class="mb-2 text-xs text-amber-700">
-                                Registros del catálogo anterior que todavía no pertenecen a ningún producto. Se agrupan con
-                                <code>php artisan exportacion:unificar-catalogo</code>.
+                                Presentaciones que todavía no pertenecen a ningún producto: las del catálogo anterior y
+                                las que trajo un Excel importado. Se agrupan
+                                @if ($puedeGestionar)
+                                    <a href="{{ route('productos.exportacion.importar') }}" class="font-medium text-indigo-600 hover:underline">importando</a>
+                                @else
+                                    importando
+                                @endif
+                                otra presentación con el mismo nombre; si alguna ya no se vende, se archiva desde su ficha.
                             </p>
                             <ul class="divide-y divide-gray-100 rounded-lg border border-gray-200">
                                 @foreach ($sinAgrupar as $p)

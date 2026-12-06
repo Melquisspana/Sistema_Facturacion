@@ -67,7 +67,7 @@ class ExportacionItem extends Model
     /**
      * Descripción para la factura de exportación: "nombre_es / nombre_en - N units"
      * (N = unidades por caja del snapshot). Si no hay unidades por caja, se omite
-     * el sufijo. Ej.: "Caja de dulce de nance / Yellow cherry candy - 144 units".
+     * el sufijo. Ej.: "Caja de alfajor / Alfajor cookie - 144 units".
      *
      * NO REPITE EL SUFIJO. En el catálogo real los 48 productos ya traen el número
      * de unidades dentro de `nombre_en` («Cashew seed baked - 216 units»), así que

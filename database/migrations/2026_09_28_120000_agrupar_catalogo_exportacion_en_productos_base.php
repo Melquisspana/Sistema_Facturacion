@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
  * Catálogo de exportación en dos niveles: PRODUCTO BASE → PRESENTACIONES.
  *
  * Hasta acá cada presentación era un producto suelto, y el mismo dulce vivía en
- * varias filas con nombres casi iguales («Caja mani dulce», «CAJA MANI DULCE»…).
+ * varias filas con nombres casi iguales («Caja alfajor», «CAJA ALFAJOR»…).
  * Ahora `exportacion_productos_base` guarda la identidad del dulce (nombre bilingüe
  * y categoría) y cada fila de `exportacion_productos` pasa a ser una PRESENTACIÓN
  * suya: unidades por caja, gramos, empaque y pesos. Los precios por cliente y los
@@ -20,8 +20,8 @@ use Illuminate\Support\Facades\Schema;
  * (una lista más vieja que se finalice tarde no pisa un precio más nuevo) y
  * `precio_desde_exportacion_id` cuál fue.
  *
- * Aditiva y nullable: no toca datos. La agrupación de lo existente la hace el
- * comando `exportacion:unificar-catalogo`, que por defecto solo simula.
+ * Aditiva y nullable: no toca datos. La agrupación de lo existente se aplicó aparte
+ * el 28/09/2026, con un comando que después se retiró.
  */
 return new class extends Migration
 {

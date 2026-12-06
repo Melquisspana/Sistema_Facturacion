@@ -38,7 +38,9 @@ class AuditoriaDatosTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ($this->temporales as $ruta) { @unlink($ruta); }
+        foreach ($this->temporales as $ruta) {
+            @unlink($ruta);
+        }
         parent::tearDown();
     }
 
@@ -60,14 +62,14 @@ class AuditoriaDatosTest extends TestCase
     private function csvSalas(): string
     {
         return "No.,Nombre comercial,Dirección,Distrito,Municipio,Departamento\n".
-               "1,Súper Selectos Escalón,Col. Escalón,Centro,San Salvador,San Salvador\n".
-               "2,Súper Selectos Soyapango,Av. Roosevelt,Norte,Soyapango,San Salvador\n";
+               "1,Sala de ejemplo Norte,Calle de ejemplo 1,Centro,San Salvador,San Salvador\n".
+               "2,Sala de ejemplo Sur,Avenida de ejemplo 2,Norte,Soyapango,San Salvador\n";
     }
 
     private function csvPrecios(): string
     {
         return "Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio\n".
-               "79873,7412201700031,CANILLITAS,BOLSA,2026-01-01,1.0500\n";
+               "EJ-0001,2000000001001,Producto de ejemplo 1,BOLSA,2026-01-01,1.1000\n";
     }
 
     // --- A. Precios por cliente ---

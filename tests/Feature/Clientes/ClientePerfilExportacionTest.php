@@ -41,8 +41,8 @@ class ClientePerfilExportacionTest extends TestCase
     private function producto(array $extra = []): ExportacionProducto
     {
         return ExportacionProducto::create($extra + [
-            'nombre_es' => 'Caja de camote',
-            'nombre_en' => 'Sweet potato candy box',
+            'nombre_es' => 'Producto de ejemplo 1',
+            'nombre_en' => 'Example product 1',
             'unidad' => 'Bolsa',
             'unidades_por_caja' => 144,
             'gramos_por_unidad' => 85,
@@ -169,8 +169,8 @@ class ClientePerfilExportacionTest extends TestCase
     public function test_la_ficha_muestra_la_lista_de_precios_y_sus_rutas_viejas_no_la_cambian(): void
     {
         $cliente = Cliente::factory()->exportacion()->create();
-        $producto = $this->producto(['nombre_es' => 'CAJA DE CAMOTE']);
-        $otro = $this->producto(['nombre_es' => 'CAJA DE CAMOTE GRANDE', 'unidades_por_caja' => 216]);
+        $producto = $this->producto(['nombre_es' => 'PRODUCTO DE EJEMPLO 1']);
+        $otro = $this->producto(['nombre_es' => 'PRODUCTO DE EJEMPLO 1 GRANDE', 'unidades_por_caja' => 216]);
         $this->actingAs($this->usuario())->post(route('clientes.exportacion.habilitar', $cliente));
         $asignacion = ExportacionClienteProducto::create([
             'exportacion_cliente_id' => $cliente->exportacionClientes()->first()->id,
@@ -180,7 +180,7 @@ class ClientePerfilExportacionTest extends TestCase
         ]);
 
         $this->actingAs($this->usuario())->get(route('clientes.show', $cliente))->assertOk()
-            ->assertSee('CAJA DE CAMOTE')
+            ->assertSee('PRODUCTO DE EJEMPLO 1')
             ->assertSee('160.00')
             ->assertSee(route('productos.exportacion.index'), false);
 

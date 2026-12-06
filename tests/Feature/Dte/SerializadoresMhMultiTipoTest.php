@@ -118,8 +118,8 @@ class SerializadoresMhMultiTipoTest extends TestCase
         // con código 003 "cuerpoDocumento.item.1: El calculo de total por item es erroneo"
         // porque ventaGravada llevaba la base neta (9.29) en vez del bruto (10.50).
         $linea = new LineaDteData(
-            numeroLinea: 1, descripcion: 'CANILLITAS', cantidad: '10', precioUnitario: '1.05',
-            totalLinea: '10.50', tipoItem: 1, codigo: '79873', unidadMedida: '59',
+            numeroLinea: 1, descripcion: 'Producto de ejemplo 1', cantidad: '10', precioUnitario: '1.05',
+            totalLinea: '10.50', tipoItem: 1, codigo: 'EJ-0001', unidadMedida: '59',
             ventaGravada: '9.29', iva: '1.21',
         );
         $resumen = new ResumenDteData(
@@ -427,8 +427,8 @@ class SerializadoresMhMultiTipoTest extends TestCase
             tipoPersona: 'juridica',
         );
         $linea = new LineaDteData(
-            numeroLinea: 1, descripcion: 'CANILLITAS', cantidad: '10', precioUnitario: '1.05',
-            totalLinea: '10.50', tipoItem: 1, codigo: '79873', unidadMedida: '59',
+            numeroLinea: 1, descripcion: 'Producto de ejemplo 1', cantidad: '10', precioUnitario: '1.05',
+            totalLinea: '10.50', tipoItem: 1, codigo: 'EJ-0001', unidadMedida: '59',
             ventaExportacion: '10.50',
         );
         $resumen = new ResumenDteData(
@@ -492,8 +492,8 @@ class SerializadoresMhMultiTipoTest extends TestCase
             tipoPersona: 'juridica',
         );
         $linea = new LineaDteData(
-            numeroLinea: 1, descripcion: 'CANILLITAS', cantidad: '10', precioUnitario: '1.05',
-            totalLinea: '10.50', tipoItem: 1, codigo: '79873', unidadMedida: '59',
+            numeroLinea: 1, descripcion: 'Producto de ejemplo 1', cantidad: '10', precioUnitario: '1.05',
+            totalLinea: '10.50', tipoItem: 1, codigo: 'EJ-0001', unidadMedida: '59',
             ventaExportacion: '10.50',
         );
         $resumen = new ResumenDteData(

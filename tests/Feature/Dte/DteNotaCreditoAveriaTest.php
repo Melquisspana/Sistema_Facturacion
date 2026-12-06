@@ -136,7 +136,7 @@ class DteNotaCreditoAveriaTest extends TestCase
     {
         $emisor = $this->emisor();
         $cliente = Cliente::factory()->contribuyente()->create();
-        $this->producto()->update(['nombre' => 'CANILLITAS']);
+        $this->producto()->update(['nombre' => 'Producto de ejemplo 1']);
         $nc = $this->ncAveria($emisor, $cliente);
 
         $this->actingAs($this->usuario('facturacion'))
@@ -145,7 +145,7 @@ class DteNotaCreditoAveriaTest extends TestCase
             // El editor de la NC quedó unificado con el del CCF: el panel de captura de la
             // avería es el mismo catálogo de productos, con el mismo título.
             ->assertSee('Productos disponibles')
-            ->assertSee('CANILLITAS')
+            ->assertSee('Producto de ejemplo 1')
             ->assertDontSee('Líneas del CCF original');
     }
 
@@ -258,7 +258,7 @@ class DteNotaCreditoAveriaTest extends TestCase
     /**
      * La NC por avería relacionada a un CCF con descuento global (5%) hereda ese
      * mismo descuento (como Conta Portable). Reproduce el Caso 7 del piloto:
-     * CANILLITAS ×3 @1.05 → gravado 3.15, descuento 0.16, base 2.99, IVA 0.39, total 3.38.
+     * Producto de ejemplo 1 ×3 @1.05 → gravado 3.15, descuento 0.16, base 2.99, IVA 0.39, total 3.38.
      */
     public function test_averia_hereda_descuento_global_del_ccf_relacionado(): void
     {

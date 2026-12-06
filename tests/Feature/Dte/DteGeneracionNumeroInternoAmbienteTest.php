@@ -3,16 +3,17 @@
 namespace Tests\Feature\Dte;
 
 use App\Enums\EstadoDte;
+use App\Enums\TipoDte;
 use App\Enums\TipoImpuesto;
 use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
+use App\Models\DteEstadoHistorial;
 use App\Models\Establecimiento;
 use App\Models\Exportacion;
 use App\Models\ExportacionCliente;
 use App\Models\Producto;
 use App\Models\PuntoVenta;
-use App\Models\DteEstadoHistorial;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteGeneracionService;
 use App\Services\Exportaciones\CrearFexDesdeExportacionService;
@@ -58,10 +59,10 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
             'exportador_nombre' => 'Dulces La Negrita', 'fecha' => '2026-07-17', 'estado' => 'aprobada',
         ]);
         $pesoDefault = ['gramos_por_unidad' => 10, 'onzas_por_unidad' => 0.35, 'peso_neto_caja_kg' => 1, 'peso_bruto_caja_kg' => 1.1, 'peso_neto_caja_lb' => 2.2, 'peso_bruto_caja_lb' => 2.4];
-        $lista->items()->create(['nombre_es' => 'Caja de alfeñique', 'nombre_en' => 'Sugar cane candie', 'unidad' => 'Bolsa', 'unidades_por_caja' => 144, 'cantidad_cajas' => 3, 'precio_caja' => 136.80] + $pesoDefault);
-        $lista->items()->create(['nombre_es' => 'Caja de bandejas de alfeñique grande', 'nombre_en' => 'Large alfeñique candy tray', 'unidad' => 'Bolsa', 'unidades_por_caja' => 36, 'cantidad_cajas' => 6, 'precio_caja' => 54.00] + $pesoDefault);
-        $lista->items()->create(['nombre_es' => 'Caja de Clorets', 'nombre_en' => 'Clorets gum', 'unidad' => 'Bolsa', 'unidades_por_caja' => 288, 'cantidad_cajas' => 3, 'precio_caja' => 244.80] + $pesoDefault);
-        $lista->items()->create(['nombre_es' => 'Caja de Nougat de fresa', 'nombre_en' => 'Strawberry nugget', 'unidad' => 'Bolsa', 'unidades_por_caja' => 216, 'cantidad_cajas' => 4, 'precio_caja' => 172.80] + $pesoDefault);
+        $lista->items()->create(['nombre_es' => 'Producto de ejemplo 1', 'nombre_en' => 'Example product 1', 'unidad' => 'Bolsa', 'unidades_por_caja' => 100, 'cantidad_cajas' => 3, 'precio_caja' => 140.40] + $pesoDefault);
+        $lista->items()->create(['nombre_es' => 'Producto de ejemplo 2', 'nombre_en' => 'Example product 2', 'unidad' => 'Bolsa', 'unidades_por_caja' => 40, 'cantidad_cajas' => 6, 'precio_caja' => 55.20] + $pesoDefault);
+        $lista->items()->create(['nombre_es' => 'Producto de ejemplo 3', 'nombre_en' => 'Example product 3', 'unidad' => 'Bolsa', 'unidades_por_caja' => 250, 'cantidad_cajas' => 3, 'precio_caja' => 250.80] + $pesoDefault);
+        $lista->items()->create(['nombre_es' => 'Producto de ejemplo 4', 'nombre_en' => 'Example product 4', 'unidad' => 'Bolsa', 'unidades_por_caja' => 200, 'cantidad_cajas' => 4, 'precio_caja' => 163.80] + $pesoDefault);
 
         return $lista;
     }
@@ -81,7 +82,7 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
         Correlativo::create(['tipo_dte' => '11', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);
         $clientePrueba = Cliente::factory()->exportacion()->create();
         $dtePrueba = app(DteBorradorService::class)->crearBorrador([
-            'tipo_dte' => \App\Enums\TipoDte::FacturaExportacion,
+            'tipo_dte' => TipoDte::FacturaExportacion,
             'ambiente' => '00',
             'cliente_id' => $clientePrueba->id,
             'establecimiento_id' => $estab->id,

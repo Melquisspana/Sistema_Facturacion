@@ -32,10 +32,10 @@ class PrecioVigenteDesdeListaTest extends TestCase
         app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 
-    private function producto(string $nombre = 'Maní dulce'): ExportacionProducto
+    private function producto(string $nombre = 'Producto de ejemplo 1'): ExportacionProducto
     {
         return ExportacionProducto::create([
-            'nombre_es' => $nombre, 'nombre_en' => 'Sweet baked peanut', 'unidad' => 'Bolsa de polipropileno 12x12',
+            'nombre_es' => $nombre, 'nombre_en' => 'Example product 1', 'unidad' => 'Bolsa de polipropileno 12x12',
             'unidades_por_caja' => 144, 'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3, 'precio_caja' => 120,
             'peso_neto_caja_kg' => 13, 'peso_bruto_caja_kg' => 14, 'peso_neto_caja_lb' => 28.66, 'peso_bruto_caja_lb' => 30.86,
             'activo' => true,
@@ -74,7 +74,7 @@ class PrecioVigenteDesdeListaTest extends TestCase
     {
         $cliente = $this->cliente();
         $mani = $this->producto();
-        $coco = $this->producto('Coco rayado');
+        $coco = $this->producto('Producto de ejemplo 2');
         $cliente->productos()->create(['exportacion_producto_id' => $mani->id, 'precio_caja' => 120, 'precio_fijado_en' => '2026-07-01', 'activo' => false]);
 
         $lista = $this->lista($cliente, '2026-09-23', [[$mani, 136.80], [$coco, 136.80]]);

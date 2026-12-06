@@ -2,21 +2,28 @@
 
 namespace Tests\Feature\Dte;
 
+use App\Enums\EstadoDte;
 use App\Enums\TipoDte;
 use App\Enums\TipoImpuesto;
+use App\Enums\TipoNotaCredito;
 use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
 use App\Models\Establecimiento;
+use App\Models\Pais;
 use App\Models\Producto;
 use App\Models\PuntoVenta;
+use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteGeneracionService;
+use App\Support\Dte\DatosExportacionPresentacion;
+use App\Support\Dte\ReceptorExportacionPresentacion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\PreparaEmisorDte;
+use Tests\Concerns\RepresentacionPdfDte;
 use Tests\TestCase;
 
 /**
@@ -26,9 +33,9 @@ use Tests\TestCase;
  */
 class PresentacionCajaYReceptorFexTest extends TestCase
 {
-    use \Tests\Concerns\RepresentacionPdfDte;
     use PreparaEmisorDte;
     use RefreshDatabase;
+    use RepresentacionPdfDte;
 
     private Establecimiento $estab;
 
@@ -57,7 +64,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
     /** Cliente de exportación con los mismos datos del ejemplo real (IMPORTADOR NORTE). */
     private function clienteCarolinas(): Cliente
     {
-        $usa = \App\Models\Pais::where('codigo', 'US')->first();
+        $usa = Pais::where('codigo', 'US')->first();
 
         return Cliente::factory()->exportacion()->create([
             'nombre' => 'IMPORTADOR NORTE LLC',
@@ -79,7 +86,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
             'tipo_item_expor' => 1, 'recinto_fiscal' => '08', 'tipo_regimen' => 'EX-1', 'regimen' => '1000.000', 'cod_incoterms' => '09',
         ]);
         app(DteBorradorService::class)->agregarLineaLibre($dte, [
-            'descripcion' => 'Caja de alfeñique',
+            'descripcion' => 'Producto de ejemplo 1',
             'unidad_codigo' => '99',
             'cantidad' => $cajas,
             'precio_unitario' => $precioCaja,
@@ -100,8 +107,8 @@ class PresentacionCajaYReceptorFexTest extends TestCase
     {
         $dte->load(['cliente.pais', 'cliente.actividadEconomica', 'clienteSucursal', 'lineas', 'establecimiento.empresa', 'puntoVenta', 'dteRelacionado']);
         $emisor = $dte->establecimiento?->empresa;
-        $datosExportacion = \App\Support\Dte\DatosExportacionPresentacion::resolver($dte);
-        $datosReceptor = \App\Support\Dte\ReceptorExportacionPresentacion::resolver($dte);
+        $datosExportacion = DatosExportacionPresentacion::resolver($dte);
+        $datosReceptor = ReceptorExportacionPresentacion::resolver($dte);
 
         return view('facturacion.pdf', compact('dte', 'emisor', 'datosExportacion', 'datosReceptor'))->render();
     }
@@ -186,7 +193,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
             'establecimiento_id' => $this->estab->id,
             'punto_venta_id' => $this->pv->id,
         ]);
-        $unidadBolsa = \App\Models\UnidadMedida::where('nombre', 'Bolsa')->first();
+        $unidadBolsa = UnidadMedida::where('nombre', 'Bolsa')->first();
         $this->assertSame('99', $unidadBolsa->codigo, 'Precondición del test: Bolsa debe mapear a código 99.');
         $producto = Producto::factory()->create(['precio_unitario' => 10, 'tipo_impuesto' => TipoImpuesto::Gravado->value, 'unidad_medida_id' => $unidadBolsa->id]);
         app(DteBorradorService::class)->agregarLineaDesdeProducto($dte, $producto, cantidad: 2);
@@ -214,11 +221,11 @@ class PresentacionCajaYReceptorFexTest extends TestCase
         $producto = Producto::factory()->create(['precio_unitario' => 10, 'tipo_impuesto' => TipoImpuesto::Gravado->value]);
         app(DteBorradorService::class)->agregarLineaDesdeProducto($ccf, $producto, cantidad: 2);
         $ccf = $this->generar($ccf);
-        $ccf->estado = \App\Enums\EstadoDte::Aceptado;
+        $ccf->estado = EstadoDte::Aceptado;
         $ccf->save();
 
         $nc = app(DteBorradorService::class)->crearNotaCredito($ccf, [
-            'tipo' => \App\Enums\TipoNotaCredito::ProntoPago->value,
+            'tipo' => TipoNotaCredito::ProntoPago->value,
         ]);
         app(DteBorradorService::class)->agregarConceptoNotaCredito($nc, ['descripcion' => 'Pronto pago', 'monto' => 5]);
         $nc->refresh();
@@ -329,7 +336,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_telefono_se_muestra_solo_si_existe(): void
     {
-        $usa = \App\Models\Pais::where('codigo', 'US')->first();
+        $usa = Pais::where('codigo', 'US')->first();
         $conTelefono = Cliente::factory()->exportacion()->create(['pais_id' => $usa->id, 'telefono' => '2222-3333']);
         $dte = $this->generar($this->fexConLineaLibre($conTelefono));
 

@@ -3,13 +3,13 @@
     <div>
         <label class="block text-sm font-medium text-gray-700">Nombre en español *</label>
         <input type="text" name="nombre_es" value="{{ old('nombre_es', $p?->nombre_es) }}" required
-               class="mt-1 w-full rounded-md border-gray-300 text-sm" placeholder="ej. Caja de semilla de marañón horneada">
+               class="mt-1 w-full rounded-md border-gray-300 text-sm" placeholder="ej. Caja de alfajor">
         @error('nombre_es') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
     </div>
     <div>
         <label class="block text-sm font-medium text-gray-700">Nombre en inglés *</label>
         <input type="text" name="nombre_en" value="{{ old('nombre_en', $p?->nombre_en) }}" required
-               class="mt-1 w-full rounded-md border-gray-300 text-sm" placeholder="ej. Cashew seed baked - 216 units">
+               class="mt-1 w-full rounded-md border-gray-300 text-sm" placeholder="ej. Alfajor cookie - 144 units">
         @error('nombre_en') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
     </div>
 </div>

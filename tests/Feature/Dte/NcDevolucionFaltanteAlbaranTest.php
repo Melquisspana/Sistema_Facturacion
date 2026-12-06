@@ -34,7 +34,7 @@ use Tests\TestCase;
  * EL CASO REAL que obligó a esto es el albarán de crédito
  * `26-08-0207-00-003874-AC04-0001.PDF` de Calleja: sala 0207 (Santa Rosa de Lima), albarán
  * AC04 número 3874 del 27/08/2026, contra el CCF DTE-03-M001P002-000000000090059. Un solo
- * renglón —DULCE DE TAMARINDO, facturado 10, recibido 9, una unidad de diferencia— con
+ * renglón —Producto de ejemplo 4, facturado 10, recibido 9, una unidad de diferencia— con
  * costo proveedor $0.9800, y el papel imprime:
  *
  *     Gravado 0.98 · Exento 0.00 · I.V.A 0.13 · TOTAL 1.11
@@ -209,8 +209,8 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $this->perfilComoElReal($cliente);
         $sala = $this->sala($cliente, '0207', 'Súper Selectos Santa Rosa de Lima');
 
-        $tamarindo = $this->producto(0.98, 'DULCE DE TAMARINDO LA NEGRITA BOLSA');
-        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$tamarindo, 10]]);
+        $producto = $this->producto(0.98, 'Producto de ejemplo 4');
+        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 10]]);
         $this->assertSame('5.00', $ccf->descuento_porcentaje_aplicado);
 
         // Facturado 10, recibido 9: se acredita UNA unidad.
@@ -243,8 +243,8 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $this->perfilComoElReal($cliente);
         $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
 
-        $tamarindo = $this->producto(0.98, 'DULCE DE TAMARINDO');
-        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$tamarindo, 10]]);
+        $producto = $this->producto(0.98, 'Producto de ejemplo 4');
+        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 10]]);
         $linea = $ccf->lineas()->firstOrFail();
 
         $totales = [];
@@ -282,15 +282,15 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $this->perfilComoElReal($cliente);
         $sala = $this->sala($cliente, '0045', 'Sonsonate II');
 
-        $huevitos = $this->producto(0.90, 'HUEVITOS');
-        $miel = $this->producto(0.95, 'DULCE DE MIEL');
-        $mani = $this->producto(1.04, 'MANI HORNEADO');
-        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$huevitos, 20], [$miel, 20], [$mani, 20]]);
+        $uno = $this->producto(0.90, 'Producto de ejemplo 1');
+        $dos = $this->producto(0.95, 'Producto de ejemplo 2');
+        $tres = $this->producto(1.04, 'Producto de ejemplo 3');
+        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$uno, 20], [$dos, 20], [$tres, 20]]);
 
         $nc = $this->ncDesdeCcf($ccf, 'averia');
         $this->assertSame(TipoNotaCredito::Averia, $nc->tipo_nota_credito);
 
-        foreach ([$huevitos, $miel, $mani] as $producto) {
+        foreach ([$uno, $dos, $tres] as $producto) {
             $this->actingAs($this->usuario())
                 ->post(route('facturacion.averia.store', $nc), ['producto_id' => $producto->id, 'cantidad' => 1])
                 ->assertRedirect()->assertSessionHasNoErrors();
@@ -323,8 +323,8 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         app(PerfilDocumentoResolver::class)->olvidar();
 
         $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
-        $mani = $this->producto(1.04, 'MANI HORNEADO');
-        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$mani, 20]]);
+        $producto = $this->producto(1.04, 'Producto de ejemplo 3');
+        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 20]]);
         $linea = $ccf->lineas()->firstOrFail();
 
         $faltante = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
@@ -451,8 +451,8 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $cliente = $this->clienteConDescuento();   // sin perfil
         $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
 
-        $mani = $this->producto(1.04, 'MANI HORNEADO');
-        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$mani, 20]]);
+        $producto = $this->producto(1.04, 'Producto de ejemplo 3');
+        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 20]]);
 
         $nc = $this->ncDesdeCcf($ccf, 'devolucion_faltante', TipoNotaCredito::FaltanteEntrega->value);
         $this->actingAs($this->usuario())
@@ -478,8 +478,8 @@ class NcDevolucionFaltanteAlbaranTest extends TestCase
         $this->perfilComoElReal($cliente);
         $sala = $this->sala($cliente, '0207', 'Santa Rosa de Lima');
 
-        $tamarindo = $this->producto(0.98, 'DULCE DE TAMARINDO');
-        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$tamarindo, 10]]);
+        $producto = $this->producto(0.98, 'Producto de ejemplo 4');
+        $ccf = $this->ccfAceptado($emisor, $cliente, $sala, [[$producto, 10]]);
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.store-nota-credito'), [

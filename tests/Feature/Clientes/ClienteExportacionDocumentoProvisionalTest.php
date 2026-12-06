@@ -3,15 +3,21 @@
 namespace Tests\Feature\Clientes;
 
 use App\Enums\TipoCliente;
+use App\Enums\TipoDte;
 use App\Models\ActividadEconomica;
 use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
 use App\Models\DteEnvio;
+use App\Models\Empresa;
+use App\Models\Establecimiento;
 use App\Models\Exportacion;
 use App\Models\ExportacionCliente;
 use App\Models\Pais;
+use App\Models\PuntoVenta;
 use App\Models\User;
+use App\Services\Dte\DteBorradorService;
+use App\Services\Dte\PreflightEmisionProduccionExportacion;
 use App\Services\Exportaciones\CrearFexDesdeExportacionService;
 use Database\Seeders\ActividadEconomicaSeeder;
 use Database\Seeders\CatalogosMhSeeder;
@@ -150,7 +156,7 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
             'exportador_nombre' => 'Dulces La Negrita', 'fecha' => '2026-07-17', 'estado' => 'aprobada',
         ]);
         $lista->items()->create([
-            'nombre_es' => 'Canillitas 85 g', 'nombre_en' => 'Little canes 85 g', 'unidad' => 'Bolsa',
+            'nombre_es' => 'Producto de ejemplo 85 g', 'nombre_en' => 'Example product 85 g', 'unidad' => 'Bolsa',
             'unidades_por_caja' => 144, 'cantidad_cajas' => 10, 'precio_caja' => 18.00,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3.00,
             'peso_neto_caja_kg' => 12, 'peso_bruto_caja_kg' => 13, 'peso_neto_caja_lb' => 26, 'peso_bruto_caja_lb' => 28,
@@ -162,20 +168,20 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
 
     public function test_preflight_fex_para_diamond_queda_bloqueado(): void
     {
-        $empresa = \App\Models\Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
-        $estab = \App\Models\Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
-        $pv = \App\Models\PuntoVenta::create(['establecimiento_id' => $estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
+        $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
+        $estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
+        $pv = PuntoVenta::create(['establecimiento_id' => $estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
         $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
 
-        $dte = app(\App\Services\Dte\DteBorradorService::class)->crearBorrador([
-            'tipo_dte' => \App\Enums\TipoDte::FacturaExportacion,
+        $dte = app(DteBorradorService::class)->crearBorrador([
+            'tipo_dte' => TipoDte::FacturaExportacion,
             'cliente_id' => $diamond->id,
             'establecimiento_id' => $estab->id,
             'punto_venta_id' => $pv->id,
             'tipo_item_expor' => 1, 'recinto_fiscal' => '01', 'tipo_regimen' => 'EX-1', 'regimen' => '1000.000', 'cod_incoterms' => '09',
         ]);
 
-        $resultado = app(\App\Services\Dte\PreflightEmisionProduccionExportacion::class)->evaluar($dte);
+        $resultado = app(PreflightEmisionProduccionExportacion::class)->evaluar($dte);
 
         $this->assertFalse($resultado['puede']);
         $this->assertContains('Cliente sin documento provisional', $resultado['faltantes']);
@@ -185,9 +191,9 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
 
     public function test_corregir_documento_provisional_elimina_el_bloqueo(): void
     {
-        $empresa = \App\Models\Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
-        $estab = \App\Models\Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
-        $pv = \App\Models\PuntoVenta::create(['establecimiento_id' => $estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
+        $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
+        $estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
+        $pv = PuntoVenta::create(['establecimiento_id' => $estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
         Correlativo::create(['tipo_dte' => '11', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);
 
         $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
@@ -197,7 +203,7 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
             'exportador_nombre' => 'Dulces La Negrita', 'fecha' => '2026-07-17', 'estado' => 'aprobada',
         ]);
         $lista->items()->create([
-            'nombre_es' => 'Canillitas 85 g', 'nombre_en' => 'Little canes 85 g', 'unidad' => 'Bolsa',
+            'nombre_es' => 'Producto de ejemplo 85 g', 'nombre_en' => 'Example product 85 g', 'unidad' => 'Bolsa',
             'unidades_por_caja' => 144, 'cantidad_cajas' => 10, 'precio_caja' => 18.00,
             'gramos_por_unidad' => 85, 'onzas_por_unidad' => 3.00,
             'peso_neto_caja_kg' => 12, 'peso_bruto_caja_kg' => 13, 'peso_neto_caja_lb' => 26, 'peso_bruto_caja_lb' => 28,

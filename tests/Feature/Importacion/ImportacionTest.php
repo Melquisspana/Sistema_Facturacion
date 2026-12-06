@@ -73,8 +73,8 @@ class ImportacionTest extends TestCase
     {
         return $this->csv(<<<'CSV'
         No.,Nombre comercial,Dirección,Distrito,Municipio,Departamento
-        1,Súper Selectos Escalón,Col. Escalón,Centro,San Salvador,San Salvador
-        2,Súper Selectos Soyapango,Av. Roosevelt,Norte,Soyapango,San Salvador
+        1,Sala de ejemplo Norte,Calle de ejemplo 1,Centro,San Salvador,San Salvador
+        2,Sala de ejemplo Sur,Avenida de ejemplo 2,Norte,Soyapango,San Salvador
         CSV);
     }
 
@@ -82,8 +82,8 @@ class ImportacionTest extends TestCase
     {
         return $this->csv(<<<'CSV'
         Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio
-        79873,7412201700031,CANILLITAS,BOLSA,2026-01-01,1.0500
-        106753,7412201700079,COCO RALLADO,BOLSA,,1.0000
+        EJ-0001,2000000001001,Producto de ejemplo 1,BOLSA,2026-01-01,1.1000
+        EJ-0002,2000000001002,Producto de ejemplo 2,BOLSA,,1.2000
         999,888,SIN PRECIO,BOLSA,,
         CSV);
     }
@@ -93,8 +93,8 @@ class ImportacionTest extends TestCase
         return $this->csv(<<<'CSV'
         LISTADO DE SALAS CON SU RESPECTIVA DIRECCION,,,,,
         No.,NOMBRE COMERCIAL,DIRECCIÓN,DISTRITO,MUNICIPIO,DEPARTAMENTO
-        1,Súper Selectos Escalón,"Col. Escalón, Calle 1",Centro,San Salvador,San Salvador
-        2,Súper Selectos Soyapango,Av. Roosevelt,Norte,Soyapango,San Salvador
+        1,Sala de ejemplo Norte,"Calle de ejemplo 1, local 2",Centro,San Salvador,San Salvador
+        2,Sala de ejemplo Sur,Avenida de ejemplo 2,Norte,Soyapango,San Salvador
         CSV);
     }
 
@@ -109,7 +109,7 @@ class ImportacionTest extends TestCase
         $this->assertSame(2, $resultado->leidas);
         $this->assertSame(2, $resultado->creadas);
         $this->assertCount(2, $calleja->refresh()->sucursales);
-        $this->assertTrue($calleja->sucursales->pluck('nombre')->contains('Súper Selectos Escalón'));
+        $this->assertTrue($calleja->sucursales->pluck('nombre')->contains('Sala de ejemplo Norte'));
     }
 
     public function test_importar_salas_asigna_codigo_de_sala(): void
@@ -404,8 +404,8 @@ class ImportacionTest extends TestCase
 
         app(ImportadorProductosPrecios::class)->importar($calleja, $this->csvPrecios());
 
-        $this->assertDatabaseHas('productos', ['codigo' => '79873', 'codigo_barra' => '7412201700031', 'nombre' => 'CANILLITAS']);
-        $this->assertDatabaseHas('productos', ['codigo' => '106753', 'codigo_barra' => '7412201700079']);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0001', 'codigo_barra' => '2000000001001', 'nombre' => 'Producto de ejemplo 1']);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002', 'codigo_barra' => '2000000001002']);
     }
 
     public function test_importar_precios_crea_precio_especial_calleja(): void
@@ -414,9 +414,9 @@ class ImportacionTest extends TestCase
 
         app(ImportadorProductosPrecios::class)->importar($calleja, $this->csvPrecios());
 
-        $producto = Producto::where('codigo', '79873')->firstOrFail();
+        $producto = Producto::where('codigo', 'EJ-0001')->firstOrFail();
         $this->assertDatabaseHas('producto_precios_cliente', [
-            'producto_id' => $producto->id, 'cliente_id' => $calleja->id, 'precio' => 1.0500, 'activo' => true,
+            'producto_id' => $producto->id, 'cliente_id' => $calleja->id, 'precio' => 1.1000, 'activo' => true,
         ]);
     }
 
@@ -436,7 +436,7 @@ class ImportacionTest extends TestCase
         app(ImportadorProductosPrecios::class)->importar($calleja, $this->csvPrecios());
         app(ImportadorProductosPrecios::class)->importar($calleja, $this->csvPrecios());
 
-        $this->assertSame(2, Producto::whereIn('codigo', ['79873', '106753'])->count());
+        $this->assertSame(2, Producto::whereIn('codigo', ['EJ-0001', 'EJ-0002'])->count());
         $this->assertSame(2, ProductoPrecioCliente::where('cliente_id', $calleja->id)->count());
     }
 
@@ -444,7 +444,7 @@ class ImportacionTest extends TestCase
     {
         $calleja = $this->calleja();
         app(ImportadorProductosPrecios::class)->importar($calleja, $this->csvPrecios());
-        $producto = Producto::where('codigo', '79873')->firstOrFail();
+        $producto = Producto::where('codigo', 'EJ-0001')->firstOrFail();
 
         $empresa = Empresa::create(['razon_social' => 'X', 'ambiente' => '00', 'activo' => true]);
         $estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Matriz', 'activo' => true]);
@@ -460,7 +460,7 @@ class ImportacionTest extends TestCase
 
         $linea = $borradores->agregarLineaDesdeProducto($dte, $producto, cantidad: 1);
 
-        $this->assertSame('1.050000', $linea->precio_unitario);
+        $this->assertSame('1.100000', $linea->precio_unitario);
     }
 
     // --- Exportación ---
@@ -473,7 +473,7 @@ class ImportacionTest extends TestCase
         $csv = app(ExportadorDatos::class)->salasCsv($calleja);
 
         $this->assertStringContainsString('cliente,sucursal,codigo,direccion', $csv);
-        $this->assertStringContainsString('Súper Selectos Escalón', $csv);
+        $this->assertStringContainsString('Sala de ejemplo Norte', $csv);
     }
 
     public function test_exportar_precios_devuelve_datos(): void
@@ -484,8 +484,8 @@ class ImportacionTest extends TestCase
         $csv = app(ExportadorDatos::class)->preciosCsv($calleja);
 
         $this->assertStringContainsString('codigo_interno,codigo_barra,producto', $csv);
-        $this->assertStringContainsString('79873', $csv);
-        $this->assertStringContainsString('CANILLITAS', $csv);
+        $this->assertStringContainsString('EJ-0001', $csv);
+        $this->assertStringContainsString('Producto de ejemplo 1', $csv);
     }
 
     // --- Seguridad y flujo HTTP ---
@@ -548,7 +548,7 @@ class ImportacionTest extends TestCase
         $this->assertCount(2, $resultado->detalles);
         $this->assertSame('creado', $resultado->detalles[0]['accion']);
         $this->assertSame(1, $resultado->detalles[0]['fila']);
-        $this->assertSame('Súper Selectos Escalón', $resultado->detalles[0]['nombre']);
+        $this->assertSame('Sala de ejemplo Norte', $resultado->detalles[0]['nombre']);
     }
 
     public function test_producto_sin_precio_aparece_como_ignorado_en_detalle(): void
@@ -577,7 +577,7 @@ class ImportacionTest extends TestCase
             ->get(route('importaciones.index'))
             ->assertOk()
             ->assertSee('Creadas')
-            ->assertSee('Súper Selectos Escalón')
+            ->assertSee('Sala de ejemplo Norte')
             ->assertSee('Creado');
     }
 }

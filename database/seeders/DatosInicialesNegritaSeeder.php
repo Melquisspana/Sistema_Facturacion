@@ -224,10 +224,10 @@ class DatosInicialesNegritaSeeder extends Seeder
     private function productos(?UnidadMedida $unidad): void
     {
         $productos = [
-            ['codigo' => 'DUL-001', 'nombre' => 'Pepitoria', 'codigo_barra' => '7400000000011', 'precio' => 0.50],
-            ['codigo' => 'DUL-002', 'nombre' => 'Alegría', 'codigo_barra' => '7400000000028', 'precio' => 0.50],
-            ['codigo' => 'DUL-003', 'nombre' => 'Conserva de coco', 'codigo_barra' => '7400000000035', 'precio' => 0.75],
-            ['codigo' => 'DUL-004', 'nombre' => 'Semilla de marañón', 'codigo_barra' => null, 'precio' => 2.50],
+            ['codigo' => 'DUL-001', 'nombre' => 'Dulce de ejemplo 1', 'codigo_barra' => '7400000000011', 'precio' => 0.50],
+            ['codigo' => 'DUL-002', 'nombre' => 'Dulce de ejemplo 2', 'codigo_barra' => '7400000000028', 'precio' => 0.50],
+            ['codigo' => 'DUL-003', 'nombre' => 'Dulce de ejemplo 3', 'codigo_barra' => '7400000000035', 'precio' => 0.75],
+            ['codigo' => 'DUL-004', 'nombre' => 'Dulce de ejemplo 4', 'codigo_barra' => null, 'precio' => 2.50],
         ];
 
         foreach ($productos as $p) {
@@ -326,20 +326,20 @@ class DatosInicialesNegritaSeeder extends Seeder
 
     private function preciosEspeciales(): void
     {
-        $pepitoria = Producto::where('codigo', 'DUL-001')->first();
+        $primero = Producto::where('codigo', 'DUL-001')->first();
         $calleja = Cliente::where('num_documento', '0614-010101-101-0')->first();
         $exportacion = Cliente::where('codigo', 'EXP-001')->first();
 
-        if ($pepitoria && $calleja) {
-            // Pepitoria para Calleja: 0.45 (precio general 0.50).
+        if ($primero && $calleja) {
+            // El primero, para Calleja: 0.45 (precio general 0.50).
             ProductoPrecioCliente::updateOrCreate(
-                ['producto_id' => $pepitoria->id, 'cliente_id' => $calleja->id, 'cliente_sucursal_id' => null],
+                ['producto_id' => $primero->id, 'cliente_id' => $calleja->id, 'cliente_sucursal_id' => null],
                 ['precio' => 0.45, 'activo' => true]
             );
         }
-        if ($pepitoria && $exportacion) {
+        if ($primero && $exportacion) {
             ProductoPrecioCliente::updateOrCreate(
-                ['producto_id' => $pepitoria->id, 'cliente_id' => $exportacion->id, 'cliente_sucursal_id' => null],
+                ['producto_id' => $primero->id, 'cliente_id' => $exportacion->id, 'cliente_sucursal_id' => null],
                 ['precio' => 1.15, 'activo' => true]
             );
         }

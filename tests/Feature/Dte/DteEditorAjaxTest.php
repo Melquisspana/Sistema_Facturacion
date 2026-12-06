@@ -8,7 +8,6 @@ use App\Enums\TipoImpuesto;
 use App\Models\Cliente;
 use App\Models\Correlativo;
 use App\Models\Dte;
-use App\Models\DteLinea;
 use App\Models\Empresa;
 use App\Models\Establecimiento;
 use App\Models\Producto;
@@ -76,7 +75,7 @@ class DteEditorAjaxTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Producto de ejemplo 1', '2000000001001');
 
         $resp = $this->actingAs($u)->postJson(route('facturacion.productos.cantidad', [$dte, $p]), ['cantidad' => 3]);
 
@@ -85,7 +84,7 @@ class DteEditorAjaxTest extends TestCase
             ->assertJsonStructure(['ok', 'message', 'resumen_html', 'cantidades', 'sin_lineas'])
             ->assertJsonPath('cantidades.'.$p->id, 3);
         // El HTML del carrito re-renderizado trae el producto y el total con IVA.
-        $this->assertStringContainsString('CANILLITAS', $resp->json('resumen_html'));
+        $this->assertStringContainsString('Producto de ejemplo 1', $resp->json('resumen_html'));
         $this->assertStringContainsString('33.90', $resp->json('resumen_html'));
         $this->assertDatabaseCount('dte_lineas', 1);
     }
@@ -94,11 +93,11 @@ class DteEditorAjaxTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $p = $this->producto('SEMILLA', '7412201700178');
+        $p = $this->producto('Producto de ejemplo 2', '2000000001002');
 
-        $this->actingAs($u)->postJson(route('facturacion.productos.escanear', $dte), ['codigo_barra' => '7412201700178'])
+        $this->actingAs($u)->postJson(route('facturacion.productos.escanear', $dte), ['codigo_barra' => '2000000001002'])
             ->assertOk()->assertJsonPath('cantidades.'.$p->id, 1);
-        $this->actingAs($u)->postJson(route('facturacion.productos.escanear', $dte), ['codigo_barra' => '7412201700178'])
+        $this->actingAs($u)->postJson(route('facturacion.productos.escanear', $dte), ['codigo_barra' => '2000000001002'])
             ->assertOk()->assertJsonPath('cantidades.'.$p->id, 2);
 
         $this->assertDatabaseCount('dte_lineas', 1); // una sola línea, cantidad 2
@@ -108,7 +107,7 @@ class DteEditorAjaxTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Producto de ejemplo 1', '2000000001001');
         $this->actingAs($u)->postJson(route('facturacion.productos.cantidad', [$dte, $p]), ['cantidad' => 2])->assertOk();
         $linea = $dte->lineas()->first();
 
@@ -126,8 +125,8 @@ class DteEditorAjaxTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $a = $this->producto('PROD A', '7412201700031', precio: 10);
-        $b = $this->producto('PROD B', '7412201700178', precio: 10);
+        $a = $this->producto('PROD A', '2000000001001', precio: 10);
+        $b = $this->producto('PROD B', '2000000001002', precio: 10);
 
         $this->actingAs($u)->postJson(route('facturacion.productos.cantidad', [$dte, $a]), ['cantidad' => 2])->assertOk();
         $rB = $this->actingAs($u)->postJson(route('facturacion.productos.cantidad', [$dte, $b]), ['cantidad' => 3])->assertOk();
@@ -153,7 +152,7 @@ class DteEditorAjaxTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $a = $this->producto('PROD A', '7412201700031', precio: 10);
+        $a = $this->producto('PROD A', '2000000001001', precio: 10);
         $this->actingAs($u)->postJson(route('facturacion.productos.cantidad', [$dte, $a]), ['cantidad' => 2])->assertOk();
         $linea = $dte->lineas()->first();
 
@@ -168,7 +167,7 @@ class DteEditorAjaxTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $p = $this->producto('SIN PRECIO', '7412201700031', precio: 0);
+        $p = $this->producto('SIN PRECIO', '2000000001001', precio: 0);
 
         $this->actingAs($u)->postJson(route('facturacion.productos.cantidad', [$dte, $p]), ['cantidad' => 3])
             ->assertStatus(422)
@@ -191,7 +190,7 @@ class DteEditorAjaxTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Producto de ejemplo 1', '2000000001001');
         $this->actingAs($u)->postJson(route('facturacion.productos.cantidad', [$dte, $p]), ['cantidad' => 1])->assertOk();
         $linea = $dte->lineas()->first();
 
@@ -207,7 +206,7 @@ class DteEditorAjaxTest extends TestCase
     {
         $u = $this->usuario('facturacion');
         $dte = $this->borrador();
-        $p = $this->producto('CANILLITAS', '7412201700031');
+        $p = $this->producto('Producto de ejemplo 1', '2000000001001');
 
         // POST normal (sin Accept: application/json) -> redirect como siempre.
         $this->actingAs($u)->post(route('facturacion.productos.cantidad', [$dte, $p]), ['cantidad' => 2])

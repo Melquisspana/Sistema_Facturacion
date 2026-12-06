@@ -178,16 +178,16 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
         $cliente = $this->clienteConDescuento();
         $this->perfilConAmbasModalidades($cliente);
 
-        $huevitos = $this->producto(0.90, 'HUEVITOS');
-        $dulce = $this->producto(0.95, 'DULCE DE MIEL');
-        $mani = $this->producto(1.04, 'MANI HORNEADO');
+        $uno = $this->producto(0.90, 'Producto de ejemplo 1');
+        $dos = $this->producto(0.95, 'Producto de ejemplo 2');
+        $tres = $this->producto(1.04, 'Producto de ejemplo 3');
 
-        $ccf = $this->ccfAceptado($emisor, $cliente, [[$huevitos, 20], [$dulce, 20], [$mani, 20]]);
+        $ccf = $this->ccfAceptado($emisor, $cliente, [[$uno, 20], [$dos, 20], [$tres, 20]]);
         $this->assertSame('5.00', $ccf->descuento_porcentaje_aplicado);
 
         $nc = $this->crearNc($ccf, TipoNotaCredito::Averia->value);
 
-        foreach ([$huevitos, $dulce, $mani] as $producto) {
+        foreach ([$uno, $dos, $tres] as $producto) {
             $this->actingAs($this->usuario())
                 ->post(route('facturacion.averia.store', $nc), ['producto_id' => $producto->id, 'cantidad' => 1])
                 ->assertRedirect()->assertSessionHasNoErrors();
@@ -219,8 +219,8 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
         $cliente = $this->clienteConDescuento();
         $this->perfilConAmbasModalidades($cliente);
 
-        $mani = $this->producto(1.04, 'MANI HORNEADO');
-        $ccf = $this->ccfAceptado($emisor, $cliente, [[$mani, 20]]);
+        $producto = $this->producto(1.04, 'Producto de ejemplo 3');
+        $ccf = $this->ccfAceptado($emisor, $cliente, [[$producto, 20]]);
         $this->assertSame('5.00', $ccf->descuento_porcentaje_aplicado);
 
         $nc = $this->crearNc($ccf, TipoNotaCredito::DevolucionProducto->value);
@@ -249,8 +249,8 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
         $emisor = $this->emisor();
         $cliente = $this->clienteConDescuento();   // sin perfil declarado
 
-        $mani = $this->producto(1.04, 'MANI HORNEADO');
-        $ccf = $this->ccfAceptado($emisor, $cliente, [[$mani, 20]]);
+        $producto = $this->producto(1.04, 'Producto de ejemplo 3');
+        $ccf = $this->ccfAceptado($emisor, $cliente, [[$producto, 20]]);
 
         $nc = $this->crearNc($ccf, TipoNotaCredito::DevolucionProducto->value);
         $lineaOriginal = $ccf->lineas()->firstOrFail();
@@ -278,8 +278,8 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
             ->update(['descuento_origen' => OrigenDescuentoNc::TasaPropia->value, 'descuento_tasa' => 10]);
         app(PerfilDocumentoResolver::class)->olvidar();
 
-        $mani = $this->producto(1.04);
-        $ccf = $this->ccfAceptado($emisor, $cliente, [[$mani, 20]]);
+        $producto = $this->producto(1.04);
+        $ccf = $this->ccfAceptado($emisor, $cliente, [[$producto, 20]]);
         $nc = $this->crearNc($ccf, TipoNotaCredito::DevolucionProducto->value);
 
         $this->actingAs($this->usuario())
@@ -299,8 +299,8 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
         $this->perfilConAmbasModalidades($cliente)->update(['activo' => false]);
         app(PerfilDocumentoResolver::class)->olvidar();
 
-        $mani = $this->producto(1.04);
-        $ccf = $this->ccfAceptado($emisor, $cliente, [[$mani, 20]]);
+        $producto = $this->producto(1.04);
+        $ccf = $this->ccfAceptado($emisor, $cliente, [[$producto, 20]]);
         $nc = $this->crearNc($ccf, TipoNotaCredito::DevolucionProducto->value);
 
         $this->actingAs($this->usuario())

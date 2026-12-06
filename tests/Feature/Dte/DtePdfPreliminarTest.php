@@ -177,7 +177,7 @@ class DtePdfPreliminarTest extends TestCase
     {
         $producto = Producto::factory()->create([
             'precio_unitario' => 10, 'tipo_impuesto' => TipoImpuesto::Gravado->value,
-            'codigo' => 'CAL-777', 'codigo_barra' => '7412201700031',
+            'codigo' => 'CAL-777', 'codigo_barra' => '2000000001001',
         ]);
         $cliente = Cliente::factory()->contribuyente()->create();
         $b = app(DteBorradorService::class);
@@ -190,7 +190,7 @@ class DtePdfPreliminarTest extends TestCase
         $html = $this->html($dte->refresh());
 
         $this->assertStringContainsString('Código', $html);          // encabezado de columna
-        $this->assertStringContainsString('7412201700031', $html);   // código de barras visible
+        $this->assertStringContainsString('2000000001001', $html);   // código de barras visible
         // Si hay código de barras, NO se muestra el código interno (solo un código a la vez).
         $this->assertStringNotContainsString('CAL-777', $html);
     }

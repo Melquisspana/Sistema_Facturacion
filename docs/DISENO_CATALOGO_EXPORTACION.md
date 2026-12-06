@@ -41,14 +41,8 @@ En la lista de empaque va un solo número FDA, el de la empresa, que se configur
 
 ## Unificación de lo existente
 
-La hace el comando `exportacion:unificar-catalogo`, con la tabla aprobada por el usuario el 28/09/2026. Simula por defecto y aplica solo con `--aplicar`. Antes de aplicar, verifica que cada registro coincida en nombre, unidades y gramos, y guarda un respaldo JSON de las filas afectadas.
+La agrupación de los registros que ya existían se aplicó en producción el 28/09/2026, con la tabla que aprobó el usuario ese día. Ya no queda nada por agrupar con ella, así que el comando que la aplicó y su tabla se retiraron del código.
 
 ## Estado
 
 La implementación está completa y en `master` desde el 28/09/2026. Se verificó en la copia aislada `prueba_unificacion_exportacion`: 48 productos, 62 presentaciones activas y 7 archivadas; los 86 items de listas quedaron idénticos. Las pruebas de exportaciones, listas y clientes pasan (400).
-
-Para aplicarlo en una base, en este orden:
-
-1. `php artisan migrate`, que aplica `2026_09_28_120000_agrupar_catalogo_exportacion_en_productos_base`.
-2. `php artisan exportacion:unificar-catalogo`: simula y muestra la tabla.
-3. `php artisan exportacion:unificar-catalogo --aplicar`: escribe y deja un respaldo en `storage/app/respaldos/`.
