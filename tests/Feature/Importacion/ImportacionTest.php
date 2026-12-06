@@ -118,13 +118,13 @@ class ImportacionTest extends TestCase
 
         $csv = $this->csv(<<<'CSV'
         No.,Nombre comercial,Código de sala,Dirección,Distrito,Municipio,Departamento
-        1,Sala de ejemplo Norte,901,Calle de ejemplo 1,Centro,San Salvador,San Salvador
+        1,Súper Selectos Escalón,230,Col. Escalón,Centro,San Salvador,San Salvador
         CSV);
 
         app(ImportadorSalas::class)->importar($calleja, $csv);
 
-        // El código se normaliza a 4 dígitos con cero inicial (901 -> 0901).
-        $this->assertSame('0901', $calleja->sucursales()->where('nombre', 'Sala de ejemplo Norte')->value('codigo'));
+        // El código se normaliza a 4 dígitos con cero inicial (230 -> 0230).
+        $this->assertSame('0230', $calleja->sucursales()->where('nombre', 'Súper Selectos Escalón')->value('codigo'));
     }
 
     public function test_importar_salas_con_fila_de_titulo_antes_del_encabezado(): void
