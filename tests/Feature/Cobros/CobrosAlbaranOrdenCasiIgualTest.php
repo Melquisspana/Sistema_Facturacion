@@ -25,12 +25,13 @@ use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
 /**
- * Caso real del 06/11/2026: dos CCF de Calleja del 02/11 con la orden de compra mal escrita
- * quedaron «No entregado» en silencio aunque sus albaranes llegaron el 04/11. Un albarán de
- * entrega LIBRE de la misma sala con la OC del mismo largo y a lo sumo 2 dígitos distintos
- * deja el CCF para revisar, con el albarán nombrado; nunca se vincula solo.
+ * Escenario: dos CCF de Calleja con la orden de compra mal escrita quedaron «No entregado»
+ * en silencio aunque sus albaranes ya habían llegado. Un albarán de entrega LIBRE de la
+ * misma sala con la OC del mismo largo y a lo sumo 2 dígitos distintos deja el CCF para
+ * revisar, con el albarán nombrado; nunca se vincula solo.
  *
- * Las dos OC y los dos albaranes son los reales; lo demás es ficticio.
+ * Las OC, los albaranes y las salas son inventados; conservan la forma y la diferencia de
+ * dígitos del escenario.
  */
 class CobrosAlbaranOrdenCasiIgualTest extends TestCase
 {
@@ -120,20 +121,20 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
 
     public function test_casi_igual_es_mismo_largo_y_a_lo_sumo_dos_digitos_distintos(): void
     {
-        $this->assertTrue(OrdenCompra::casiIgual('20100218002615', '26100218002615'));
-        $this->assertTrue(OrdenCompra::casiIgual('26100230001537', '26100230002537'));
-        $this->assertTrue(OrdenCompra::casiIgual('26100218002615', '26100218002699'));
-        $this->assertFalse(OrdenCompra::casiIgual('26100218002615', '26100218002615'), 'La misma OC no es «casi».');
-        $this->assertFalse(OrdenCompra::casiIgual('26100218002615', '26100218004999'), 'Tres dígitos distintos no.');
-        $this->assertFalse(OrdenCompra::casiIgual('2610021800261', '26100218002615'), 'Otro largo no.');
+        $this->assertTrue(OrdenCompra::casiIgual('20100918002615', '26100918002615'));
+        $this->assertTrue(OrdenCompra::casiIgual('26100930001537', '26100930002537'));
+        $this->assertTrue(OrdenCompra::casiIgual('26100918002615', '26100918002699'));
+        $this->assertFalse(OrdenCompra::casiIgual('26100918002615', '26100918002615'), 'La misma OC no es «casi».');
+        $this->assertFalse(OrdenCompra::casiIgual('26100918002615', '26100918004999'), 'Tres dígitos distintos no.');
+        $this->assertFalse(OrdenCompra::casiIgual('2610091800261', '26100918002615'), 'Otro largo no.');
         $this->assertFalse(OrdenCompra::casiIgual('', ''));
     }
 
     public function test_la_union_ii_queda_para_revisar_con_el_albaran_nombrado_y_no_se_vincula_solo(): void
     {
         // La sala sale de la sucursal del CCF (código guardado sin el cero).
-        $documento = $this->ccf('20100218002615', '1001', codigoSala: '218');
-        $albaran = $this->albaran('AC01/0218/00/5633', '26100218002615', '0218');
+        $documento = $this->ccf('20100918002615', '1001', codigoSala: '918');
+        $albaran = $this->albaran('AC01/0918/00/9633', '26100918002615', '0918');
 
         $estado = app(VinculadorAlbaranes::class)->aplicar($documento, soloSiCambia: true);
 
@@ -142,7 +143,7 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
         $this->assertNull($documento->ppq_albaran_id, 'Es dinero y cobro: no se vincula solo.');
         $this->assertSame(EstadoVinculacionAlbaran::Revisar, $documento->vinculacion_estado);
         $this->assertSame(
-            'El albarán AC01/0218/00/5633 trae la orden 26100218002615, casi igual a la del CCF (20100218002615): revisá y enlazalo.',
+            'El albarán AC01/0918/00/9633 trae la orden 26100918002615, casi igual a la del CCF (20100918002615): revisá y enlazalo.',
             $documento->vinculacion_motivo,
         );
         $this->assertSame([$albaran->id], array_column($documento->vinculacion_candidatos, 'id'));
@@ -150,39 +151,39 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
 
     public function test_la_union_queda_para_revisar_aunque_el_albaran_solo_traiga_la_sala_en_el_numero(): void
     {
-        $documento = $this->ccf('26100230001537', '1002');
-        $albaran = $this->albaran('AC01/0230/00/5703', '26100230002537');
+        $documento = $this->ccf('26100930001537', '1002');
+        $albaran = $this->albaran('AC01/0930/00/9703', '26100930002537');
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
 
         $this->assertSame(EstadoVinculacionAlbaran::Revisar, $veredicto['estado']);
         $this->assertNull($veredicto['albaran_id']);
-        $this->assertStringContainsString('AC01/0230/00/5703 trae la orden 26100230002537', $veredicto['motivo']);
+        $this->assertStringContainsString('AC01/0930/00/9703 trae la orden 26100930002537', $veredicto['motivo']);
         $this->assertSame($albaran->id, $veredicto['candidatos'][0]['id']);
     }
 
     public function test_tres_digitos_distintos_no_marca(): void
     {
-        $documento = $this->ccf('26100218002615', '1003');
-        $this->albaran('AC01/0218/00/5634', '26100218004999', '0218');
+        $documento = $this->ccf('26100918002615', '1003');
+        $this->albaran('AC01/0918/00/9634', '26100918004999', '0918');
 
         $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, app(VinculadorAlbaranes::class)->auditar($documento)['estado']);
     }
 
     public function test_otra_sala_no_marca(): void
     {
-        $documento = $this->ccf('26100218002615', '1004');
-        // Un dígito distinto en la OC, pero el albarán es de la sala 0219.
-        $this->albaran('AC01/0219/00/5635', '26100219002615', '0219');
+        $documento = $this->ccf('26100918002615', '1004');
+        // Un dígito distinto en la OC, pero el albarán es de la sala 0919.
+        $this->albaran('AC01/0919/00/9635', '26100919002615', '0919');
 
         $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, app(VinculadorAlbaranes::class)->auditar($documento)['estado']);
     }
 
     public function test_albaran_ya_vinculado_a_otro_documento_no_marca(): void
     {
-        $documento = $this->ccf('20100218002615', '1005');
-        $albaran = $this->albaran('AC01/0218/00/5633', '26100218002615', '0218');
-        $otro = $this->ccf('26100218002615', '1006');
+        $documento = $this->ccf('20100918002615', '1005');
+        $albaran = $this->albaran('AC01/0918/00/9633', '26100918002615', '0918');
+        $otro = $this->ccf('26100918002615', '1006');
         $otro->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
 
         $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, app(VinculadorAlbaranes::class)->auditar($documento)['estado']);
@@ -190,9 +191,9 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
 
     public function test_con_dos_candidatos_marca_y_dice_cuantos_pero_no_ofrece_el_clic(): void
     {
-        $documento = $this->ccf('20100218002615', '1007');
-        $this->albaran('AC01/0218/00/5633', '26100218002615', '0218');
-        $this->albaran('AC01/0218/00/5640', '20100218002616', '0218');
+        $documento = $this->ccf('20100918002615', '1007');
+        $this->albaran('AC01/0918/00/9633', '26100918002615', '0918');
+        $this->albaran('AC01/0918/00/9640', '20100918002616', '0918');
 
         app(VinculadorAlbaranes::class)->aplicar($documento, soloSiCambia: true);
         $documento->refresh();
@@ -211,8 +212,8 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
 
     public function test_seguimiento_lo_muestra_como_revisar_albaran_y_se_enlaza_con_un_clic(): void
     {
-        $documento = $this->ccf('20100218002615', '1008');
-        $albaran = $this->albaran('AC01/0218/00/5633', '26100218002615', '0218');
+        $documento = $this->ccf('20100918002615', '1008');
+        $albaran = $this->albaran('AC01/0918/00/9633', '26100918002615', '0918');
         app(VinculadorAlbaranes::class)->aplicar($documento, soloSiCambia: true);
 
         $gestor = $this->gestor();
@@ -221,8 +222,8 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
             ->assertOk()
             ->assertSeeText('Revisar albarán')
             ->assertDontSeeText('El albarán no ha llegado al correo')
-            ->assertSeeText('casi igual a la del CCF (20100218002615)')
-            ->assertSeeText('Enlazar AC01/0218/00/5633')
+            ->assertSeeText('casi igual a la del CCF (20100918002615)')
+            ->assertSeeText('Enlazar AC01/0918/00/9633')
             ->assertSee('action="'.route('cobros.documentos.vincular', $documento).'"', false);
 
         // Cuenta como entregado al que le falta el albarán, no como «No entregado».
@@ -238,7 +239,7 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
             ->from(route('cobros.index', ['cliente_id' => $this->cliente->id]))
             ->post(route('cobros.documentos.vincular', $documento), [
                 'ppq_albaran_id' => $albaran->id,
-                'nota' => 'Enlazado desde Seguimiento: el albarán trae la orden 26100218002615, casi igual a la del CCF.',
+                'nota' => 'Enlazado desde Seguimiento: el albarán trae la orden 26100918002615, casi igual a la del CCF.',
             ])
             ->assertRedirect(route('cobros.index', ['cliente_id' => $this->cliente->id]))
             ->assertSessionHasNoErrors();
@@ -251,8 +252,8 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
 
     public function test_sin_permiso_de_gestionar_ve_el_aviso_pero_no_el_enlace_ni_puede_vincular(): void
     {
-        $documento = $this->ccf('20100218002615', '1009');
-        $albaran = $this->albaran('AC01/0218/00/5633', '26100218002615', '0218');
+        $documento = $this->ccf('20100918002615', '1009');
+        $albaran = $this->albaran('AC01/0918/00/9633', '26100918002615', '0918');
         app(VinculadorAlbaranes::class)->aplicar($documento, soloSiCambia: true);
 
         $soloVe = User::factory()->create();
@@ -262,7 +263,7 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
             ->get(route('cobros.index', ['cliente_id' => $this->cliente->id]))
             ->assertOk()
             ->assertSeeText('Revisar albarán')
-            ->assertDontSeeText('Enlazar AC01/0218/00/5633');
+            ->assertDontSeeText('Enlazar AC01/0918/00/9633');
 
         $this->actingAs($soloVe)
             ->post(route('cobros.documentos.vincular', $documento), ['ppq_albaran_id' => $albaran->id, 'nota' => 'x'])

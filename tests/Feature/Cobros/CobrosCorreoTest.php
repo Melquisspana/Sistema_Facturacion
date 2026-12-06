@@ -48,12 +48,12 @@ class CobrosCorreoTest extends TestCase
         $usuario = User::factory()->create();
 
         $albaran = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0017/00/5131',
+            'numero_albaran' => 'AC01/0917/00/9131',
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
             'monto_albaran' => '123.74',
-            'numero_orden_compra' => '26090017003927',
-            'sala_codigo' => '0017',
+            'numero_orden_compra' => '26090917003927',
+            'sala_codigo' => '0917',
         ]);
 
         $dte = $this->dteVerificableCobros($cliente, 'DTE-03-M001P002-000000000090059', '2026-08-26', '100.00');

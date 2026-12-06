@@ -31,7 +31,7 @@ use Tests\TestCase;
 /**
  * Reglas de descuento por PERFIL del cliente y captura del albarán de crédito.
  *
- * Las dos primeras pruebas son las DORADAS: reproducen albaranes reales de Calleja y
+ * Las dos primeras pruebas son las DORADAS: reproducen albaranes como los de Calleja y
  * fijan la asimetría que motivó todo esto —la avería lleva el descuento del CCF y la
  * devolución no, aunque las dos cuelguen de un CCF con 5 %—. Si alguien vuelve a
  * unificar la regla, estas dos se ponen rojas.
@@ -164,7 +164,7 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
     // ---------------------------------------------------------------- doradas
 
     /**
-     * DORADA · albarán AC02 real (Sonsonate II, documento 002270, 13/04/2026):
+     * DORADA · albarán AC02 de avería con tres renglones:
      * costos 0.90 + 0.95 + 1.04 = 2.89 bruto · descuento 0.14 · gravado 2.75 ·
      * IVA 0.36 · total 3.11.
      *
@@ -208,7 +208,7 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
     }
 
     /**
-     * DORADA · albarán AC04 real (Usulután 0033, albarán 3209, 14/08/2026): 6 × 1.04 =
+     * DORADA · albarán AC04 de devolución (sala 0933, albarán 9209): 6 × 1.04 =
      * 6.24 gravado · descuento 0.00 · IVA 0.81 · total 7.05, AUNQUE el CCF relacionado
      * lleve su 5 % de siempre. El propio albarán lo declara: «Descuentos Generales ·
      * Monetario 0.00 · Porcentaje 0».
@@ -322,16 +322,16 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0033/00/3209',
+                'numero' => 'AC04/0933/00/9209',
                 'fecha' => '2026-08-14',
                 'total' => 7.05,
             ])->assertRedirect()->assertSessionHasNoErrors();
 
         $albaran = $nc->refresh()->albaran;
-        $this->assertSame('AC04/0033/00/3209', $albaran->numero_canonico);
+        $this->assertSame('AC04/0933/00/9209', $albaran->numero_canonico);
         $this->assertSame('AC04', $albaran->tipo_codigo);
-        $this->assertSame('0033', $albaran->sala_codigo);
-        $this->assertSame('3209', $albaran->numero);
+        $this->assertSame('0933', $albaran->sala_codigo);
+        $this->assertSame('9209', $albaran->numero);
         $this->assertSame('7.05', $albaran->total);
     }
 
@@ -346,15 +346,15 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => '26-04-0045-00-002270-AC02-0001.PDF',
+                'numero' => '26-04-0945-00-009270-AC02-0001.PDF',
                 'fecha' => '2026-04-13',
                 'total' => 3.11,
             ])->assertRedirect()->assertSessionHasNoErrors();
 
         $albaran = $nc->refresh()->albaran;
-        $this->assertSame('AC02/0045/00/2270', $albaran->numero_canonico);
+        $this->assertSame('AC02/0945/00/9270', $albaran->numero_canonico);
         $this->assertSame('AC02', $albaran->tipo_codigo);
-        $this->assertSame('2270', $albaran->numero);
+        $this->assertSame('9270', $albaran->numero);
     }
 
     /** Capturar un AC02 en una devolución es un error de operación, y se detiene acá. */
@@ -368,7 +368,7 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC02/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+                'numero' => 'AC02/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 7.05,
             ])->assertSessionHasErrors('numero');
 
         $this->assertNull($nc->refresh()->albaran);
@@ -385,12 +385,12 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0033/00/3209', 'fecha' => today()->addDay()->toDateString(), 'total' => 7.05,
+                'numero' => 'AC04/0933/00/9209', 'fecha' => today()->addDay()->toDateString(), 'total' => 7.05,
             ])->assertSessionHasErrors('fecha');
         $this->assertNull($nc->refresh()->albaran);
 
         $this->post(route('facturacion.albaran.store', $nc), [
-            'numero' => 'AC04/0033/00/3209', 'fecha' => today()->toDateString(), 'total' => 7.05,
+            'numero' => 'AC04/0933/00/9209', 'fecha' => today()->toDateString(), 'total' => 7.05,
         ])->assertSessionHasNoErrors();
         $this->assertNotNull($nc->refresh()->albaran);
     }
@@ -409,7 +409,7 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
             ->post(route('facturacion.acreditar', [$nc, $ccf->lineas()->firstOrFail()]), ['cantidad' => 6])
             ->assertRedirect();
         $this->post(route('facturacion.albaran.store', $nc), [
-            'numero' => 'AC04/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+            'numero' => 'AC04/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 7.05,
         ])->assertSessionHasNoErrors();
         $nc->albaran->update(['fecha' => today()->addDays(9)]);
 
@@ -428,14 +428,14 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
         $primera = $this->crearNc($ccf, TipoNotaCredito::DevolucionProducto->value);
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $primera), [
-                'numero' => 'AC04/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+                'numero' => 'AC04/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 7.05,
             ])->assertSessionHasNoErrors();
 
         $segunda = $this->borradores->crearNotaCredito($ccf, ['tipo' => TipoNotaCredito::DevolucionProducto->value]);
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $segunda), [
-                'numero' => 'AC04/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+                'numero' => 'AC04/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 7.05,
             ])->assertSessionHasErrors('numero');
 
         $this->assertNull($segunda->refresh()->albaran);
@@ -455,7 +455,7 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
         $descartada = $this->crearNc($ccf, TipoNotaCredito::DevolucionProducto->value);
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $descartada), [
-                'numero' => 'AC04/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+                'numero' => 'AC04/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 7.05,
             ])->assertSessionHasNoErrors();
 
         $this->actingAs($this->usuario('administrador'))
@@ -464,10 +464,10 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
         $buena = $this->borradores->crearNotaCredito($ccf, ['tipo' => TipoNotaCredito::DevolucionProducto->value]);
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $buena), [
-                'numero' => 'AC04/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+                'numero' => 'AC04/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 7.05,
             ])->assertRedirect()->assertSessionHasNoErrors();
 
-        $this->assertSame('AC04/0033/00/3209', $buena->refresh()->albaran->numero_canonico);
+        $this->assertSame('AC04/0933/00/9209', $buena->refresh()->albaran->numero_canonico);
     }
 
     // ---------------------------------------------------------- avisos al generar
@@ -488,7 +488,7 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
         // Albarán con un total que NO coincide con los 7.05 de la nota.
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 9.99,
+                'numero' => 'AC04/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 9.99,
             ])->assertSessionHasNoErrors();
 
         // Sin confirmar: no genera y explica por qué.
@@ -529,7 +529,7 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
 
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+                'numero' => 'AC04/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 7.05,
             ])->assertSessionHasNoErrors();
 
         $this->actingAs($this->usuario())
@@ -572,14 +572,14 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
             ->assertRedirect();
         $this->actingAs($this->usuario())
             ->post(route('facturacion.albaran.store', $nc), [
-                'numero' => 'AC04/0033/00/3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+                'numero' => 'AC04/0933/00/9209', 'fecha' => '2026-08-14', 'total' => 7.05,
             ])->assertSessionHasNoErrors();
 
         app(DteGeneracionService::class)->generar($nc->refresh());
 
         $this->expectException(DocumentoInmutableException::class);
         app(AlbaranNotaCreditoService::class)->registrar($nc->refresh(), [
-            'numero' => 'AC04/0033/00/9999', 'fecha' => '2026-08-15', 'total' => 1.00,
+            'numero' => 'AC04/0933/00/9999', 'fecha' => '2026-08-15', 'total' => 1.00,
         ]);
     }
 
@@ -596,8 +596,8 @@ class NcPerfilDescuentoAlbaranTest extends TestCase
             ->assertRedirect();
 
         DteAlbaran::create([
-            'dte_id' => $nc->id, 'numero_canonico' => 'AC04/0033/00/3209', 'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0033', 'numero' => '3209', 'fecha' => '2026-08-14', 'total' => 7.05,
+            'dte_id' => $nc->id, 'numero_canonico' => 'AC04/0933/00/9209', 'tipo_codigo' => 'AC04',
+            'sala_codigo' => '0933', 'numero' => '9209', 'fecha' => '2026-08-14', 'total' => 7.05,
         ]);
 
         $comparacion = app(AlbaranNotaCreditoService::class)->comparacion($nc->refresh());

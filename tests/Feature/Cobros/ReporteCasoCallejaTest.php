@@ -61,7 +61,7 @@ class ReporteCasoCallejaTest extends TestCase
         $hoja->setCellValue('A1', "CASO {$caso} \nTitular de Ejemplo HERNANDEZ(000123)");
         $hoja->fromArray(['SALA', 'NUMERO ALBARAN', 'TIPO', 'AÑO', 'MES', 'FECHA', 'MONTO', 'CODIGO', 'DTE', 'MONTO DOC', 'ESTADO', 'PLAZO'], null, 'A2');
         foreach (array_values($controles) as $i => $c) {
-            $hoja->fromArray(['0017', '5131', 'AC01', '26', '09', '17/09/2026', '1', 'X', str_replace('-', '', $c), '1', 'REGISTRADO', 'CREDITO'], null, 'A'.($i + 3));
+            $hoja->fromArray(['0917', '9131', 'AC01', '26', '09', '17/09/2026', '1', 'X', str_replace('-', '', $c), '1', 'REGISTRADO', 'CREDITO'], null, 'A'.($i + 3));
         }
         $ruta = tempnam(sys_get_temp_dir(), 'caso').'.xls';
         (new Xls($libro))->save($ruta);

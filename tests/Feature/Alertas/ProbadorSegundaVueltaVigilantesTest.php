@@ -136,8 +136,8 @@ class ProbadorSegundaVueltaVigilantesTest extends TestCase
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
             'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-11-10', 'monto' => '100.00',
         ]);
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/5001', 'tipo_codigo' => 'AC01',
-            'fecha_albaran' => '2026-11-05', 'monto_albaran' => '98.95', 'sala_codigo' => '0017', 'numero_orden_compra' => '26110017000001']);
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/9001', 'tipo_codigo' => 'AC01',
+            'fecha_albaran' => '2026-11-05', 'monto_albaran' => '98.95', 'sala_codigo' => '0917', 'numero_orden_compra' => '26110917000001']);
         $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
         $lote = app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, [$doc->id]);
 

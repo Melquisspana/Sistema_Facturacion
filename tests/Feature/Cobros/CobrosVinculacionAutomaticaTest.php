@@ -36,7 +36,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     use PreparaEmisorDte;
     use RefreshDatabase;
 
-    private const OC = '26090017003927';
+    private const OC = '26090917003927';
 
     private ?Establecimiento $estab = null;
 
@@ -93,7 +93,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
             'fecha_albaran' => '2026-09-17',
             'monto_albaran' => '123.74',
             'numero_orden_compra' => self::OC,
-            'sala_codigo' => '0017',
+            'sala_codigo' => '0917',
         ]);
     }
 
@@ -102,9 +102,9 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     public function test_corrida_agrega_ac04_tardia_a_la_entrega_ya_vinculada(): void
     {
         $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000000021'));
-        $entrega = $this->albaranEntrega('AC01/0017/00/5021');
+        $entrega = $this->albaranEntrega('AC01/0917/00/9021');
         $ccf->update(['ppq_albaran_id' => $entrega->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado]);
-        $nota = PpqAlbaran::create(['numero_albaran' => 'AC04/0017/00/7021', 'numero_orden_compra' => self::OC,
+        $nota = PpqAlbaran::create(['numero_albaran' => 'AC04/0917/00/8021', 'numero_orden_compra' => self::OC,
             'monto_albaran' => '12.43', 'fecha_albaran' => '2026-09-19', 'origen' => 'gmail']);
         config(['cobros.alta.automatica' => true, 'cobros.vinculacion.automatica' => true]);
         for ($vez = 0; $vez < 2; $vez++) {
@@ -122,7 +122,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     public function test_dorada_vincula_lo_unico_y_deja_el_resto_con_motivo_sin_pulsar_auditar(): void
     {
         $ccfConAlbaran = $this->documento($this->dte('DTE-03-M001P002-000000000000001'));
-        $albaran = $this->albaranEntrega('AC01/0017/00/0001');
+        $albaran = $this->albaranEntrega('AC01/0917/00/0001');
 
         $ccfSinAlbaran = $this->documento($this->dte('DTE-03-M001P002-000000000000002', '26090099009999'));
 
@@ -151,8 +151,8 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     public function test_dorada_ambiguo_no_vincula_ninguno_y_queda_para_revisar(): void
     {
         $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000000003'));
-        $this->albaranEntrega('AC01/0017/00/0003');
-        $this->albaranEntrega('AC01/0017/00/0004');
+        $this->albaranEntrega('AC01/0917/00/0003');
+        $this->albaranEntrega('AC01/0917/00/0004');
 
         config()->set('cobros.alta.automatica', true);
         config()->set('cobros.vinculacion.automatica', true);
@@ -175,7 +175,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     public function test_dorada_la_llave_de_vinculacion_es_aparte_de_la_del_alta(): void
     {
         $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000000005'));
-        $this->albaranEntrega('AC01/0017/00/0005');
+        $this->albaranEntrega('AC01/0917/00/0005');
 
         config()->set('cobros.alta.automatica', true);
         config()->set('cobros.vinculacion.automatica', false);
@@ -194,7 +194,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     public function test_el_ensayo_en_seco_audita_la_vinculacion_sin_escribir(): void
     {
         $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000000006'));
-        $this->albaranEntrega('AC01/0017/00/0006');
+        $this->albaranEntrega('AC01/0917/00/0006');
 
         config()->set('cobros.vinculacion.automatica', true);
 
@@ -214,8 +214,8 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     public function test_repetir_sin_cambios_no_reescribe_el_vinculo(): void
     {
         $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000000007'));
-        $this->albaranEntrega('AC01/0017/00/0007');
-        $this->albaranEntrega('AC01/0017/00/0008');
+        $this->albaranEntrega('AC01/0917/00/0007');
+        $this->albaranEntrega('AC01/0917/00/0008');
 
         config()->set('cobros.alta.automatica', true);
         config()->set('cobros.vinculacion.automatica', true);
@@ -250,8 +250,8 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     public function test_candidatos_con_las_claves_en_otro_orden_no_cuentan_como_cambio(): void
     {
         $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000000007'));
-        $this->albaranEntrega('AC01/0017/00/0007');
-        $this->albaranEntrega('AC01/0017/00/0008');
+        $this->albaranEntrega('AC01/0917/00/0007');
+        $this->albaranEntrega('AC01/0917/00/0008');
 
         config()->set('cobros.alta.automatica', true);
         config()->set('cobros.vinculacion.automatica', true);
@@ -277,8 +277,8 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     public function test_actualiza_candidatos_si_cambian_aunque_el_motivo_siga_igual(): void
     {
         $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000090041'));
-        $anteriorA = $this->albaranEntrega('AC01/0017/00/0040');
-        $anteriorB = $this->albaranEntrega('AC01/0017/00/0041');
+        $anteriorA = $this->albaranEntrega('AC01/0917/00/0040');
+        $anteriorB = $this->albaranEntrega('AC01/0917/00/0041');
 
         config()->set('cobros.alta.automatica', true);
         config()->set('cobros.vinculacion.automatica', true);
@@ -294,8 +294,8 @@ class CobrosVinculacionAutomaticaTest extends TestCase
 
         $anteriorA->delete();
         $anteriorB->delete();
-        $nuevoA = $this->albaranEntrega('AC01/0017/00/0042');
-        $nuevoB = $this->albaranEntrega('AC01/0017/00/0043');
+        $nuevoA = $this->albaranEntrega('AC01/0917/00/0042');
+        $nuevoB = $this->albaranEntrega('AC01/0917/00/0043');
         $this->travel(2)->hours();
 
         $this->artisan('cobros:sincronizar', [
@@ -318,7 +318,7 @@ class CobrosVinculacionAutomaticaTest extends TestCase
     {
         $dteYaVinculado = $this->dte('DTE-03-M001P002-000000000000009');
         $ccfYaVinculado = $this->documento($dteYaVinculado);
-        $albaranManual = $this->albaranEntrega('AC01/0017/00/0009');
+        $albaranManual = $this->albaranEntrega('AC01/0917/00/0009');
         $ccfYaVinculado->forceFill([
             'ppq_albaran_id' => $albaranManual->id,
             'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value,

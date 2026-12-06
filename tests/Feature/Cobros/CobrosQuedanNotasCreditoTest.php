@@ -118,8 +118,8 @@ class CobrosQuedanNotasCreditoTest extends TestCase
 
         if ($conAlbaran) {
             DteAlbaran::create([
-                'dte_id' => $nc->id, 'numero_canonico' => 'AC04/0017/00/'.(3000 + $this->n), 'tipo_codigo' => 'AC04',
-                'sala_codigo' => '0017', 'numero' => (string) (3000 + $this->n), 'fecha' => '2026-09-01', 'total' => '12.34',
+                'dte_id' => $nc->id, 'numero_canonico' => 'AC04/0917/00/'.(3000 + $this->n), 'tipo_codigo' => 'AC04',
+                'sala_codigo' => '0917', 'numero' => (string) (3000 + $this->n), 'fecha' => '2026-09-01', 'total' => '12.34',
             ]);
         }
 
@@ -163,12 +163,12 @@ class CobrosQuedanNotasCreditoTest extends TestCase
     private function vincularAc01(CobroDocumento $documento): void
     {
         $albaran = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0017/00/'.(5000 + $documento->id),
+            'numero_albaran' => 'AC01/0917/00/'.(5000 + $documento->id),
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-05',
             'monto_albaran' => $documento->monto,
-            'numero_orden_compra' => '2609001700'.str_pad((string) $documento->id, 4, '0', STR_PAD_LEFT),
-            'sala_codigo' => '0017',
+            'numero_orden_compra' => '2609091700'.str_pad((string) $documento->id, 4, '0', STR_PAD_LEFT),
+            'sala_codigo' => '0917',
         ]);
         $documento->forceFill([
             'ppq_albaran_id' => $albaran->id,
@@ -451,7 +451,7 @@ class CobrosQuedanNotasCreditoTest extends TestCase
         @unlink($ruta);
         $this->assertSame(4, $hoja->getHighestDataRow(), 'Encabezado + 2 CCF + 1 NC.');
         $this->assertSame('AC04', $hoja->getCell('E4')->getValue());
-        $this->assertSame('0017', $hoja->getCell('A4')->getValue());
+        $this->assertSame('0917', $hoja->getCell('A4')->getValue());
         $this->assertSame(9, $hoja->getCell('D4')->getValue());
 
         $this->actingAs($usuario)->get(route('cobros.solicitudes.show', $solicitud))

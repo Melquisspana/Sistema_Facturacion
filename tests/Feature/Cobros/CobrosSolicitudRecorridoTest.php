@@ -57,9 +57,9 @@ class CobrosSolicitudRecorridoTest extends TestCase
         $numero = 'DTE-03-M001P002-'.str_pad((string) (81000 + $this->n), 15, '0', STR_PAD_LEFT);
         $dte = $this->dteVerificableCobros($this->cliente, $numero, '2026-09-18', '123.74');
         $albaran = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0017/00/'.(7100 + $this->n), 'tipo_codigo' => 'AC01', 'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74', 'numero_orden_compra' => '2609001700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
-            'sala_codigo' => '0017',
+            'numero_albaran' => 'AC01/0917/00/'.(7100 + $this->n), 'tipo_codigo' => 'AC01', 'fecha_albaran' => '2026-09-17',
+            'monto_albaran' => '123.74', 'numero_orden_compra' => '2609091700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
+            'sala_codigo' => '0917',
         ]);
 
         return CobroDocumento::create([

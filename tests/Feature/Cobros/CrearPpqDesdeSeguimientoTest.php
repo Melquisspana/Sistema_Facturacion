@@ -78,16 +78,16 @@ class CrearPpqDesdeSeguimientoTest extends TestCase
 
     private function ccf(bool $entregado = true): CobroDocumento
     {
-        // La OC trae la sala (0017) aunque el albarán todavía no haya llegado.
-        $dte = $this->dte('03', ['numero_orden_compra' => '2609001700'.str_pad((string) ($this->n + 1), 4, '0', STR_PAD_LEFT)]);
+        // La OC trae la sala (0917) aunque el albarán todavía no haya llegado.
+        $dte = $this->dte('03', ['numero_orden_compra' => '2609091700'.str_pad((string) ($this->n + 1), 4, '0', STR_PAD_LEFT)]);
         $doc = CobroDocumento::create([
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
             'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => '100.00',
         ]);
         if ($entregado) {
-            $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/'.(5000 + $doc->id), 'tipo_codigo' => 'AC01',
-                'fecha_albaran' => '2026-09-05', 'monto_albaran' => '98.95', 'sala_codigo' => '0017',
-                'numero_orden_compra' => '2609001700'.str_pad((string) $doc->id, 4, '0', STR_PAD_LEFT)]);
+            $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/'.(5000 + $doc->id), 'tipo_codigo' => 'AC01',
+                'fecha_albaran' => '2026-09-05', 'monto_albaran' => '98.95', 'sala_codigo' => '0917',
+                'numero_orden_compra' => '2609091700'.str_pad((string) $doc->id, 4, '0', STR_PAD_LEFT)]);
             $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
         }
 
@@ -104,8 +104,8 @@ class CrearPpqDesdeSeguimientoTest extends TestCase
         $doc = $this->ccf();
         // Devolución: el albarán de entrega trae 1.05 menos; la NC AC04 va por 1.11.
         $nc = $this->dte('05', ['dte_relacionado_id' => $doc->dte_id, 'total_pagar' => '1.11']);
-        DteAlbaran::create(['dte_id' => $nc->id, 'numero_canonico' => 'AC04/0017/00/3874', 'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0017', 'numero' => '3874', 'fecha' => '2026-09-01', 'total' => '1.11']);
+        DteAlbaran::create(['dte_id' => $nc->id, 'numero_canonico' => 'AC04/0917/00/9874', 'tipo_codigo' => 'AC04',
+            'sala_codigo' => '0917', 'numero' => '9874', 'fecha' => '2026-09-01', 'total' => '1.11']);
         $this->dte('05', ['dte_relacionado_id' => $doc->dte_id, 'estado' => 'invalidado', 'total_pagar' => '9.00']);
         $usuario = $this->usuario();
 
@@ -160,6 +160,6 @@ class CrearPpqDesdeSeguimientoTest extends TestCase
 
         $this->actingAs($this->usuario())->get(route('cobros.index', ['cliente_id' => $this->cliente->id]))
             ->assertOk()->assertSeeText('No entregado')->assertSeeText('El albarán no ha llegado al correo')
-            ->assertSeeText('Sala 0017', false);
+            ->assertSeeText('Sala 0917', false);
     }
 }

@@ -43,10 +43,10 @@ use Tests\TestCase;
  * SOLICITUDES de cobro con el formato nuevo del portal, y la VINCULACIÓN de albaranes de
  * la que dependen sus cinco columnas.
  *
- * Los datos de albarán que usan estas pruebas son los del albarán REAL de referencia
- * (`AC01/0017/00/5131`, OC 26090017003927, 17/09/2026, $123.74), precisamente para poder
- * comprobar lo que el encargo pide de él: que NO se vincule por suposición a una solicitud
- * a la que no pertenece.
+ * Los datos de albarán que usan estas pruebas son inventados, con la forma de un albarán de
+ * entrega (`AC01/0917/00/9131`, OC 26090917003927, 17/09/2026, $123.74), precisamente para
+ * poder comprobar lo que el encargo pide de él: que NO se vincule por suposición a una
+ * solicitud a la que no pertenece.
  *
  * No emite documentos, no manda correos y no toca el circuito de notas de crédito.
  */
@@ -87,16 +87,16 @@ class CobrosSolicitudTest extends TestCase
         return CobroDocumento::create($datos + ['dte_id' => $dte->id]);
     }
 
-    /** El albarán real de referencia. */
+    /** El albarán de referencia de estas pruebas (datos inventados). */
     private function albaranReal(array $datos = []): PpqAlbaran
     {
         return PpqAlbaran::create(array_merge([
-            'numero_albaran' => 'AC01/0017/00/5131',
+            'numero_albaran' => 'AC01/0917/00/9131',
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
             'monto_albaran' => '123.74',
-            'numero_orden_compra' => '26090017003927',
-            'sala_codigo' => '0017',
+            'numero_orden_compra' => '26090917003927',
+            'sala_codigo' => '0917',
         ], $datos));
     }
 
@@ -128,19 +128,19 @@ class CobrosSolicitudTest extends TestCase
 
         // El documento trae su OC a través del DTE; acá se simula con un DTE mínimo.
         $documento = $this->documento($cliente);
-        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090017003927']));
+        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
 
         $this->assertSame(EstadoVinculacionAlbaran::Vinculado, $veredicto['estado']);
         $this->assertSame($albaran->id, $veredicto['albaran_id']);
-        $this->assertStringContainsString('orden de compra 26090017003927', (string) $veredicto['motivo']);
+        $this->assertStringContainsString('orden de compra 26090917003927', (string) $veredicto['motivo']);
         $this->assertCount(1, $veredicto['candidatos']);
     }
 
     /**
-     * DORADA · el albarán real NO se vincula a un documento de otra orden de compra, por
-     * mucho que el importe y la fecha encajen.
+     * DORADA · el albarán de referencia NO se vincula a un documento de otra orden de
+     * compra, por mucho que el importe y la fecha encajen.
      *
      * Es el caso que el encargo pide expresamente: importe, fecha y correlativo no
      * identifican nada.
@@ -148,17 +148,17 @@ class CobrosSolicitudTest extends TestCase
     public function test_dorada_no_se_vincula_por_importe_ni_por_fecha_cuando_la_oc_es_otra(): void
     {
         $cliente = $this->cliente();
-        $this->albaranReal();   // AC01/0017/00/5131, $123.74, 17/09/2026
+        $this->albaranReal();   // AC01/0917/00/9131, $123.74, 17/09/2026
 
         // Mismo importe y misma fecha, OTRA orden de compra.
         $documento = $this->documento($cliente, ['monto' => '123.74', 'fecha_emision' => '2026-09-17']);
-        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090261005392']));
+        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090961005392']));
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
 
         $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, $veredicto['estado']);
         $this->assertNull($veredicto['albaran_id']);
-        $this->assertStringContainsString('26090261005392', (string) $veredicto['motivo']);
+        $this->assertStringContainsString('26090961005392', (string) $veredicto['motivo']);
     }
 
     /** DORADA · dos albaranes para la misma OC: no se elige ninguno, se piden los dos. */
@@ -166,10 +166,10 @@ class CobrosSolicitudTest extends TestCase
     {
         $cliente = $this->cliente();
         $this->albaranReal();
-        $this->albaranReal(['numero_albaran' => 'AC01/0017/00/5132', 'monto_albaran' => '99.10']);
+        $this->albaranReal(['numero_albaran' => 'AC01/0917/00/9132', 'monto_albaran' => '99.10']);
 
         $documento = $this->documento($cliente);
-        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090017003927']));
+        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
 
@@ -177,33 +177,33 @@ class CobrosSolicitudTest extends TestCase
         $this->assertNull($veredicto['albaran_id'], 'Ambiguo no puede significar «el primero».');
         $this->assertCount(2, $veredicto['candidatos']);
         $this->assertStringContainsString('2 albaranes de entrega sin vincular', (string) $veredicto['motivo']);
-        $this->assertSame('AC01/0017/00/5131', $veredicto['candidatos'][0]['numero']);
+        $this->assertSame('AC01/0917/00/9131', $veredicto['candidatos'][0]['numero']);
     }
 
     /** Una sala que se contradice manda el candidato a revisión aunque la OC coincida. */
     public function test_una_sala_contradictoria_impide_el_vinculo_automatico(): void
     {
         $cliente = $this->cliente();
-        $this->albaranReal(['sala_codigo' => '0261', 'numero_albaran' => 'AC01/0261/00/5131']);
+        $this->albaranReal(['sala_codigo' => '0961', 'numero_albaran' => 'AC01/0961/00/9131']);
 
         $documento = $this->documento($cliente);
-        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090017003927']));
+        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
 
         $this->assertSame(EstadoVinculacionAlbaran::Revisar, $veredicto['estado']);
-        $this->assertStringContainsString('sala 0017', (string) $veredicto['motivo']);
-        $this->assertStringContainsString('sala 0261', str_replace('la 0261', 'sala 0261', (string) $veredicto['motivo']));
+        $this->assertStringContainsString('sala 0917', (string) $veredicto['motivo']);
+        $this->assertStringContainsString('sala 0961', str_replace('la 0961', 'sala 0961', (string) $veredicto['motivo']));
     }
 
     /** Un albarán de CRÉDITO (avería/devolución) no respalda una factura. */
     public function test_un_albaran_que_no_es_de_entrega_no_vincula(): void
     {
         $cliente = $this->cliente();
-        $this->albaranReal(['tipo_codigo' => 'AC02', 'numero_albaran' => 'AC02/0017/00/5131']);
+        $this->albaranReal(['tipo_codigo' => 'AC02', 'numero_albaran' => 'AC02/0917/00/9131']);
 
         $documento = $this->documento($cliente);
-        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090017003927']));
+        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
 
@@ -221,7 +221,7 @@ class CobrosSolicitudTest extends TestCase
         $otro->forceFill(['ppq_albaran_id' => $albaran->id])->save();
 
         $documento = $this->documento($cliente);
-        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090017003927']));
+        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
 
@@ -234,11 +234,11 @@ class CobrosSolicitudTest extends TestCase
     public function test_vincular_a_mano_queda_registrado_con_sus_contradicciones(): void
     {
         $cliente = $this->cliente();
-        $albaran = $this->albaranReal(['sala_codigo' => '0261', 'monto_albaran' => '99.10']);
+        $albaran = $this->albaranReal(['sala_codigo' => '0961', 'monto_albaran' => '99.10']);
         $usuario = $this->usuario();
 
         $documento = $this->documento($cliente);
-        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090017003927']));
+        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
 
         app(VinculadorAlbaranes::class)->vincularAMano($documento, $albaran, $usuario, 'Confirmado con la sala.');
 
@@ -282,8 +282,8 @@ class CobrosSolicitudTest extends TestCase
             $this->assertSame($titulo, $celdas[1][$col], "El encabezado de la columna {$col} cambió.");
         }
 
-        $this->assertSame('0017', $celdas[2]['A'], 'La sala conserva su cero inicial.');
-        $this->assertSame('5131', $celdas[2]['B'], 'Solo el número, no el canónico completo.');
+        $this->assertSame('0917', $celdas[2]['A'], 'La sala conserva su cero inicial.');
+        $this->assertSame('9131', $celdas[2]['B'], 'Solo el número, no el canónico completo.');
         $this->assertSame('26', $celdas[2]['C'], 'Año del ALBARÁN.');
         $this->assertSame('9', $celdas[2]['D'], 'Mes del ALBARÁN (septiembre), no el de la factura (octubre).');
         $this->assertSame('AC01', $celdas[2]['E']);
@@ -294,7 +294,7 @@ class CobrosSolicitudTest extends TestCase
     /**
      * El archivo sale DE la plantilla original del cliente: mismas hojas, mismos
      * encabezados con su estilo y sus anchos. Solo se le agregan filas, con A/B/E como
-     * texto (la sala 0017 conserva su cero) y C/D como números.
+     * texto (la sala 0917 conserva su cero) y C/D como números.
      */
     public function test_el_archivo_parte_de_la_plantilla_original_y_respeta_tipos(): void
     {
@@ -331,9 +331,9 @@ class CobrosSolicitudTest extends TestCase
 
         // Tipos de la fila de datos.
         $this->assertSame(DataType::TYPE_STRING, $hojaG->getCell('A2')->getDataType());
-        $this->assertSame('0017', $hojaG->getCell('A2')->getValue());
+        $this->assertSame('0917', $hojaG->getCell('A2')->getValue());
         $this->assertSame(DataType::TYPE_STRING, $hojaG->getCell('B2')->getDataType());
-        $this->assertSame('5131', $hojaG->getCell('B2')->getValue());
+        $this->assertSame('9131', $hojaG->getCell('B2')->getValue());
         $this->assertSame(DataType::TYPE_NUMERIC, $hojaG->getCell('C2')->getDataType());
         $this->assertEquals(26, $hojaG->getCell('C2')->getValue());
         $this->assertSame(DataType::TYPE_NUMERIC, $hojaG->getCell('D2')->getDataType());
@@ -490,7 +490,7 @@ class CobrosSolicitudTest extends TestCase
         $segundo = $this->leer($servicio->archivo($solicitud->refresh()));
 
         $this->assertSame($primero, $segundo);
-        $this->assertSame('0017', $segundo[2]['A'], 'El archivo conserva lo que se presentó.');
+        $this->assertSame('0917', $segundo[2]['A'], 'El archivo conserva lo que se presentó.');
     }
 
     // ------------------------------------------------------- redescarga del original
@@ -697,12 +697,12 @@ class CobrosSolicitudTest extends TestCase
         $hoy = Carbon::today()->format('Ymd');
 
         $referencias = [];
-        foreach (['5131', '5132'] as $i => $numero) {
+        foreach (['9131', '9132'] as $i => $numero) {
             $cliente = $this->cliente();
             ClientePerfilDocumento::create(['cliente_id' => $cliente->id, 'activo' => true, 'codigo_proveedor' => '000123']);
             app(PerfilDocumentoResolver::class)->olvidar();
             $documento = $this->documento($cliente, ['numero_control' => 'DTE-03-M001P002-00000000000013'.$i]);
-            $documento->forceFill(['ppq_albaran_id' => $this->albaranReal(['numero_albaran' => 'AC01/0017/00/'.$numero])->id])->save();
+            $documento->forceFill(['ppq_albaran_id' => $this->albaranReal(['numero_albaran' => 'AC01/0917/00/'.$numero])->id])->save();
 
             $referencias[] = $servicio->crear($cliente, [$documento->id], $this->usuario())->referencia;
         }
@@ -739,8 +739,8 @@ class CobrosSolicitudTest extends TestCase
 
         $b = $this->documento($cliente, ['numero_control' => 'DTE-03-M001P002-000000000000132']);
         $b->forceFill(['ppq_albaran_id' => $this->albaranReal([
-            'numero_albaran' => 'AC01/0017/00/5132',
-            'numero_orden_compra' => '26090017003928',
+            'numero_albaran' => 'AC01/0917/00/9132',
+            'numero_orden_compra' => '26090917003928',
         ])->id])->save();
 
         $servicio = app(SolicitudCobroService::class);
@@ -808,7 +808,7 @@ class CobrosSolicitudTest extends TestCase
         $this->albaranReal(['cliente_sucursal_id' => $sucursalAjena->id]);
 
         $documento = $this->documento($cliente);
-        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090017003927']));
+        $documento->setRelation('dte', new Dte(['numero_orden_compra' => '26090917003927']));
 
         $veredicto = app(VinculadorAlbaranes::class)->auditar($documento);
 

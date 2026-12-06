@@ -69,7 +69,7 @@ class CobrosFichaNotasCreditoTest extends TestCase
             'codigo_generacion' => strtoupper(Str::uuid()->toString()),
             'sello_recepcion' => '2026SELLOREAL'.Str::random(8),
             'fecha_procesamiento_mh' => now(),
-            'numero_orden_compra' => '26090017003927',
+            'numero_orden_compra' => '26090917003927',
             'fecha_emision' => '2026-09-10',
             'hora_emision' => '08:00:00',
             'total_pagar' => '100.00',
@@ -105,8 +105,8 @@ class CobrosFichaNotasCreditoTest extends TestCase
         $ccf = $this->dte('03');
         $nc = $this->nc($ccf);
         DteAlbaran::create([
-            'dte_id' => $nc->id, 'numero_canonico' => 'AC04/0017/00/3209', 'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0017', 'numero' => '3209', 'fecha' => '2026-09-01', 'total' => '12.34',
+            'dte_id' => $nc->id, 'numero_canonico' => 'AC04/0917/00/9209', 'tipo_codigo' => 'AC04',
+            'sala_codigo' => '0917', 'numero' => '9209', 'fecha' => '2026-09-01', 'total' => '12.34',
         ]);
         $lote = NcExportacion::create([
             'cliente_id' => $this->cliente->id, 'referencia' => 'NC-000123-20260915-01',
@@ -120,7 +120,7 @@ class CobrosFichaNotasCreditoTest extends TestCase
         $respuesta->assertSeeText('Solo las aceptadas realmente por Hacienda son notas de crédito fiscales vigentes');
         $respuesta->assertSee($nc->numero_control);
         $respuesta->assertSeeText('Aceptada por Hacienda');
-        $respuesta->assertSee('AC04/0017/00/3209');
+        $respuesta->assertSee('AC04/0917/00/9209');
         $respuesta->assertSee(route('ppq.nc-exportaciones.show', $lote), false);
         // El formato se dice generado, y que su entrega no consta: nunca «enviado».
         $respuesta->assertSeeText('Archivo generado; su entrega al cliente no consta aquí');

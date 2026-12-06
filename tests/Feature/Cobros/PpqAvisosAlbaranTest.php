@@ -82,16 +82,16 @@ class PpqAvisosAlbaranTest extends TestCase
 
     private function ccf(bool $entregado = true, array $datosDte = []): CobroDocumento
     {
-        // La OC trae la sala (0017) aunque el albarán todavía no haya llegado.
-        $oc = '2609001700'.str_pad((string) ($this->n + 1), 4, '0', STR_PAD_LEFT);
+        // La OC trae la sala (0917) aunque el albarán todavía no haya llegado.
+        $oc = '2609091700'.str_pad((string) ($this->n + 1), 4, '0', STR_PAD_LEFT);
         $dte = $this->dte('03', $datosDte + ['numero_orden_compra' => $oc]);
         $doc = CobroDocumento::create([
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
             'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => $dte->total_pagar,
         ]);
         if ($entregado) {
-            $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/'.(5000 + $this->n), 'tipo_codigo' => 'AC01',
-                'fecha_albaran' => today()->toDateString(), 'monto_albaran' => '98.95', 'sala_codigo' => '0017',
+            $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/'.(5000 + $this->n), 'tipo_codigo' => 'AC01',
+                'fecha_albaran' => today()->toDateString(), 'monto_albaran' => '98.95', 'sala_codigo' => '0917',
                 'numero_orden_compra' => $oc]);
             $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
         }
@@ -128,7 +128,7 @@ class PpqAvisosAlbaranTest extends TestCase
         $doc->albaran->update(['monto_albaran' => $esperado]);
         $notas = collect();
         foreach ($montos as $i => $monto) {
-            $notas->push($this->devolucion($doc, $monto, ['numero_albaran' => 'AC04/0017/00/'.(8200 + $i), 'dte_id' => $doc->dte_id]));
+            $notas->push($this->devolucion($doc, $monto, ['numero_albaran' => 'AC04/0917/00/'.(8200 + $i), 'dte_id' => $doc->dte_id]));
         }
         $this->assertSame('0.00', app(DevolucionesAlbaran::class)->diferencia($doc, $doc->albaran, $notas));
         $this->assertSame(EstadoVinculacionAlbaran::Vinculado, app(VinculadorAlbaranes::class)->auditar($doc)['estado']);
@@ -188,9 +188,9 @@ class PpqAvisosAlbaranTest extends TestCase
     private function devolucion(CobroDocumento $doc, string $monto = '13.95', array $extra = []): PpqAlbaran
     {
         return PpqAlbaran::create($extra + [
-            'numero_albaran' => 'AC04/0017/00/'.(7000 + $this->n),
+            'numero_albaran' => 'AC04/0917/00/'.(7000 + $this->n),
             'numero_orden_compra' => $doc->albaran->numero_orden_compra,
-            'sala_codigo' => '0017', 'monto_albaran' => $monto,
+            'sala_codigo' => '0917', 'monto_albaran' => $monto,
             'fecha_albaran' => '2026-09-11', 'origen' => 'gmail',
         ]);
     }
@@ -207,11 +207,11 @@ class PpqAvisosAlbaranTest extends TestCase
         $oc = $porOrden->albaran->numero_orden_compra;
         $notaPorOrden = $this->devolucion($porOrden, '10.00', ['numero_orden_compra' => substr($oc, 0, 4).'-'.substr($oc, 4, 4).' '.substr($oc, 8)]);
         $porDte = $this->ccf();
-        $this->devolucion($porDte, '5.00', ['numero_albaran' => 'AC04/0017/00/7301', 'numero_orden_compra' => '26990017999999', 'dte_id' => $porDte->dte_id]);
+        $this->devolucion($porDte, '5.00', ['numero_albaran' => 'AC04/0917/00/9301', 'numero_orden_compra' => '26990917999999', 'dte_id' => $porDte->dte_id]);
         $deOtro = $this->ccf();
-        $this->devolucion($deOtro, '4.00', ['numero_albaran' => 'AC04/0017/00/7302', 'dte_id' => $porDte->dte_id]);
+        $this->devolucion($deOtro, '4.00', ['numero_albaran' => 'AC04/0917/00/9302', 'dte_id' => $porDte->dte_id]);
         $sinNota = $this->ccf();
-        $this->devolucion($sinNota, '3.00', ['numero_albaran' => 'AC04/0017/00/7303', 'numero_orden_compra' => '26990017888888']);
+        $this->devolucion($sinNota, '3.00', ['numero_albaran' => 'AC04/0917/00/9303', 'numero_orden_compra' => '26990917888888']);
         $docs = CobroDocumento::whereKey([$porOrden->id, $porDte->id, $deOtro->id, $sinNota->id])->with(['albaran', 'dte.clienteSucursal'])->get();
         $devoluciones = app(DevolucionesAlbaran::class);
 
@@ -228,8 +228,8 @@ class PpqAvisosAlbaranTest extends TestCase
         }
         // Lo que se espera de cada uno, para que la comparación no pase con dos listas vacías.
         $this->assertSame([$notaPorOrden->numero_albaran], $juntas[$porOrden->id]->pluck('numero_albaran')->all());
-        $this->assertSame(['AC04/0017/00/7301', 'AC04/0017/00/7302'], $juntas[$porDte->id]->pluck('numero_albaran')->all());
-        $this->assertSame(['AC04/0017/00/7302'], $juntas[$deOtro->id]->pluck('numero_albaran')->all());
+        $this->assertSame(['AC04/0917/00/9301', 'AC04/0917/00/9302'], $juntas[$porDte->id]->pluck('numero_albaran')->all());
+        $this->assertSame(['AC04/0917/00/9302'], $juntas[$deOtro->id]->pluck('numero_albaran')->all());
         $this->assertStringContainsString('apunta a otro DTE', implode(' ', $devoluciones->analizar($deOtro, $deOtro->albaran, candidatas: $juntas[$deOtro->id])['rechazadas']));
         $this->assertSame([], $juntas[$sinNota->id]->all());
     }
@@ -239,7 +239,7 @@ class PpqAvisosAlbaranTest extends TestCase
         $doc = $this->ccf();
         $doc->albaran->update(['monto_albaran' => '97.24']);
         $nota = $this->devolucion($doc, '10.00');
-        $segunda = $this->devolucion($doc, '3.95', ['numero_albaran' => 'AC04/0017/00/7201']);
+        $segunda = $this->devolucion($doc, '3.95', ['numero_albaran' => 'AC04/0917/00/9201']);
         $vinculador = app(VinculadorAlbaranes::class);
         $this->assertSame(EstadoVinculacionAlbaran::Vinculado, $vinculador->aplicar($doc));
         $this->assertSame($doc->dte_id, $nota->refresh()->dte_id);
@@ -276,10 +276,10 @@ class PpqAvisosAlbaranTest extends TestCase
     public function test_devolucion_de_otra_sala_o_cliente_no_se_vincula_y_se_explica(): void
     {
         $doc = $this->ccf();
-        $otraSala = $this->devolucion($doc, '12.00', ['numero_albaran' => 'AC04/0033/00/7501', 'sala_codigo' => '0033']);
+        $otraSala = $this->devolucion($doc, '12.00', ['numero_albaran' => 'AC04/0933/00/9501', 'sala_codigo' => '0933']);
         $otro = Cliente::factory()->create(['nombre' => 'Distribuidora El Roble']);
-        $sucursal = $otro->sucursales()->create(['nombre' => 'Sucursal Centro', 'codigo' => '0017']);
-        $otroCliente = $this->devolucion($doc, '8.50', ['numero_albaran' => 'AC04/0017/00/7502', 'cliente_sucursal_id' => $sucursal->id]);
+        $sucursal = $otro->sucursales()->create(['nombre' => 'Sucursal Centro', 'codigo' => '0917']);
+        $otroCliente = $this->devolucion($doc, '8.50', ['numero_albaran' => 'AC04/0917/00/9502', 'cliente_sucursal_id' => $sucursal->id]);
         $doc->albaran->update(['monto_albaran' => '100.00']);
         $this->assertSame(EstadoVinculacionAlbaran::Vinculado, app(VinculadorAlbaranes::class)->aplicar($doc));
         $this->assertNull($otraSala->refresh()->dte_id);
@@ -302,14 +302,14 @@ class PpqAvisosAlbaranTest extends TestCase
     public function test_ficha_muestra_devolucion_sin_nc_y_despues_su_nc_emitida(): void
     {
         $doc = $this->ccf();
-        $nota = $this->devolucion($doc, '13.95', ['dte_id' => $doc->dte_id, 'numero_albaran' => 'AC04/0017/00/007001']);
+        $nota = $this->devolucion($doc, '13.95', ['dte_id' => $doc->dte_id, 'numero_albaran' => 'AC04/0917/00/009001']);
         $this->actingAs($this->usuario());
         $url = route('cobros.documentos.show', $doc);
         $this->get($url)->assertOk()->assertSeeText($nota->numero_albaran)->assertSeeText('13.95')->assertSeeText('Falta NC');
         $nc = $this->dte('05', ['estado' => 'borrador', 'dte_relacionado_id' => $doc->dte_id,
             'tipo_nota_credito' => 'devolucion_producto']);
-        DteAlbaran::create(['dte_id' => $nc->id, 'numero_canonico' => 'AC04/0017/00/7001', 'tipo_codigo' => 'AC04',
-            'numero' => '7001', 'fecha' => '2026-09-11', 'total' => '13.95', 'sala_codigo' => '0017']);
+        DteAlbaran::create(['dte_id' => $nc->id, 'numero_canonico' => 'AC04/0917/00/9001', 'tipo_codigo' => 'AC04',
+            'numero' => '9001', 'fecha' => '2026-09-11', 'total' => '13.95', 'sala_codigo' => '0917']);
         $this->get($url)->assertOk()->assertSeeText($nc->numero_control)->assertDontSeeText('Falta NC')->assertDontSeeText('Hacer NC');
         $nc->update(['estado' => 'aceptado']);
         $this->get($url)->assertOk()->assertSeeText($nc->numero_control)->assertDontSeeText('Falta NC');
@@ -408,7 +408,7 @@ class PpqAvisosAlbaranTest extends TestCase
         $this->get($url)->assertOk()->assertDontSeeText('Pedir la nota de devolución a Cliente ficticio PPQ');
         $this->travel(1)->days();
         $this->get($url)->assertOk()->assertSeeText('Pedir la nota de devolución a Cliente ficticio PPQ')
-            ->assertSeeText($doc->numero_control)->assertSeeText($doc->albaran->numero_orden_compra)->assertSeeText('0017');
+            ->assertSeeText($doc->numero_control)->assertSeeText($doc->albaran->numero_orden_compra)->assertSeeText('0917');
         $doc->albaran->update(['monto_albaran' => '100.00']);
         $this->get($url)->assertOk()->assertDontSeeText('Pedir la nota de devolución a Cliente ficticio PPQ');
         $doc->albaran->update(['monto_albaran' => '98.95']);
@@ -492,7 +492,7 @@ class PpqAvisosAlbaranTest extends TestCase
     public function test_explica_los_entregados_que_no_se_pueden_seleccionar(): void
     {
         $this->ccf();
-        $enOtroLote = $this->ccf();   // como el CCF 200: sin presentar, pero su item sigue en un lote vigente
+        $enOtroLote = $this->ccf();   // sin presentar, pero su item sigue en un lote vigente
         $lote = PpqLote::create(['referencia' => 'Lote viejo', 'fecha' => today(), 'estado' => 'borrador', 'cliente_id' => $this->cliente->id]);
         $lote->items()->create(['tipo_dte' => '03', 'dte_id' => $enOtroLote->dte_id, 'numero_control' => $enOtroLote->numero_control, 'monto_dte' => '100.00']);
         $historico = $this->ccf();
