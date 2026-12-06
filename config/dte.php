@@ -451,8 +451,8 @@ return [
     | (manual o desde una Lista de Empaque). El usuario puede cambiarlos en el
     | editor antes de generar (sección "Datos aduaneros"); NO se reasignan a FEX
     | ya existentes. Códigos oficiales verificados en catalogos_mh:
-    |   - recinto_fiscal:  CAT-027 (01 = Terrestre San Bartolo; confirmado con FEX #130 y
-    |     #143 aceptadas realmente por el MH. 08 = Terrestre Anguiatú sigue siendo una
+    |   - recinto_fiscal:  CAT-027 (01 = Terrestre San Bartolo; confirmado con FEX
+    |     aceptadas realmente por el MH. 08 = Terrestre Anguiatú sigue siendo una
     |     opción VÁLIDA del catálogo, solo dejó de ser el valor por defecto)
     |   - tipo_regimen:    CAT-033 (EX-1 = Exportación Definitiva)
     |   - regimen:         CAT-028 (1000.000 = Exportación Definitiva, Régimen Común)

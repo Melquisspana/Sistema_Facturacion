@@ -20,7 +20,7 @@ class ImportadorSalas
         'nombre_de_sucursal' => 'nombre',
         'sucursal' => 'nombre',
         'nombre' => 'nombre',
-        // Código de sala de 4 dígitos de Calleja (0230). Opcional.
+        // Código de sala de 4 dígitos de Calleja (0930). Opcional.
         'codigo' => 'codigo',
         'codigo_de_sala' => 'codigo',
         'codigo_sala' => 'codigo',

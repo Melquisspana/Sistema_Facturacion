@@ -69,8 +69,8 @@ class ExportacionItem extends Model
      * (N = unidades por caja del snapshot). Si no hay unidades por caja, se omite
      * el sufijo. Ej.: "Caja de alfajor / Alfajor cookie - 144 units".
      *
-     * NO REPITE EL SUFIJO. En el catálogo real los 48 productos ya traen el número
-     * de unidades dentro de `nombre_en` («Cashew seed baked - 216 units»), así que
+     * NO REPITE EL SUFIJO. En el catálogo los productos ya traen el número de
+     * unidades dentro de `nombre_en` («Example product 1 - 216 units»), así que
      * añadirlo sin mirar producía líneas de factura como «… - 216 units - 216
      * units». Nunca reventó porque hasta hoy ninguna lista llegó a facturarse, pero
      * habría salido impreso en la primera FEX real.
