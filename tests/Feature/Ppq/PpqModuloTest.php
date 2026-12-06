@@ -939,13 +939,13 @@ class PpqModuloTest extends TestCase
         Dte::create([
             'establecimiento_id' => Establecimiento::firstOrFail()->id, 'tipo_dte' => '03', 'estado' => 'aceptado',
             'cliente_id' => $this->calleja()->id, 'cliente_sucursal_id' => $sucursal->id,
-            'numero_orden_compra' => '26060218001234', 'fecha_emision' => now(),
+            'numero_orden_compra' => '26060918001234', 'fecha_emision' => now(),
             'hora_emision' => now()->format('H:i:s'), 'total_pagar' => 50.0,
         ]);
 
         $resolver = app(SalaResolver::class);
         // Solo con la OC (como llega un CCF de Gmail) ya resuelve el nombre comercial.
-        $this->assertSame('Sala de prueba Centro', $resolver->nombre('26060218001234'));
+        $this->assertSame('Sala de prueba Centro', $resolver->nombre('26060918001234'));
         $this->assertNull($resolver->nombre('99999999999')); // OC desconocida
     }
 
