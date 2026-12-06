@@ -216,9 +216,9 @@ class CatalogoMhVigenteCabanasTest extends TestCase
         $this->invertirCabanasComoAntesDelHotfix();
 
         $salas = [
-            '0959' => $this->salaComoEnProduccion('Sala de prueba Ilobasco II', 'Ilobasco'),
-            '0914' => $this->salaComoEnProduccion('Sala de prueba Ilobasco', 'Ilobasco'),
-            '0920' => $this->salaComoEnProduccion('Sala de prueba Sensuntepeque', 'Sensuntepeque'),
+            '0959' => $this->salaComoEnProduccion('Sala de prueba Norte', 'Ilobasco'),
+            '0914' => $this->salaComoEnProduccion('Sala de prueba Sur', 'Ilobasco'),
+            '0920' => $this->salaComoEnProduccion('Sala de prueba Oriente', 'Sensuntepeque'),
         ];
 
         $identidadAntes = collect($salas)->map(

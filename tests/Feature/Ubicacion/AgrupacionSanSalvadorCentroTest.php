@@ -315,7 +315,7 @@ class AgrupacionSanSalvadorCentroTest extends TestCase
     // ---------------------------------------------------------------------
 
     /**
-     * Réplica de una sala productiva («Sala de prueba Ciudad Delgado») que ya apunta a
+     * Réplica de una sala productiva («Sala de prueba Centro») que ya apunta a
      * las entidades correctas (`municipios` y `distritos` de Ciudad Delgado). La
      * corrección actúa sobre el CÓDIGO del catálogo referenciado, no sobre la sala: la
      * fila no se reasigna ni por nombre ni de ninguna otra forma.
@@ -324,7 +324,7 @@ class AgrupacionSanSalvadorCentroTest extends TestCase
     {
         $this->agruparEnElEsteComoAntesDelHotfix();
 
-        $sala = $this->salaComoEnProduccion('Sala de prueba Ciudad Delgado', 'Ciudad Delgado');
+        $sala = $this->salaComoEnProduccion('Sala de prueba Centro', 'Ciudad Delgado');
         $identidadAntes = $sala->only(['id', 'nombre', 'departamento_id', 'municipio_id', 'distrito_id']);
 
         $this->correrMigracion();
