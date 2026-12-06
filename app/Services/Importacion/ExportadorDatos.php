@@ -63,8 +63,8 @@ class ExportadorDatos
     {
         return $this->aCsv([
             ['No.', 'Nombre comercial', 'Código de sala', 'Dirección', 'Distrito', 'Municipio', 'Departamento', 'Requiere orden compra'],
-            ['1', 'Súper Selectos Escalón', '0230', 'Col. Escalón, Calle 1', 'Centro', 'San Salvador', 'San Salvador', 'No'],
-            ['2', 'Súper Selectos Soyapango', '0231', 'Av. Roosevelt', 'Norte', 'Soyapango', 'San Salvador', ''],
+            ['1', 'Sala de ejemplo Norte', '9001', 'Calle de ejemplo 1', 'Santa Tecla', 'La Libertad Sur', 'La Libertad', 'No'],
+            ['2', 'Sala de ejemplo Sur', '9002', 'Avenida de ejemplo 2', 'Soyapango', 'San Salvador Este', 'San Salvador', ''],
         ]);
     }
 
@@ -73,8 +73,8 @@ class ExportadorDatos
     {
         return $this->aCsv([
             ['Código interno', 'Código de barra', 'Descripción de producto', 'Factor de empaque', 'Fecha de inicio', 'Costo nuevo / unidad libra / precio'],
-            ['79873', '7412201700031', 'CANILLITAS', 'BOLSA', '2026-01-01', '1.0500'],
-            ['106753', '7412201700079', 'COCO RALLADO', 'BOLSA', '', '1.0000'],
+            ['EJ-0001', '2000000001001', 'Producto de ejemplo 1', 'BOLSA', '2026-01-01', '1.1000'],
+            ['EJ-0002', '2000000001002', 'Producto de ejemplo 2', 'BOLSA', '', '1.2000'],
         ]);
     }
 
