@@ -105,6 +105,17 @@ class ImportadorProductosPrecios
                 $producto->activo = true;
                 $producto->precio_unitario = $precio; // general solo al crear
             }
+
+            // La búsqueda de arriba no ve los eliminados, pero los índices únicos de la base
+            // sí: un código que ya tiene otro producto deja la fila con error (antes la
+            // importación entera fallaba). Un eliminado nunca se recupera ni se pisa acá.
+            $choque = Producto::avisoCodigoOcupado('codigo', $producto->codigo, $producto->id)
+                ?? Producto::avisoCodigoOcupado('codigo_barra', $producto->codigo_barra, $producto->id);
+            if ($choque !== null) {
+                $resultado->error($numero, $etiqueta, $choque);
+
+                continue;
+            }
             $producto->save();
 
             // Precio especial del cliente (sin duplicar el activo). Conserva el
