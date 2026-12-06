@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 /**
- * El producto base de exportación («Maní dulce»): sus nombres, su categoría y el
+ * El producto base de exportación («Alfajor»): sus nombres, su categoría y el
  * alta de presentaciones nuevas. Las presentaciones existentes se editan en
  * {@see ExportacionProductoController}.
  */

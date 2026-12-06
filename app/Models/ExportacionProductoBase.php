@@ -10,7 +10,7 @@ use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
 /**
- * El dulce, independiente de cómo se empaca: «Maní dulce». Sus presentaciones
+ * El dulce, independiente de cómo se empaca: «Alfajor». Sus presentaciones
  * (144 u en 12×12, 216 u en 12×18…) son {@see ExportacionProducto}, y es ahí
  * donde cuelgan los precios de cliente y los items de las listas.
  *
