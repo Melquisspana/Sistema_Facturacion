@@ -371,9 +371,9 @@ class FlujoUnicoRutasTest extends TestCase
         $coinciden($viaje, false, 'Facturado sin entregar');
 
         // El albarán de avería no entrega; el de entrega del supermercado, sí.
-        PpqAlbaran::create(['numero_albaran' => 'AC02/0232/00/1111', 'dte_id' => $dte->id, 'monto_albaran' => 50, 'fecha_albaran' => '2026-11-10', 'origen' => 'gmail']);
+        PpqAlbaran::create(['numero_albaran' => 'AC02/0932/00/1111', 'dte_id' => $dte->id, 'monto_albaran' => 50, 'fecha_albaran' => '2026-11-10', 'origen' => 'gmail']);
         $coinciden($viaje, false, 'Con albarán de avería');
-        PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/2222', 'dte_id' => $dte->id, 'monto_albaran' => 50, 'fecha_albaran' => '2026-11-10', 'origen' => 'gmail']);
+        PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/2222', 'dte_id' => $dte->id, 'monto_albaran' => 50, 'fecha_albaran' => '2026-11-10', 'origen' => 'gmail']);
         $coinciden($viaje, true, 'Con albarán de entrega');
 
         // Un CCF de la zona que se anotó en el viaje sin ser de sus pedidos también lo deja abierto.

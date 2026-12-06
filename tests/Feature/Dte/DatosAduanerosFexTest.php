@@ -23,9 +23,9 @@ use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
 /**
- * Sección A del ticket "FEX #131": datos aduaneros editables en borrador,
- * bloqueados fuera de borrador, y San Bartolo como recinto fiscal por defecto
- * de una FEX nueva (manual o desde Lista de Empaque). NO toca la FEX #131 real:
+ * Sección A del ticket de presentación de la FEX: datos aduaneros editables en
+ * borrador, bloqueados fuera de borrador, y San Bartolo como recinto fiscal por defecto
+ * de una FEX nueva (manual o desde Lista de Empaque). NO toca ninguna FEX real:
  * usa exclusivamente la base de datos de pruebas (sqlite en memoria).
  */
 class DatosAduanerosFexTest extends TestCase

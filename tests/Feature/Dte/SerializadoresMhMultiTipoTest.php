@@ -98,10 +98,10 @@ class SerializadoresMhMultiTipoTest extends TestCase
 
         $this->assertNull($oficial['receptor']);                 // consumidor final
         $this->assertSame(13.0, $oficial['resumen']['totalIva']); // IVA incluido
-        // Regresión: el distrito del emisor no debe perderse al serializar (bug DTE #125).
+        // Regresión: el distrito del emisor no debe perderse al serializar (bug visto en producción).
         $this->assertSame('05', $oficial['emisor']['direccion']['distrito']);
         // Regresión: ventaGravada/totalGravada deben ser BRUTOS (con IVA incluido), no la
-        // base neta interna (bug real DTE #126, rechazo MH código 003 "cálculo de total
+        // base neta interna (bug real: rechazo MH código 003 "cálculo de total
         // por ítem erróneo"). lineaGravada()/resumenCcf(): neto 100.00 + IVA 13.00 = 113.00.
         $this->assertSame(113.0, $oficial['cuerpoDocumento'][0]['ventaGravada']);
         $this->assertSame(113.0, $oficial['resumen']['totalGravada']);
@@ -112,9 +112,9 @@ class SerializadoresMhMultiTipoTest extends TestCase
         $this->assertTrue($res['valido'], 'Errores: '.implode(' | ', $res['errores']));
     }
 
-    public function test_factura_reproduce_caso_real_dte126_rechazado_por_mh(): void
+    public function test_factura_reproduce_caso_real_rechazado_por_mh_codigo_003(): void
     {
-        // Caso real: DTE #126, 10 × 1.05 (IVA incluido), sin descuento. MH rechazó
+        // Caso real: una factura de 10 × 1.05 (IVA incluido), sin descuento. MH rechazó
         // con código 003 "cuerpoDocumento.item.1: El calculo de total por item es erroneo"
         // porque ventaGravada llevaba la base neta (9.29) en vez del bruto (10.50).
         $linea = new LineaDteData(
@@ -373,7 +373,7 @@ class SerializadoresMhMultiTipoTest extends TestCase
         $oficial = app(SerializadorExportacionMh::class)->serializar($salida);
         $res = app(DteSchemaValidator::class)->validar($oficial, TipoDte::FacturaExportacion);
 
-        // Regresión: el distrito del emisor no debe perderse al serializar (bug FEX #128,
+        // Regresión: el distrito del emisor no debe perderse al serializar (bug visto en una FEX:
         // SerializadorExportacionMh hardcodeaba 'distrito' => '' en vez de leer $e->distrito).
         $this->assertSame('05', $oficial['emisor']['direccion']['distrito']);
         $this->assertNotNull($oficial['emisor']['direccion']['distrito']);
@@ -389,7 +389,7 @@ class SerializadoresMhMultiTipoTest extends TestCase
         $this->assertSame(100.0, $oficial['resumen']['totalGravada']); // venta de exportación
         $this->assertSame(100.0, $oficial['resumen']['montoTotalOperacion']);
         $this->assertSame(100.0, $oficial['resumen']['totalPagar']);
-        // Regresión: el tributo de exportación (C3, IVA 0%) no debe faltar (bug FEX #129,
+        // Regresión: el tributo de exportación (C3, IVA 0%) no debe faltar (bug visto en una FEX:
         // rechazo real MH código 005 "[cuerpoDocumento.1.tributos] DEBE PROPORCIONAR UN VALOR").
         $this->assertSame(['C3'], $oficial['cuerpoDocumento'][0]['tributos']);
         $this->assertCount(1, $oficial['resumen']['tributos']);
@@ -400,13 +400,13 @@ class SerializadoresMhMultiTipoTest extends TestCase
     }
 
     /**
-     * Reconstrucción EN MEMORIA equivalente al caso real de la FEX #129 rechazada por MH
+     * Reconstrucción EN MEMORIA equivalente a una FEX real rechazada por MH
      * (código 005, "[cuerpoDocumento.1.tributos] DEBE PROPORCIONAR UN VALOR"): mismos datos
-     * que #128 (10 × 1.05, cliente Piloto Exportación USA, sin descuento). No toca el DTE
-     * #129 real ni su JSON/JWS en disco: solo verifica que, con el fix del tributo C3, un
+     * que la del distrito (10 × 1.05, cliente Piloto Exportación USA, sin descuento). No toca
+     * ningún DTE real ni su JSON/JWS en disco: solo verifica que, con el fix del tributo C3, un
      * documento con los mismos datos serializaría con el arreglo de tributos correcto.
      */
-    public function test_exportacion_reproduce_caso_real_dte129_rechazado_por_mh_codigo_005(): void
+    public function test_exportacion_reproduce_caso_real_rechazado_por_mh_codigo_005(): void
     {
         CatalogoMh::insert([
             ['cat' => '019', 'codigo' => '46900', 'valor' => 'Venta al por mayor de una variedad de artículos sin especialización'],
@@ -466,12 +466,12 @@ class SerializadoresMhMultiTipoTest extends TestCase
     }
 
     /**
-     * Reconstrucción EN MEMORIA equivalente al caso real de la FEX #128 (10 × 1.05,
-     * cliente Piloto Exportación USA, sin descuento). No toca el DTE #128 real ni su
-     * JSON en disco: solo verifica que, con el fix del distrito, un documento con los
+     * Reconstrucción EN MEMORIA equivalente a una FEX real que perdió el distrito del emisor
+     * (10 × 1.05, cliente Piloto Exportación USA, sin descuento). No toca ningún DTE
+     * real ni su JSON en disco: solo verifica que, con el fix del distrito, un documento con los
      * mismos datos serializaría correctamente.
      */
-    public function test_exportacion_reproduce_caso_real_dte128_con_distrito_correcto(): void
+    public function test_exportacion_reproduce_caso_real_con_distrito_correcto(): void
     {
         CatalogoMh::insert([
             ['cat' => '019', 'codigo' => '46900', 'valor' => 'Venta al por mayor de una variedad de artículos sin especialización'],

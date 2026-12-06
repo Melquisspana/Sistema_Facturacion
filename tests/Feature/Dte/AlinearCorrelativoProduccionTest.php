@@ -14,7 +14,7 @@ use Tests\TestCase;
 /**
  * Comando dte:alinear-correlativo-produccion. Alinea SOLO el contador de producción
  * (CCF 03, ambiente 01, serie M001P001). Dry-run por defecto; aplicar exige --aplicar
- * + frase exacta. Nunca toca ambiente 00, documentos DTE ni el CCF 1078.
+ * + frase exacta. Nunca toca ambiente 00 ni documentos DTE (tampoco el CCF ya aceptado).
  */
 class AlinearCorrelativoProduccionTest extends TestCase
 {
@@ -52,7 +52,7 @@ class AlinearCorrelativoProduccionTest extends TestCase
         ]);
     }
 
-    /** CCF 1078 real aceptado (documento) — debe quedar intacto. */
+    /** CCF de producción ya aceptado (documento) — debe quedar intacto. */
     private function ccf1078(): Dte
     {
         return Dte::create([

@@ -139,7 +139,7 @@ class BackfillExportacionesTest extends TestCase
     public function test_vincular_una_segunda_factura_no_mueve_la_columna_historica(): void
     {
         $cliente = Cliente::factory()->exportacion()->create();
-        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $primera = $this->fex($cliente, 'DTE-11-M001P002-000000000000001');
         $segunda = $this->fex($cliente, 'DTE-11-M001P002-000000000000002');
 
@@ -214,7 +214,7 @@ class BackfillExportacionesTest extends TestCase
     public function test_una_lista_congelada_no_se_puede_mutar_por_ninguna_via(): void
     {
         $cliente = Cliente::factory()->exportacion()->create();
-        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $fex = $this->fex($cliente, 'DTE-11-M001P002-000000000000001');
         $lista = $this->congelada($perfil);
         $usuario = $this->usuario();
@@ -362,7 +362,7 @@ class BackfillExportacionesTest extends TestCase
     public function test_clasificar_como_finalizada_con_factura_cierra_la_lista(): void
     {
         $cliente = Cliente::factory()->exportacion()->create();
-        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $fex = $this->fex($cliente, 'DTE-11-M001P002-000000000000001');
         $lista = $this->congelada($perfil);
         $lista->dtes()->attach($fex->id, ['principal' => true]);
@@ -401,7 +401,7 @@ class BackfillExportacionesTest extends TestCase
             'activo' => true,
         ]));
 
-        $perfiles = collect(['CAROLINAS', 'DIAMOND ROCKS', 'SOLFI', 'CUSCATLAN', 'PILOTO'])
+        $perfiles = collect(['CLIENTE ALFA', 'CLIENTE BETA', 'CLIENTE GAMA', 'DISTRIBUIDORA DELTA', 'PILOTO'])
             ->map(function (string $nombre) {
                 $cliente = Cliente::factory()->exportacion()->create(['nombre' => $nombre]);
 
@@ -440,7 +440,7 @@ class BackfillExportacionesTest extends TestCase
     public function test_el_pivote_impide_vincular_dos_veces_la_misma_factura(): void
     {
         $cliente = Cliente::factory()->exportacion()->create();
-        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $fex = $this->fex($cliente, 'DTE-11-M001P002-000000000000001');
         $lista = $this->listaHistorica(['exportacion_cliente_id' => $perfil->id]);
 
@@ -461,7 +461,7 @@ class BackfillExportacionesTest extends TestCase
         $cliente = Cliente::factory()->exportacion()->create();
         $perfil = ExportacionCliente::create([
             'cliente_id' => $cliente->id,
-            'nombre' => 'CAROLINAS',
+            'nombre' => 'CLIENTE ALFA',
             'fda_reg_number' => '00000000001',
             'fda_requiere_revision' => true,
             'activo' => true,

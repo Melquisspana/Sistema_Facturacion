@@ -9,17 +9,16 @@ use App\Models\Cliente;
 use App\Models\ClienteSucursal;
 use App\Models\Correlativo;
 use App\Models\Dte;
-use App\Models\Empresa;
 use App\Models\Establecimiento;
 use App\Models\Producto;
 use App\Models\PuntoVenta;
 use App\Models\User;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteGeneracionService;
-use Database\Seeders\CatalogosMhSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
 /**
@@ -28,7 +27,7 @@ use Tests\TestCase;
  */
 class DteListadoTest extends TestCase
 {
-    use \Tests\Concerns\PreparaEmisorDte;
+    use PreparaEmisorDte;
     use RefreshDatabase;
 
     private DteBorradorService $borradores;
@@ -278,12 +277,12 @@ class DteListadoTest extends TestCase
     {
         $emisor = $this->emisor();
         $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Calleja, S.A. de C.V.']);
-        $sucursal = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Súper Selectos Atiquizaya']);
+        $sucursal = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Sala de prueba Oriente']);
         $this->ccfBorrador($emisor, $cliente, ['cliente_sucursal_id' => $sucursal->id]);
 
         $this->ver()->assertOk()
             ->assertSee('Calleja, S.A. de C.V.')
-            ->assertSee('Súper Selectos Atiquizaya');
+            ->assertSee('Sala de prueba Oriente');
     }
 
     public function test_consumidor_final_sin_cliente_se_muestra(): void

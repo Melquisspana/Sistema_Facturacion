@@ -191,8 +191,8 @@ class OrdenCompraFormaAvisoTest extends TestCase
 
     public function test_orden_de_otra_sala_avisa(): void
     {
-        // La orden trae la sala 0025 y la factura va para la 0250 (un 0 de más al copiarla).
-        $dte = $this->borrador(HoraNegocio::hoy()->format('ym').'00250004665', codigoSala: '0250');
+        // La orden trae la sala 0025 y la factura va para la 0950.
+        $dte = $this->borrador(HoraNegocio::hoy()->format('ym').'00250004665', codigoSala: '0950');
 
         $this->actingAs($this->usuario('facturacion'))
             ->post(route('facturacion.generar', $dte))
@@ -243,8 +243,8 @@ class OrdenCompraFormaAvisoTest extends TestCase
 
     public function test_auditoria_lista_el_ccf_cuya_orden_es_de_otra_sala(): void
     {
-        // Forma bien, pero la orden trae la sala 0025 y el CCF fue a la 0250.
-        $otraSala = $this->borrador(HoraNegocio::hoy()->format('ym').'00250004665', codigoSala: '0250');
+        // Forma bien, pero la orden trae la sala 0025 y el CCF fue a la 0950.
+        $otraSala = $this->borrador(HoraNegocio::hoy()->format('ym').'00250004665', codigoSala: '0950');
         $suSala = $this->borrador($this->ordenValida(), codigoSala: '0123');
         $otraSala->forceFill(['estado' => EstadoDte::Generado->value, 'numero_interno' => 'INT-OTRA-SALA'])->saveQuietly();
         $suSala->forceFill(['estado' => EstadoDte::Generado->value, 'numero_interno' => 'INT-SU-SALA'])->saveQuietly();
@@ -284,11 +284,11 @@ class OrdenCompraFormaAvisoTest extends TestCase
         };
         $otraSala = HoraNegocio::hoy()->format('ym').'00250004665';
 
-        $emitir($otraSala, '0250', 'INT-1');
+        $emitir($otraSala, '0950', 'INT-1');
         $conUno = $contar();
 
-        $emitir($otraSala, '0250', 'INT-2');
-        $emitir($otraSala, '0250', 'INT-3');
+        $emitir($otraSala, '0950', 'INT-2');
+        $emitir($otraSala, '0950', 'INT-3');
         $emitir($this->ordenValida(), '0123', 'INT-4');
         $emitir($this->ordenValida(), '0123', 'INT-5');
         $conCinco = $contar();

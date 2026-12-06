@@ -22,9 +22,9 @@ use Tests\TestCase;
 
 /**
  * Guarda de EVIDENCIA (config dte.invalidacion.protegidos_numero_control /
- * protegidos_codigo_generacion): documentos marcados como evidencia (p.ej. el cierre
- * de la fase de pruebas P002 en APITEST: DTE #139/#140/#142/#143) NUNCA deben poder
- * invalidarse, ni mock ni real, sin excepción ni flag de override.
+ * protegidos_codigo_generacion): documentos marcados como evidencia (p.ej. los del cierre
+ * de la fase de pruebas P002 en APITEST) NUNCA deben poder invalidarse, ni mock ni
+ * real, sin excepción ni flag de override.
  */
 class DteInvalidacionProteccionEvidenciaTest extends TestCase
 {
@@ -44,7 +44,7 @@ class DteInvalidacionProteccionEvidenciaTest extends TestCase
         config()->set('dte.invalidacion.real_confirmation', true);
         // Arranca sin nada protegido; cada test que necesita protección la fija
         // explícitamente. Evita que el .env real de la máquina (que en APITEST sí
-        // protege #139/#140/#142/#143) contamine los tests "no protegido".
+        // protege los documentos de evidencia) contamine los tests "no protegido".
         config()->set('dte.invalidacion.protegidos_numero_control', []);
         config()->set('dte.invalidacion.protegidos_codigo_generacion', []);
         config()->set('dte.firma.enabled', true);
@@ -230,12 +230,12 @@ class DteInvalidacionProteccionEvidenciaTest extends TestCase
         }
     }
 
-    // ---------- 4) La protección distingue AMBIENTE (caso real #139 apitest vs #145 producción) ----------
+    // ---------- 4) La protección distingue AMBIENTE (caso real: evidencia apitest vs CCF de producción) ----------
 
     /**
      * Mismo número de control que {@see NC_NUMERO_CONTROL}, pero un CCF de PRODUCCIÓN
-     * (ambiente 01) — reproduce el caso real: el DTE #145 (CCF, ambiente 01) comparte
-     * numero_control con el DTE #139 (evidencia APITEST, ambiente 00).
+     * (ambiente 01) — reproduce el caso real: un CCF de producción (ambiente 01) comparte
+     * numero_control con un documento de evidencia APITEST (ambiente 00).
      */
     private function ccfAceptadaProduccion(): Dte
     {
@@ -279,8 +279,8 @@ class DteInvalidacionProteccionEvidenciaTest extends TestCase
 
     public function test_mismo_numero_control_en_ambiente_01_no_queda_protegido(): void
     {
-        // El caso real #145: comparte numero_control con la evidencia APITEST (#139,
-        // ambiente 00), pero es un DTE de PRODUCCIÓN (ambiente 01) — NO debe bloquearse.
+        // El caso real: comparte numero_control con la evidencia APITEST
+        // (ambiente 00), pero es un DTE de PRODUCCIÓN (ambiente 01) — NO debe bloquearse.
         $this->protegerPorNumeroControl();
         $produccion = $this->ccfAceptadaProduccion(); // ambiente 01, mismo numero_control
 

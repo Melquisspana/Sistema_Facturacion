@@ -10,6 +10,7 @@ use App\Models\ExportacionCliente;
 use App\Models\User;
 use App\Services\Exportaciones\CrearFexDesdeExportacionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\PreparaEmisorDte;
@@ -48,7 +49,7 @@ class ExportacionClienteFuenteDeVerdadTest extends TestCase
     {
         $clienteDte = Cliente::factory()->exportacion()->create(['nombre' => 'IMPORTADOR NORTE LLC']);
         $clienteExpo = ExportacionCliente::create([
-            'cliente_id' => $clienteDte->id, 'nombre' => 'alias interno carolinas',
+            'cliente_id' => $clienteDte->id, 'nombre' => 'alias interno cliente alfa',
             'direccion' => $clienteDte->direccion, 'activo' => true,
         ]);
 
@@ -62,14 +63,14 @@ class ExportacionClienteFuenteDeVerdadTest extends TestCase
             ->assertOk()
             ->assertSee('IMPORTADOR NORTE LLC')
             ->assertSee('Exportación')
-            ->assertDontSee('alias interno carolinas');
+            ->assertDontSee('alias interno cliente alfa');
     }
 
     public function test_direccion_fiscal_se_muestra_desde_el_cliente_maestro(): void
     {
         $clienteDte = Cliente::factory()->exportacion()->create(['direccion' => '100 Main St. Springfield, MD 20000 EEUU']);
         $clienteExpo = ExportacionCliente::create([
-            'cliente_id' => $clienteDte->id, 'nombre' => 'CAROLINAS', 'direccion' => null, 'activo' => true,
+            'cliente_id' => $clienteDte->id, 'nombre' => 'CLIENTE ALFA', 'direccion' => null, 'activo' => true,
         ]);
 
         $this->assertSame('100 Main St. Springfield, MD 20000 EEUU', $clienteExpo->direccionFiscal());
@@ -154,16 +155,16 @@ class ExportacionClienteFuenteDeVerdadTest extends TestCase
         $this->assertSame('DIRECCION ORIGINAL', $lista->cliente_direccion);
     }
 
-    // ---------- 7: documento provisional de Diamond Rocks sigue bloqueando FEX ----------
+    // ---------- 7: documento provisional de CLIENTE BETA sigue bloqueando FEX ----------
 
     public function test_documento_provisional_bloquea_fex_y_se_advierte_en_la_interfaz(): void
     {
         $this->seedCatalogosDte();
         $this->crearEmisorDte();
 
-        $diamond = Cliente::factory()->exportacion()->create(['num_documento' => Cliente::DOCUMENTO_PROVISIONAL]);
+        $clienteBeta = Cliente::factory()->exportacion()->create(['num_documento' => Cliente::DOCUMENTO_PROVISIONAL]);
         $clienteExpo = ExportacionCliente::create([
-            'cliente_id' => $diamond->id, 'nombre' => 'IMPORTADOR ESTE INC.', 'activo' => true,
+            'cliente_id' => $clienteBeta->id, 'nombre' => 'IMPORTADOR ESTE INC.', 'activo' => true,
         ]);
         $lista = Exportacion::create([
             'exportacion_cliente_id' => $clienteExpo->id, 'cliente_nombre' => $clienteExpo->nombre,
@@ -178,7 +179,7 @@ class ExportacionClienteFuenteDeVerdadTest extends TestCase
 
         $this->assertTrue($clienteExpo->tieneDocumentoFiscalProvisional());
 
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->expectException(ValidationException::class);
         try {
             app(CrearFexDesdeExportacionService::class)->crear($lista->fresh());
         } finally {
@@ -188,13 +189,13 @@ class ExportacionClienteFuenteDeVerdadTest extends TestCase
 
     public function test_documento_provisional_se_advierte_visiblemente_en_clientes_y_precios(): void
     {
-        $diamond = Cliente::factory()->exportacion()->create(['num_documento' => Cliente::DOCUMENTO_PROVISIONAL]);
+        $clienteBeta = Cliente::factory()->exportacion()->create(['num_documento' => Cliente::DOCUMENTO_PROVISIONAL]);
         $clienteExpo = ExportacionCliente::create([
-            'cliente_id' => $diamond->id, 'nombre' => 'IMPORTADOR ESTE INC.', 'activo' => true,
+            'cliente_id' => $clienteBeta->id, 'nombre' => 'IMPORTADOR ESTE INC.', 'activo' => true,
         ]);
 
         $this->actingAs($this->usuario())
-            ->get(route('clientes.show', $diamond))
+            ->get(route('clientes.show', $clienteBeta))
             ->assertOk()
             ->assertSee('Documento fiscal provisional')
             ->assertSee('no se le puede facturar');

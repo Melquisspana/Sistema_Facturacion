@@ -28,7 +28,7 @@ use Tests\TestCase;
 /**
  * HOTFIX CAT-013 — Ciudad Delgado y Cuscatancingo pertenecen a SAN SALVADOR CENTRO.
  *
- * Auditoría del DTE técnico 353 (Súper Selectos Ciudad Delgado): Hacienda lo rechazó con
+ * Auditoría de un DTE técnico a una sala de Ciudad Delgado: Hacienda lo rechazó con
  * «[receptor.direccion.distrito] VALOR NO ES PERMITIDO» porque salió con el trío
  * 06/22/19. El distrito era correcto (CAT-008 19 = CIUDAD DELGADO); la agrupación no
  * (CAT-013 22 = SAN SALVADOR ESTE, cuando le toca 23 = SAN SALVADOR CENTRO). El trío
@@ -311,11 +311,11 @@ class AgrupacionSanSalvadorCentroTest extends TestCase
     }
 
     // ---------------------------------------------------------------------
-    // 5. La sala 173 queda coherente SIN cambiar de identidad
+    // 5. La sala de Ciudad Delgado queda coherente SIN cambiar de identidad
     // ---------------------------------------------------------------------
 
     /**
-     * Réplica de la sala productiva 173 «Súper Selectos Ciudad Delgado», que ya apunta a
+     * Réplica de una sala productiva («Sala de prueba Ciudad Delgado») que ya apunta a
      * las entidades correctas (`municipios` y `distritos` de Ciudad Delgado). La
      * corrección actúa sobre el CÓDIGO del catálogo referenciado, no sobre la sala: la
      * fila no se reasigna ni por nombre ni de ninguna otra forma.
@@ -324,7 +324,7 @@ class AgrupacionSanSalvadorCentroTest extends TestCase
     {
         $this->agruparEnElEsteComoAntesDelHotfix();
 
-        $sala = $this->salaComoEnProduccion('Súper Selectos Ciudad Delgado', 'Ciudad Delgado');
+        $sala = $this->salaComoEnProduccion('Sala de prueba Ciudad Delgado', 'Ciudad Delgado');
         $identidadAntes = $sala->only(['id', 'nombre', 'departamento_id', 'municipio_id', 'distrito_id']);
 
         $this->correrMigracion();
@@ -431,7 +431,7 @@ class AgrupacionSanSalvadorCentroTest extends TestCase
     }
 
     /**
-     * Sala con la MISMA forma que la productiva 173: apunta a la fila de `municipios`
+     * Sala con la MISMA forma que la productiva: apunta a la fila de `municipios`
      * cuyo `nombre` es el del distrito (herencia de la reforma 2024) y al distrito
      * homónimo.
      */

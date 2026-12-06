@@ -120,7 +120,7 @@ class ProductosExportacionGestionTest extends TestCase
         $producto = $this->producto(['precio_caja' => 100.00]);
 
         $clienteDte = Cliente::factory()->exportacion()->create(['nombre' => 'IMPORTADOR NORTE LLC']);
-        $perfil = ExportacionCliente::create(['cliente_id' => $clienteDte->id, 'nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['cliente_id' => $clienteDte->id, 'nombre' => 'CLIENTE ALFA', 'activo' => true]);
         ExportacionClienteProducto::create([
             'exportacion_cliente_id' => $perfil->id,
             'exportacion_producto_id' => $producto->id,
@@ -140,7 +140,7 @@ class ProductosExportacionGestionTest extends TestCase
     public function test_no_se_puede_borrar_un_producto_con_precios_de_cliente(): void
     {
         $producto = $this->producto();
-        $perfil = ExportacionCliente::create(['nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $asignacion = ExportacionClienteProducto::create([
             'exportacion_cliente_id' => $perfil->id,
             'exportacion_producto_id' => $producto->id,
@@ -185,7 +185,7 @@ class ProductosExportacionGestionTest extends TestCase
     public function test_archivar_conserva_el_historico_y_lo_saca_de_las_listas_nuevas(): void
     {
         $producto = $this->producto(['nombre_es' => 'PRODUCTO A ARCHIVAR']);
-        $perfil = ExportacionCliente::create(['nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $asignacion = ExportacionClienteProducto::create([
             'exportacion_cliente_id' => $perfil->id,
             'exportacion_producto_id' => $producto->id,

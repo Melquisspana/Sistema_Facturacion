@@ -28,7 +28,7 @@ use Tests\TestCase;
  * SALDO ACREDITABLE de un CCF frente a notas de crédito que ya no pueden llegar a
  * Hacienda.
  *
- * Nace del caso real CCF #145 / NC #150: la NC fue RECHAZADA por Hacienda
+ * Nace de un caso real (un CCF y su NC): la NC fue RECHAZADA por Hacienda
  * ("[resumen.montoTotalOperacion] CALCULO INCORRECTO") y archivada para sacarla de la
  * operación, pero sus líneas seguían consumiendo todo el saldo del CCF, dejando
  * imposible emitir la NC corregida.

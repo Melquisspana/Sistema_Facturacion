@@ -19,10 +19,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
 /**
- * Factura consumidor final (tipo 01) quedó VALIDADA en APITEST (DTE #127 aceptado
+ * Factura consumidor final (tipo 01) quedó VALIDADA en APITEST (una factura aceptada
  * por Hacienda real) y el guard temporal "en revisión" (guardia 0.05 de
  * DteController::firmarTransmitir) fue RETIRADO deliberadamente: Factura ahora sigue
  * EXACTAMENTE el mismo camino que CCF hacia producción, protegida únicamente por los
@@ -34,7 +35,7 @@ use Tests\TestCase;
  */
 class DteFacturaFirmarTransmitirBloqueadoTest extends TestCase
 {
-    use \Tests\Concerns\PreparaEmisorDte;
+    use PreparaEmisorDte;
     use RefreshDatabase;
 
     private Establecimiento $estab;

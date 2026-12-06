@@ -64,7 +64,7 @@ class ExportacionPrecioClienteTest extends TestCase
         return ExportacionCliente::create($extra + [
             'cliente_id' => $clienteDte->id,
             'nombre' => 'IMPORTADOR NORTE LLC',
-            'direccion' => '11235 SOMERSET, BELTSVILLE, MD 20705 EEUU',
+            'direccion' => '100 SAMPLE AVE, SPRINGFIELD, MD 20000 EEUU',
             'fda_reg_number' => '00000000001',
             'activo' => true,
         ]);

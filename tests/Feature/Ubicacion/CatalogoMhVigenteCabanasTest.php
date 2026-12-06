@@ -204,10 +204,10 @@ class CatalogoMhVigenteCabanasTest extends TestCase
     // ---------------------------------------------------------------------
 
     /**
-     * Réplica de las salas productivas 196, 218 (Ilobasco) y 224 (Sensuntepeque).
+     * Réplica de tres salas productivas: dos en Ilobasco y una en Sensuntepeque.
      *
-     * En producción apuntan a `municipios` 39 (Ilobasco) / 38 (Sensuntepeque) y a
-     * `distritos` 210 (Ilobasco) / 215 (Sensuntepeque). Acá se reproduce esa MISMA forma
+     * En producción apuntan a la fila de `municipios` y al distrito de su localidad
+     * (Ilobasco o Sensuntepeque). Acá se reproduce esa MISMA forma
      * —sala → fila de municipio homónima + distrito homónimo— porque es lo que decide el
      * resultado: la corrección actúa sobre el catálogo referenciado, no sobre la sala.
      */
@@ -216,9 +216,9 @@ class CatalogoMhVigenteCabanasTest extends TestCase
         $this->invertirCabanasComoAntesDelHotfix();
 
         $salas = [
-            '0059' => $this->salaComoEnProduccion('Súper Selectos Ilobasco II', 'Ilobasco'),
-            '0214' => $this->salaComoEnProduccion('Súper Selectos Ilobasco', 'Ilobasco'),
-            '0220' => $this->salaComoEnProduccion('Súper Selectos Sensuntepeque', 'Sensuntepeque'),
+            '0959' => $this->salaComoEnProduccion('Sala de prueba Ilobasco II', 'Ilobasco'),
+            '0914' => $this->salaComoEnProduccion('Sala de prueba Ilobasco', 'Ilobasco'),
+            '0920' => $this->salaComoEnProduccion('Sala de prueba Sensuntepeque', 'Sensuntepeque'),
         ];
 
         $identidadAntes = collect($salas)->map(
@@ -227,7 +227,7 @@ class CatalogoMhVigenteCabanasTest extends TestCase
 
         $this->correrMigracion();
 
-        $esperado = ['0059' => '11', '0214' => '11', '0220' => '10'];
+        $esperado = ['0959' => '11', '0914' => '11', '0920' => '10'];
 
         foreach ($salas as $codigo => $sala) {
             $sala->refresh();
