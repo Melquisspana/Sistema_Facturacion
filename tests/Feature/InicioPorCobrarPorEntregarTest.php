@@ -113,7 +113,7 @@ class InicioPorCobrarPorEntregarTest extends TestCase
     /** El albarán de entrega, enlazado en el seguimiento como lo deja Cobros. */
     private function conAlbaran(CobroDocumento $documento): void
     {
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/'.(6000 + $this->n), 'monto_albaran' => 100,
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/'.(6000 + $this->n), 'monto_albaran' => 100,
             'fecha_albaran' => '2026-11-11', 'origen' => 'gmail']);
         $documento->forceFill(['ppq_albaran_id' => $albaran->id])->save();
     }
