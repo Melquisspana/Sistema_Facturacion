@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\PersonalRuta;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -16,6 +17,14 @@ class SinInternetTest extends TestCase
         parent::setUp();
         Http::fake();
         config(['dte.contingencia.enabled' => true, 'dte.contingencia.url_local' => '']);
+    }
+
+    private function vendedor(): User
+    {
+        $vendedor = User::factory()->create(['activo' => true])->assignRole('vendedor');
+        PersonalRuta::create(['nombre' => 'Vendedor de prueba', 'user_id' => $vendedor->id]);
+
+        return $vendedor;
     }
 
     public function test_requires_authentication(): void
@@ -75,6 +84,23 @@ class SinInternetTest extends TestCase
             ->assertSee("{ scope: '/' }", false);
         config(['dte.contingencia.enabled' => false]);
         $this->get('/profile')->assertOk()->assertDontSee('navigator.serviceWorker.register(', false)
+            ->assertSee('registration.unregister()', false)->assertSee('cleanup().catch(', false);
+    }
+
+    public function test_vendor_screen_registers_only_when_enabled_and_logout_passes_through_cleanup(): void
+    {
+        $this->actingAs($this->vendedor());
+        $this->get(route('rutas.mi-salida.index'))->assertOk()
+            ->assertSee('navigator.serviceWorker.register(workerPath', false)
+            ->assertSee("const workerPath = '/sw-contingencia.js'", false)
+            ->assertSee("{ scope: '/' }", false)
+            // Su «Salir» (POST a /logout) pasa por la limpieza antes de mandarse.
+            ->assertSee('action="'.route('logout').'"', false)
+            ->assertSee("['/logout', '/logout-completo']", false)
+            ->assertSee('await cleanup()', false);
+        config(['dte.contingencia.enabled' => false]);
+        $this->get(route('rutas.mi-salida.index'))->assertOk()
+            ->assertDontSee('navigator.serviceWorker.register(', false)
             ->assertSee('registration.unregister()', false)->assertSee('cleanup().catch(', false);
     }
 
