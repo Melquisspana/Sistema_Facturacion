@@ -119,4 +119,14 @@ class User extends Authenticatable
     {
         return $this->hasRole(RolSistema::Jefatura->value);
     }
+
+    /**
+     * El aviso sin internet le muestra cómo entrar por la red del local, que es solo de la
+     * oficina (06/12/2026). El vendedor no la ve: es quien entra a «Clientes»
+     * (`rutas.pedidos.ver`) sin `rutas.ver`, el mismo criterio de rutas/clientes/index y show.
+     */
+    public function veRedDelLocal(): bool
+    {
+        return ! ($this->can('rutas.pedidos.ver') && ! $this->can('rutas.ver'));
+    }
 }

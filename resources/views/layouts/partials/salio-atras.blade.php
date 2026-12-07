@@ -1,6 +1,6 @@
 {{-- «Atrás» después de «Salir» (13/11/2026). Al salir, el navegador anota la hora en
-     localStorage ('dlg-salio'), que ven todas las pestañas: lo hacen el cierre de
-     layouts/partials/sw-contingencia y el del layout del vendedor. Cada pantalla guarda en su
+     localStorage ('dlg-salio'), que ven todas las pestañas: lo hace el cierre de
+     layouts/partials/sw-contingencia, también en el layout del vendedor. Cada pantalla guarda en su
      entrada del historial la hora en que se cargó. Si «atrás» trae una pantalla cargada antes
      de la última salida (desde la memoria del navegador o desde su copia guardada), se pide de
      nuevo antes de mostrarla y el servidor decide (sin sesión, al login). Va en el <head> para
