@@ -99,12 +99,18 @@ class OrdenDeLaHojaPedidosTest extends TestCase
         return $pedido;
     }
 
-    /** La fábrica manda todo menos una caja de cada producto: queda un faltante de cada uno. */
+    /**
+     * La fábrica manda todo menos una caja de cada producto: queda un faltante de cada uno.
+     *
+     * Las cantidades van por id de línea, no en el orden de la hoja: así las líneas del envío
+     * se guardan en otro orden (como los envíos de antes o los de «Terminados») y solo salen
+     * en el orden de la hoja si quien las lee las ordena.
+     */
     private function mandarCasiTodo(PedidoSala $pedido, bool $sigue = false): PedidoSalaEnvio
     {
         $fabrica = app(PedidosFabrica::class);
         $cargado = PedidoSala::with($fabrica->relaciones())->findOrFail($pedido->id);
-        $cantidades = $cargado->lineas->mapWithKeys(fn ($l) => [$l->id => (string) ((int) $l->cantidad - 1)])->all();
+        $cantidades = $pedido->lineas()->orderBy('id')->get()->mapWithKeys(fn ($l) => [$l->id => (string) ((int) $l->cantidad - 1)])->all();
 
         return $fabrica->mandar($pedido, [
             'clave' => (string) Str::uuid(), 'version' => $cargado->versionProduccion(), 'cantidades' => $cantidades, 'sigue' => $sigue,
