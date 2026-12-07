@@ -58,9 +58,10 @@ class HojaPedidoTest extends TestCase
             ->sucursales()->create(['nombre' => 'Sala de prueba Norte', 'codigo' => '9001', 'ruta_id' => $ruta->id]);
 
         UnidadMedida::create(['codigo' => '59', 'nombre' => 'Unidad', 'abreviatura' => 'u', 'activo' => true]);
-        $this->galleta = Producto::factory()->create(['nombre' => 'Galleta de prueba', 'codigo' => 'G01', 'precio_unitario' => 7.77]);
-        $this->canilla = Producto::factory()->create(['nombre' => 'Canilla de prueba', 'codigo' => 'C01', 'precio_unitario' => 3.33]);
-        $this->pan = Producto::factory()->create(['nombre' => 'Pan de prueba', 'codigo' => 'P01', 'precio_unitario' => 1.11]);
+        // Con su lugar en la hoja del cliente (posicion_oc): así salen en todas las pantallas.
+        $this->galleta = Producto::factory()->create(['nombre' => 'Galleta de prueba', 'codigo' => 'G01', 'precio_unitario' => 7.77, 'posicion_oc' => 1]);
+        $this->canilla = Producto::factory()->create(['nombre' => 'Canilla de prueba', 'codigo' => 'C01', 'precio_unitario' => 3.33, 'posicion_oc' => 2]);
+        $this->pan = Producto::factory()->create(['nombre' => 'Pan de prueba', 'codigo' => 'P01', 'precio_unitario' => 1.11, 'posicion_oc' => 3]);
 
         $this->pedido = PedidoSala::create([
             'cliente_sucursal_id' => $this->sala->id, 'ruta_id' => $ruta->id,

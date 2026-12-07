@@ -14,10 +14,12 @@ use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\Rutas\PdfFabricaDiario;
 use App\Services\Rutas\PedidosFabrica;
+use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\ResumenDiarioPedidos;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 /**
@@ -38,6 +40,8 @@ class OrdenDeLaHojaPedidosTest extends TestCase
 
     private User $fabrica;
 
+    private User $oficina;
+
     private User $vendedor;
 
     private PersonalRuta $persona;
@@ -56,6 +60,7 @@ class OrdenDeLaHojaPedidosTest extends TestCase
         config()->set('planta.enabled', false);
 
         $this->fabrica = User::factory()->create(['activo' => true])->assignRole('fabrica');
+        $this->oficina = User::factory()->create(['activo' => true])->assignRole('facturacion');
         $this->vendedor = User::factory()->create(['activo' => true])->assignRole('vendedor');
         $this->persona = PersonalRuta::create(['nombre' => 'Vendedor de prueba', 'user_id' => $this->vendedor->id]);
         $this->ruta = Ruta::create(['nombre' => 'Zona de prueba']);
@@ -98,22 +103,43 @@ class OrdenDeLaHojaPedidosTest extends TestCase
         ], $this->fabrica);
     }
 
+    /**
+     * En `$html`, entre `$desde` y `$hasta`, cada producto aparece por primera vez en el orden
+     * de la hoja.
+     */
+    private function assertEnOrden(string $html, string $desde = '', ?string $hasta = null): void
+    {
+        $texto = html_entity_decode(strip_tags($html));
+        $inicio = $desde === '' ? 0 : mb_strpos($texto, $desde);
+        $this->assertNotFalse($inicio, 'No está «'.$desde.'».');
+        $fin = $hasta === null ? null : mb_strpos($texto, $hasta, $inicio + mb_strlen($desde));
+        $this->assertNotFalse($fin, 'No está «'.$hasta.'».');
+        $tramo = mb_substr($texto, $inicio, $fin === null ? null : $fin - $inicio);
+
+        $primera = [];
+        foreach (self::EN_ORDEN as $nombre) {
+            $posicion = mb_strpos($tramo, $nombre);
+            $this->assertNotFalse($posicion, 'No está «'.$nombre.'».');
+            $primera[$nombre] = $posicion;
+        }
+        asort($primera);
+        $this->assertSame(self::EN_ORDEN, array_keys($primera));
+    }
+
     // ══════════════════════════════ fábrica
 
     public function test_la_hoja_que_va_de_la_fabrica_sale_en_el_orden_de_la_hoja(): void
     {
         $pedido = $this->pedido();
 
-        $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.show', $pedido))->assertOk()
-            ->assertSeeTextInOrder(self::EN_ORDEN);
+        $this->assertEnOrden($this->actingAs($this->fabrica)->get(route('fabrica.pedidos.show', $pedido))->assertOk()->getContent());
     }
 
     public function test_la_orden_para_la_caja_sale_en_el_orden_de_la_hoja(): void
     {
         $pedido = $this->pedido();
 
-        $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.caja', $pedido))->assertOk()
-            ->assertSeeTextInOrder(self::EN_ORDEN);
+        $this->assertEnOrden($this->actingAs($this->fabrica)->get(route('fabrica.pedidos.caja', $pedido))->assertOk()->getContent());
     }
 
     public function test_la_hoja_de_despacho_lleva_lo_que_va_y_lo_que_no_va_en_el_orden_de_la_hoja(): void
@@ -121,17 +147,18 @@ class OrdenDeLaHojaPedidosTest extends TestCase
         $pedido = $this->pedido();
         $envio = $this->mandarCasiTodo($pedido);
 
-        // Primero lo que va y después lo que no va, cada tabla en el orden de la hoja.
-        $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.imprimir', [$pedido, $envio]))->assertOk()
-            ->assertSeeTextInOrder([...self::EN_ORDEN, 'No va', ...self::EN_ORDEN]);
+        $html = $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.imprimir', [$pedido, $envio]))->assertOk()->getContent();
+        $this->assertEnOrden($html, 'Lo que va', 'No va');
+        $this->assertEnOrden($html, 'No va');
     }
 
     public function test_hechos_hoy_lista_el_envio_y_lo_que_falto_en_el_orden_de_la_hoja(): void
     {
         $this->mandarCasiTodo($this->pedido());
 
-        $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.index', ['ver' => 'hechos']))->assertOk()
-            ->assertSeeTextInOrder([...self::EN_ORDEN, 'Cerrados con faltantes', ...self::EN_ORDEN]);
+        $html = $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.index', ['ver' => 'hechos']))->assertOk()->getContent();
+        $this->assertEnOrden($html, '', 'Cerrados con faltantes');
+        $this->assertEnOrden($html, 'Cerrados con faltantes');
     }
 
     // ══════════════════════════════ correo del día
@@ -151,7 +178,58 @@ class OrdenDeLaHojaPedidosTest extends TestCase
         $this->assertSame(self::EN_ORDEN, array_column($sala['por_mandar'][0]['productos'], 'nombre'));
 
         // El PDF adjunto: la hoja de despacho del envío, lo que va y lo que no va.
-        $pdf = html_entity_decode(strip_tags(app(PdfFabricaDiario::class)->html($contenido)));
-        $this->assertMatchesRegularExpression('/HOJA DE DESPACHO.*'.implode('.*', [...self::EN_ORDEN, 'No va', ...self::EN_ORDEN]).'/su', $pdf);
+        $pdf = app(PdfFabricaDiario::class)->html($contenido);
+        $this->assertEnOrden($pdf, 'Lo que va', 'No va');
+        $this->assertEnOrden($pdf, 'No va');
+    }
+
+    // ══════════════════════════════ oficina
+
+    public function test_el_detalle_del_pedido_lista_los_productos_y_lo_despachado_en_el_orden_de_la_hoja(): void
+    {
+        $pedido = $this->pedido();
+        $this->mandarCasiTodo($pedido);
+
+        $html = $this->actingAs($this->oficina)->get(route('rutas.pedidos.show', $pedido))->assertOk()->getContent();
+        $this->assertEnOrden($html, '', 'Lo que se despachó');
+        $this->assertEnOrden($html, 'Lo que se despachó');
+    }
+
+    public function test_la_hoja_del_pedido_sale_en_el_orden_de_la_hoja(): void
+    {
+        $pedido = $this->pedido();
+        $this->mandarCasiTodo($pedido);
+
+        $html = $this->actingAs($this->oficina)->get(route('rutas.pedidos.hoja', $pedido))->assertOk()->getContent();
+        $this->assertEnOrden($html, 'Lo que se pidió y lo que llegó', 'Observaciones');
+        $this->assertEnOrden($html, 'Observaciones');
+    }
+
+    public function test_corregir_anular_y_no_mandar_muestran_los_productos_en_el_orden_de_la_hoja(): void
+    {
+        $this->actingAs($this->oficina);
+        $pedido = $this->pedido();
+        $this->assertEnOrden($this->get(route('rutas.pedidos.corregir', $pedido))->assertOk()->getContent());
+        $this->assertEnOrden($this->get(route('rutas.pedidos.anular', $pedido))->assertOk()->getContent());
+
+        $enParte = $this->pedido();
+        $this->mandarCasiTodo($enParte, sigue: true);
+        $this->assertEnOrden($this->get(route('rutas.pedidos.no-mandar', $enParte))->assertOk()->getContent());
+    }
+
+    public function test_la_auditoria_de_la_correccion_guarda_los_productos_en_el_orden_de_la_hoja(): void
+    {
+        $pedido = $this->pedido();
+        $lineas = $pedido->lineas()->pluck('id', 'producto_id');
+        $version = PedidosOficina::version(PedidoSala::with(app(PedidosFabrica::class)->relaciones())->findOrFail($pedido->id));
+
+        $this->actingAs($this->oficina)->put(route('rutas.pedidos.corregir.guardar', $pedido), [
+            'version' => $version, 'motivo' => 'El vendedor se equivocó.',
+            'cantidades' => [$lineas[$this->productos[2]->id] => '9'],
+        ])->assertSessionHasNoErrors();
+
+        $log = Activity::where('description', PedidosOficina::AUDITORIA_CORRIGE)->sole();
+        $this->assertSame(self::EN_ORDEN, array_column($log->properties['antes']['lineas'], 'producto'));
+        $this->assertSame(self::EN_ORDEN, array_column($log->properties['despues']['lineas'], 'producto'));
     }
 }
