@@ -93,7 +93,9 @@ class ImportadorProductosPrecios
 
             $producto->codigo = $codigo !== '' ? $codigo : ($producto->codigo ?? $barra);
             $producto->nombre = $descripcion !== '' ? $descripcion : ($producto->nombre ?? $codigo);
-            $producto->codigo_barra = $barra ?: $producto->codigo_barra;
+            // $barra ya es null si la celda vino vacía: un «0» se guarda como el código que trae
+            // la fila (con ?: se perdía y la fila no se encontraba al volver a importar).
+            $producto->codigo_barra = $barra ?? $producto->codigo_barra;
             $producto->unidad_medida_id = $producto->unidad_medida_id ?? $unidadId;
             if (! empty($registro['empaque'])) {
                 $producto->observaciones = 'Empaque: '.$registro['empaque'];

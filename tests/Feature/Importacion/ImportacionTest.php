@@ -578,6 +578,31 @@ class ImportacionTest extends TestCase
         $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
     }
 
+    /**
+     * Un código de barra «0» cuenta como el código que trae la fila, igual que cualquier otro:
+     * se guarda también como código de barra. Antes se tomaba para el código interno pero no
+     * se guardaba como código de barra, y al importar el mismo archivo otra vez la fila no
+     * encontraba su producto y quedaba con error.
+     */
+    public function test_fila_sin_codigo_interno_y_codigo_de_barra_cero_se_vuelve_a_importar_sin_error(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        $archivo = <<<'CSV'
+        Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio
+        ,0,Producto de ejemplo 7,BOLSA,,1.7000
+        CSV;
+
+        $primera = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv($archivo));
+        $this->assertSame(1, $primera->creadas);
+        $this->assertDatabaseHas('productos', ['codigo' => '0', 'codigo_barra' => '0', 'nombre' => 'Producto de ejemplo 7']);
+
+        $segunda = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv(str_replace('1.7000', '1.7500', $archivo)));
+        $this->assertSame(0, $segunda->errores);
+        $this->assertSame(1, $segunda->actualizadas);
+        $producto = Producto::where('codigo', '0')->sole();
+        $this->assertEqualsWithDelta(1.75, (float) ProductoPrecioCliente::where(['producto_id' => $producto->id, 'cliente_id' => $cliente->id, 'activo' => true])->sole()->precio, 0.00001);
+    }
+
     public function test_precio_calleja_tiene_prioridad_al_facturar(): void
     {
         $calleja = $this->calleja();
