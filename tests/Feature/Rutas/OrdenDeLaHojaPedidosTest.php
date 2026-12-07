@@ -12,8 +12,11 @@ use App\Models\Producto;
 use App\Models\Ruta;
 use App\Models\UnidadMedida;
 use App\Models\User;
+use App\Services\Rutas\PdfFabricaDiario;
 use App\Services\Rutas\PedidosFabrica;
+use App\Services\Rutas\ResumenDiarioPedidos;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -129,5 +132,26 @@ class OrdenDeLaHojaPedidosTest extends TestCase
 
         $this->actingAs($this->fabrica)->get(route('fabrica.pedidos.index', ['ver' => 'hechos']))->assertOk()
             ->assertSeeTextInOrder([...self::EN_ORDEN, 'Cerrados con faltantes', ...self::EN_ORDEN]);
+    }
+
+    // ══════════════════════════════ correo del día
+
+    public function test_el_correo_del_dia_trae_los_productos_y_la_hoja_de_despacho_en_el_orden_de_la_hoja(): void
+    {
+        $this->pedido();
+        $this->mandarCasiTodo($this->pedido());
+
+        $contenido = app(ResumenDiarioPedidos::class)->contenido(Carbon::parse('2026-12-07'), now());
+        $sala = $contenido['salas']['Sala de prueba Norte'];
+        foreach ($sala['llego'] as $pedido) {
+            $this->assertSame(self::EN_ORDEN, array_column($pedido['productos'], 'nombre'));
+        }
+        $this->assertSame(self::EN_ORDEN, array_column($sala['salio'][0]['productos'], 'nombre'));
+        $this->assertSame(self::EN_ORDEN, array_column($sala['cerrados'][0]['productos'], 'nombre'));
+        $this->assertSame(self::EN_ORDEN, array_column($sala['por_mandar'][0]['productos'], 'nombre'));
+
+        // El PDF adjunto: la hoja de despacho del envío, lo que va y lo que no va.
+        $pdf = html_entity_decode(strip_tags(app(PdfFabricaDiario::class)->html($contenido)));
+        $this->assertMatchesRegularExpression('/HOJA DE DESPACHO.*'.implode('.*', [...self::EN_ORDEN, 'No va', ...self::EN_ORDEN]).'/su', $pdf);
     }
 }
