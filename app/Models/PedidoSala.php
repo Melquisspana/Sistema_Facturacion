@@ -147,6 +147,7 @@ class PedidoSala extends Model
         return $this->belongsTo(User::class, 'registrado_por');
     }
 
+    /** @return HasMany<PedidoSalaLinea, $this> */
     public function lineas(): HasMany
     {
         return $this->hasMany(PedidoSalaLinea::class, 'pedido_sala_id');

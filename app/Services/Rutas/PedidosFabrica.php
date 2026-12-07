@@ -9,6 +9,7 @@ use App\Http\Requests\Fabrica\MandarPedidoRequest;
 use App\Models\ClienteSucursal;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
+use App\Models\PedidoSalaEnvioLinea;
 use App\Models\PedidoSalaLinea;
 use App\Models\User;
 use App\Support\HoraNegocio;
@@ -148,7 +149,7 @@ class PedidosFabrica
             // (la tienda nueva, {@see PedidoSala::zonaNombre()}).
             'ruta:id,nombre', 'salida:id,ruta_id', 'salida.ruta:id,nombre', 'sacadoPor:id,nombre', 'armandoPor:id,name',
             // En el orden de la hoja del cliente: necesita el código de barras y el nombre.
-            'lineas' => fn ($q) => $q->enOrdenDeLaHoja(),
+            'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...),
             $conSala ? 'lineas.producto:id,codigo_barra,nombre,codigo' : 'lineas.producto:id,codigo_barra,nombre',
             'lineas.envioLineasVigentes',
             'envios' => fn ($q) => $q->select('id', 'pedido_sala_id', 'numero', 'anulado_en')->orderBy('id'),
@@ -215,7 +216,7 @@ class PedidosFabrica
             ->whereDate('fecha', $hoy)
             // `dte`: el botón «Deshacer» se apaga si ya se facturó, sin una consulta por envío.
             ->with(['pedido.sala:id,nombre', 'pedido.pedidoWeb', 'registradoPor:id,name', 'anuladoPor:id,name', 'dte:id,estado,deleted_at',
-                'lineas' => fn ($q) => $q->enOrdenDeLaHoja(), 'lineas.linea.producto:id,codigo_barra,nombre'])
+                'lineas' => PedidoSalaEnvioLinea::enOrdenDeLaHoja(...), 'lineas.linea.producto:id,codigo_barra,nombre'])
             ->orderByDesc('id')
             ->get();
         $volvieron = $this->volvieron($envios->whereNotNull('anulado_en')->pluck('pedido_sala_id'));
@@ -224,7 +225,7 @@ class PedidosFabrica
             ->whereIn('estado', [EstadoPedidoSala::NoSeTrae->value, EstadoPedidoSala::Enviado->value])
             ->whereDate('fecha', '>=', Carbon::parse($hoy)->subDays(self::DIAS_CERRADOS)->toDateString())
             ->with(['sala:id,nombre', 'ruta:id,nombre', 'salida:id,ruta_id', 'salida.ruta:id,nombre',
-                'lineas' => fn ($q) => $q->enOrdenDeLaHoja(), 'lineas.producto:id,codigo_barra,nombre', 'lineas.envioLineasVigentes'])
+                'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...), 'lineas.producto:id,codigo_barra,nombre', 'lineas.envioLineasVigentes'])
             ->orderByDesc('fecha')
             ->orderByDesc('id')
             ->get()

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 
 /**
@@ -20,6 +21,8 @@ use Illuminate\Support\Collection;
  *    mandar.
  *
  * Las cuentas van con bcmath a escala 4, nunca con float.
+ *
+ * @property string $cantidad con el cast decimal:4 llega como texto («12.0000»)
  */
 class PedidoSalaLinea extends Model
 {
@@ -37,6 +40,7 @@ class PedidoSalaLinea extends Model
         return $this->belongsTo(PedidoSala::class, 'pedido_sala_id');
     }
 
+    /** @return BelongsTo<Producto, $this> */
     public function producto(): BelongsTo
     {
         return $this->belongsTo(Producto::class)->withTrashed();
@@ -45,12 +49,20 @@ class PedidoSalaLinea extends Model
     /**
      * En el orden de la hoja del cliente ({@see OrdenProductosOc::ordenar()}), el mismo del
      * catálogo de «Sacar pedido» y del CCF; lo que no tiene lugar, al final por nombre. Se
-     * ordenan al traerlas, también dentro de un `with`: con `producto` cargado con su código de
-     * barras y su nombre. Con el mismo lugar y nombre, por id.
+     * ordenan al traerlas: con `producto` cargado con su código de barras y su nombre. Con el
+     * mismo lugar y nombre, por id. Va en un `with` (`'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...)`)
+     * o sobre una consulta de líneas.
+     *
+     * @template TQuery of Builder|Relation
+     *
+     * @param  TQuery  $query
+     * @return TQuery
      */
-    public function scopeEnOrdenDeLaHoja(Builder $query): void
+    public static function enOrdenDeLaHoja(Builder|Relation $query): Builder|Relation
     {
         $query->orderBy('id')->afterQuery(fn (Collection $lineas) => OrdenProductosOc::ordenar($lineas, fn (self $l) => $l->producto));
+
+        return $query;
     }
 
     /** Lo que llevaron los envíos vigentes de esta línea. */

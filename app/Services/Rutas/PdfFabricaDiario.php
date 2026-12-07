@@ -4,6 +4,7 @@ namespace App\Services\Rutas;
 
 use App\Enums\OrigenPedidoSala;
 use App\Models\PedidoSalaEnvio;
+use App\Models\PedidoSalaEnvioLinea;
 use App\Services\Dte\DtePdfService;
 use App\Support\NombreEmpresa;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -14,7 +15,7 @@ class PdfFabricaDiario
     {
         $fabrica = app(PedidosFabrica::class);
         $hojas = [];
-        $envios = PedidoSalaEnvio::with(['lineas' => fn ($q) => $q->enOrdenDeLaHoja(), 'lineas.linea.producto:id,codigo_barra,nombre,codigo'])
+        $envios = PedidoSalaEnvio::with(['lineas' => PedidoSalaEnvioLinea::enOrdenDeLaHoja(...), 'lineas.linea.producto:id,codigo_barra,nombre,codigo'])
             ->whereIn('id', $contenido['envios_ids'])->orderBy('id')->get();
         foreach ($envios as $envio) {
             $pedido = $envio->pedido;
