@@ -378,8 +378,9 @@ class ContingenciaAutomaticaTest extends TestCase
         $this->partialMock(ContingenciaService::class, function ($mock) {
             $mock->shouldReceive('activar')->once()->andReturnUsing(function () {
                 // Entre la primera mirada y el bloqueo, otra terminada pasó a tener un fin posterior.
-                Contingencia::create(['tipo' => 1, 'motivo' => 'Anterior inventada', 'origen' => 'automatica',
+                $anterior = Contingencia::create(['tipo' => 1, 'motivo' => 'Anterior inventada', 'origen' => 'automatica',
                     'estado' => 'cerrada', 'inicio' => now()->subMinutes(30), 'cese' => now()->subSeconds(30)]);
+                $this->documentoDe($anterior);
 
                 return Contingencia::create(['tipo' => 1, 'motivo' => 'MH inventado', 'origen' => 'automatica',
                     'estado' => 'activa', 'activa_unica' => 1, 'inicio' => now()]);
@@ -389,6 +390,38 @@ class ContingenciaAutomaticaTest extends TestCase
 
         $this->assertSame('10:01:00', Contingencia::where('estado', 'activa')->first()->inicio->format('H:i:s'));
         $this->assertNull($dte->refresh()->contingencia_id);
+    }
+
+    /** Un documento de la contingencia, que así tiene un aviso pendiente para Hacienda. */
+    private function documentoDe(Contingencia $contingencia): Dte
+    {
+        return Dte::create(['tipo_dte' => '01', 'ambiente' => '00', 'estado' => 'firmado',
+            'fecha_emision' => $contingencia->inicio->toDateString(), 'hora_emision' => $contingencia->inicio->format('H:i:s'),
+            'establecimiento_id' => $this->emisor['estab']->id, 'punto_venta_id' => $this->emisor['pv']->id,
+            'contingencia_id' => $contingencia->id]);
+    }
+
+    /**
+     * Una contingencia que terminó sin documentos nunca se avisa a Hacienda (preparar() no
+     * arma nada): no hay período con el cual encimarse. Por ejemplo, una manual activada
+     * por error y terminada enseguida no deja al documento siguiente sin contingencia.
+     */
+    public function test_dos_cortes_seguidos_una_anterior_sin_documentos_no_detiene_al_siguiente(): void
+    {
+        $this->aLas('09:59:50');
+        $dte = $this->documento();
+        $this->aLas('10:00:00');
+        $vacia = app(ContingenciaService::class)->activar(1, 'Activada por error', 'manual', null);
+        $this->aLas('10:01:00');
+        app(ContingenciaService::class)->terminar($this->usuario);
+        $this->assertSame(0, $vacia->dtes()->count());
+
+        $this->aLas('10:02:00');
+        $this->artisan('dte:transmitir', ['dte' => $dte->id])->assertSuccessful();
+
+        $this->assertTrue($dte->refresh()->esTransitorio());
+        $this->assertNotSame($vacia->id, $dte->contingencia_id);
+        $this->assertSame('09:59:50', $dte->contingencia->inicio->format('H:i:s'));
     }
 
     public function test_conversion_rechaza_resultado_sin_confirmacion(): void

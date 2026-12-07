@@ -73,7 +73,8 @@ class ContingenciaAutomaticaService
         }
 
         // Dos cortes seguidos (simulacro, F15): el inicio tampoco retrocede hasta el fin de
-        // la contingencia anterior, o Hacienda recibiría dos períodos encimados. El evento
+        // la contingencia anterior que tiene aviso (con documentos o eventos), o Hacienda
+        // recibiría dos períodos encimados. Una sin aviso no llega a Hacienda. El evento
         // lleva las horas al segundo y no se sabe si Hacienda cuenta los extremos: el período
         // nuevo empieza por lo menos un segundo después de ese fin. El documento emitido hasta
         // ese fin, inclusive, no cabe en el nuevo (Hacienda rechaza el emitido antes del
@@ -221,18 +222,16 @@ class ContingenciaAutomaticaService
     }
 
     /**
-     * Fin de la última contingencia terminada, si el documento se emitió a esa hora o antes;
-     * null si no la hay o el documento es posterior. La tabla no distingue emisor ni
-     * ambiente: se compara con todas, que es el lado seguro. La activa no tiene cese.
+     * Fin de la última contingencia terminada con aviso, si el documento se emitió a esa
+     * hora o antes; null si no la hay o el documento es posterior. Una terminada sin
+     * documentos ni avisos nunca llega a Hacienda y no cuenta
+     * ({@see ContingenciaService::finUltimaConAviso()}). La activa no tiene cese.
      */
     private function finAnteriorQueLoAlcanza(?Carbon $emision): ?Carbon
     {
-        if ($emision === null) {
-            return null;
-        }
-        $cese = Contingencia::whereNotNull('cese')->orderByDesc('cese')->first()?->cese;
+        $fin = $emision !== null ? $this->contingencias->finUltimaConAviso() : null;
 
-        return $cese !== null && ! $emision->gt($cese) ? HoraNegocio::aLocal($cese) : null;
+        return $fin !== null && ! $emision->gt($fin) ? $fin : null;
     }
 
     /** Emisión del documento según su JSON generado (lo que el MH compara), en hora local. */

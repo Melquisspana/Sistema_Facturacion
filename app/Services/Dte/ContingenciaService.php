@@ -40,6 +40,18 @@ class ContingenciaService
                     ->where('hora_emision', '<', $limite->toTimeString())));
     }
 
+    /**
+     * Fin de la última contingencia terminada que Hacienda tiene o va a recibir en un
+     * aviso, en hora local; null si no hay. La tabla no distingue emisor ni ambiente: se
+     * compara con todas, que es el lado seguro.
+     */
+    public function finUltimaConAviso(): ?Carbon
+    {
+        $cese = Contingencia::whereNotNull('cese')->conAviso()->orderByDesc('cese')->first()?->cese;
+
+        return $cese !== null ? HoraNegocio::aLocal($cese) : null;
+    }
+
     public function activa(): ?Contingencia
     {
         if (! config('dte.contingencia.enabled', false) || ! Schema::hasTable('contingencias')) {

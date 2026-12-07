@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -30,6 +31,18 @@ class Contingencia extends Model
     public function eventos(): HasMany
     {
         return $this->hasMany(ContingenciaEvento::class);
+    }
+
+    /**
+     * Las que Hacienda tiene o va a recibir en un aviso: con documentos o con algún aviso
+     * armado. Una que terminó sin nada de eso nunca se avisa (preparar() no arma nada).
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeConAviso(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereHas('dtes')->orWhereHas('eventos'));
     }
 
     public function activadaPor(): BelongsTo
