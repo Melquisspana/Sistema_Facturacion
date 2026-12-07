@@ -4,6 +4,8 @@ namespace App\Http\Requests\Productos;
 
 use App\Enums\TipoImpuesto;
 use App\Enums\TipoProducto;
+use App\Models\Producto;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -58,6 +60,26 @@ class ProductoRequest extends FormRequest
             'posicion_oc.min' => 'La posición en la orden de compra va de 1 a 999.',
             'posicion_oc.max' => 'La posición en la orden de compra va de 1 a 999.',
         ];
+    }
+
+    /**
+     * La regla unique de arriba deja afuera los productos eliminados, pero los índices
+     * únicos de la base los cuentan: sin este aviso, guardar el código de uno eliminado
+     * terminaba en un error 500.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function ($validator) {
+            foreach (['codigo', 'codigo_barra'] as $campo) {
+                if ($validator->errors()->has($campo)) {
+                    continue;
+                }
+                $aviso = Producto::avisoCodigoOcupado($campo, $this->input($campo), $this->route('producto')?->id);
+                if ($aviso !== null) {
+                    $validator->errors()->add($campo, $aviso);
+                }
+            }
+        });
     }
 
     protected function prepareForValidation(): void

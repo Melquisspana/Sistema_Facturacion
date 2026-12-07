@@ -6,8 +6,10 @@ use App\Enums\TipoImpuesto;
 use App\Enums\TipoProducto;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Productos\ProductoRequest;
+use App\Models\Cliente;
 use App\Models\Producto;
 use App\Models\UnidadMedida;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -60,7 +62,11 @@ class ProductoController extends Controller
     {
         $this->authorize('create', Producto::class);
 
-        $producto = Producto::create($request->validated());
+        try {
+            $producto = Producto::create($request->validated());
+        } catch (UniqueConstraintViolationException $e) {
+            return $this->codigoRecienOcupado($request, $e);
+        }
 
         return redirect()
             ->route('productos.show', $producto)
@@ -75,7 +81,7 @@ class ProductoController extends Controller
         $actividades = $producto->activities()->with('causer')->latest()->limit(30)->get();
 
         // Clientes (con sus salas) para configurar precios especiales.
-        $clientes = \App\Models\Cliente::where('activo', true)
+        $clientes = Cliente::where('activo', true)
             ->with(['sucursales' => fn ($q) => $q->where('activo', true)->orderBy('nombre')])
             ->orderBy('nombre')
             ->get(['id', 'nombre']);
@@ -94,7 +100,11 @@ class ProductoController extends Controller
     {
         $this->authorize('update', $producto);
 
-        $producto->update($request->validated());
+        try {
+            $producto->update($request->validated());
+        } catch (UniqueConstraintViolationException $e) {
+            return $this->codigoRecienOcupado($request, $e, $producto);
+        }
 
         return redirect()
             ->route('productos.show', $producto)
@@ -119,6 +129,22 @@ class ProductoController extends Controller
         return redirect()
             ->route('productos.index')
             ->with('status', 'Producto eliminado.');
+    }
+
+    /**
+     * Otra pantalla o una importación guardó el mismo código entre la validación y este
+     * guardado: el índice único frenó el duplicado. Se avisa igual que en la validación.
+     */
+    private function codigoRecienOcupado(ProductoRequest $request, UniqueConstraintViolationException $e, ?Producto $producto = null): RedirectResponse
+    {
+        $errores = collect(['codigo', 'codigo_barra'])
+            ->mapWithKeys(fn (string $campo) => [$campo => Producto::avisoCodigoOcupado($campo, $request->validated($campo), $producto?->id)])
+            ->filter();
+
+        // Productos solo tiene esos dos índices únicos: si ninguno explica el choque, es otra falla.
+        throw_if($errores->isEmpty(), $e);
+
+        return back()->withInput()->withErrors($errores->all());
     }
 
     private function datosFormulario(Producto $producto): array
