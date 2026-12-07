@@ -72,6 +72,25 @@ class ContingenciaAutomaticaService
             return false;
         }
 
+        // Dos cortes seguidos (simulacro, F15): el inicio tampoco retrocede hasta el fin de
+        // la contingencia anterior que tiene aviso (con documentos o eventos), o Hacienda
+        // recibiría dos períodos encimados. Una sin aviso no llega a Hacienda. El evento
+        // lleva las horas al segundo y no se sabe si Hacienda cuenta los extremos: el período
+        // nuevo empieza por lo menos un segundo después de ese fin. El documento emitido hasta
+        // ese fin, inclusive, no cabe en el nuevo (Hacienda rechaza el emitido antes del
+        // inicio) ni en el anterior, ya cerrado: como fuera del tope, no se convierte ni se
+        // activa nada y queda para revisión manual.
+        $emision = $this->emision($dte);
+        $finAnterior = $this->finAnteriorQueLoAlcanza($emision);
+        if ($finAnterior !== null) {
+            $propiedades = ['emision' => $emision?->toDateTimeString(), 'fin_anterior' => $finAnterior->toDateTimeString()];
+            Log::warning('Contingencia: documento emitido antes del fin de la contingencia anterior', ['dte_id' => $dte->id] + $propiedades);
+            activity('dte_contingencia')->performedOn($dte)->withProperties($propiedades)
+                ->log('Reintentos agotados con un documento emitido antes del fin de la contingencia anterior: revisión manual, sin contingencia automática');
+
+            return false;
+        }
+
         $contingencia = $this->contingencias->activa();
         if (! $contingencia) {
             try {
@@ -123,6 +142,10 @@ class ContingenciaAutomaticaService
             // Se escribe en la zona del negocio, igual que ContingenciaService::activar()
             // escribe el inicio con HoraNegocio::ahora().
             $emision = $this->emisionDesdeJson($json);
+            // Con la contingencia bloqueada se vuelve a mirar el fin de la anterior (ver arriba).
+            if ($this->finAnteriorQueLoAlcanza($emision) !== null) {
+                throw new DteTransmisionException('No se puede convertir este documento a contingencia.');
+            }
             if ($emision !== null && $emision->lt(HoraNegocio::aLocal($contingencia->inicio))) {
                 $contingencia->update(['inicio' => $emision]);
             }
@@ -181,16 +204,38 @@ class ContingenciaAutomaticaService
      */
     public function motivoSinContingencia(Dte $dte): ?string
     {
-        if (! config('dte.contingencia.enabled', false) || $this->dentroDeLaVentana($dte)) {
+        if (! config('dte.contingencia.enabled', false)) {
             return null;
         }
+        if (! $this->dentroDeLaVentana($dte)) {
+            return 'No pasó a contingencia porque se emitió hace más de '.$this->topeMinutos().' minutos.';
+        }
+        $finAnterior = $this->finAnteriorQueLoAlcanza($this->emision($dte));
 
-        return 'No pasó a contingencia porque se emitió hace más de '.$this->topeMinutos().' minutos.';
+        // Con segundos, aunque la guía de pantallas usa H:i: la regla compara al segundo y el
+        // documento muestra su hora de emisión con segundos. Sin ellos el motivo parecía
+        // contradictorio. «O en ese mismo segundo»: el emitido justo al fin tampoco entra.
+        return $finAnterior === null ? null
+            : 'No pasó a contingencia porque la contingencia anterior terminó a las '.$finAnterior->format('H:i:s')
+                .' y este documento se emitió antes o en ese mismo segundo.';
     }
 
     private function topeMinutos(): int
     {
         return max(1, (int) config('dte.contingencia.retroceso_max_minutos', 10));
+    }
+
+    /**
+     * Fin de la última contingencia terminada con aviso, si el documento se emitió a esa
+     * hora o antes; null si no la hay o el documento es posterior. Una terminada sin
+     * documentos ni avisos nunca llega a Hacienda y no cuenta
+     * ({@see ContingenciaService::finUltimaConAviso()}). La activa no tiene cese.
+     */
+    private function finAnteriorQueLoAlcanza(?Carbon $emision): ?Carbon
+    {
+        $fin = $emision !== null ? $this->contingencias->finUltimaConAviso() : null;
+
+        return $fin !== null && ! $emision->gt($fin) ? $fin : null;
     }
 
     /** Emisión del documento según su JSON generado (lo que el MH compara), en hora local. */
