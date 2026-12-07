@@ -27,14 +27,17 @@
     <p>Se vuelve a probar solo cada 15 segundos. Si fue la señal del teléfono, en un momento se abre.</p>
     {{-- href vacío: la misma dirección que se pidió. --}}
     <a href="">Volver a intentar</a>
-    <h2>Sin internet: entrá por la red del local</h2>
-    <p>Conectate a la red del local y abrí el favorito «Facturación (sin internet)».</p>
-    @if ($urlLocal)
-        <a href="{{ $urlLocal }}">Abrir Facturación (sin internet)</a>
-    @else
-        <p>Pedí la dirección al administrador.</p>
+    {{-- Solo la oficina: el vendedor no entra por la red del local (SinInternetController). --}}
+    @if ($redLocal)
+        <h2>Sin internet: entrá por la red del local</h2>
+        <p>Conectate a la red del local y abrí el favorito «Facturación (sin internet)».</p>
+        @if ($urlLocal)
+            <a href="{{ $urlLocal }}">Abrir Facturación (sin internet)</a>
+        @else
+            <p>Pedí la dirección al administrador.</p>
+        @endif
+        <p>El navegador va a mostrar un aviso de certificado. Para entrar, elegí «Avanzado → Continuar».</p>
     @endif
-    <p>El navegador va a mostrar un aviso de certificado. Para entrar, elegí «Avanzado → Continuar».</p>
 </main>
 </body>
 </html>

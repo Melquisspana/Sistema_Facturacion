@@ -104,6 +104,30 @@ class SinInternetTest extends TestCase
             ->assertSee('registration.unregister()', false)->assertSee('cleanup().catch(', false);
     }
 
+    public function test_vendor_page_hides_office_local_network_section(): void
+    {
+        config(['dte.contingencia.url_local' => 'https://example.test/']);
+        $this->actingAs($this->vendedor())->get('/sin-internet')->assertOk()
+            ->assertSee('No se pudo abrir el sistema')
+            ->assertSee('<a href="">Volver a intentar</a>', false)
+            ->assertDontSee('Sin internet: entrá por la red del local')
+            ->assertDontSee('Facturación (sin internet)')
+            ->assertDontSee('https://example.test/')
+            ->assertDontSee('Avanzado → Continuar');
+    }
+
+    public function test_office_page_keeps_local_network_section(): void
+    {
+        config(['dte.contingencia.url_local' => 'https://example.test/']);
+        foreach (['facturacion', 'contabilidad', 'jefe_vendedores'] as $rol) {
+            $this->actingAs(User::factory()->create(['activo' => true])->assignRole($rol))
+                ->get('/sin-internet')->assertOk()
+                ->assertSee('Sin internet: entrá por la red del local')
+                ->assertSee('Abrir Facturación (sin internet)')
+                ->assertSee('href="https://example.test/"', false);
+        }
+    }
+
     public function test_logout_arrives_at_guest_page_with_cleanup(): void
     {
         $this->actingAs(User::factory()->create());
@@ -134,8 +158,9 @@ class SinInternetTest extends TestCase
         $this->assertSame(1, substr_count($js, 'cache.put('));
         $this->assertStringContainsString('cache.put(OFFLINE_URL, response)', $js);
         $this->assertStringContainsString('name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME', $js);
-        // v2: el aviso cambió y cada navegador guarda el nuevo al actualizar el worker.
-        $this->assertStringContainsString("const CACHE_NAME = 'sin-internet-v2'", $js);
+        // v3: el aviso cambió (sin la red del local para el vendedor, 06/12/2026) y cada
+        // navegador guarda el nuevo al actualizar el worker.
+        $this->assertStringContainsString("const CACHE_NAME = 'sin-internet-v3'", $js);
         // Al volver del segundo plano, la red se prueba 3 veces antes del aviso (28/11/2026).
         $this->assertStringContainsString('const ESPERAS_MS = [1000, 2000];', $js);
         $this->assertStringContainsString('await esperar(ESPERAS_MS[intento]);', $js);

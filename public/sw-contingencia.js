@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sin-internet-v2';
+const CACHE_NAME = 'sin-internet-v3';
 const CACHE_PREFIX = 'sin-internet-';
 const OFFLINE_URL = '/sin-internet';
 
