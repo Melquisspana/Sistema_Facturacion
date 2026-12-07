@@ -212,8 +212,12 @@ class ContingenciaAutomaticaService
         }
         $finAnterior = $this->finAnteriorQueLoAlcanza($this->emision($dte));
 
+        // Con segundos, aunque la guía de pantallas usa H:i: la regla compara al segundo y el
+        // documento muestra su hora de emisión con segundos. Sin ellos el motivo parecía
+        // contradictorio. «O en ese mismo segundo»: el emitido justo al fin tampoco entra.
         return $finAnterior === null ? null
-            : 'No pasó a contingencia porque se emitió antes de que terminara la contingencia anterior, a las '.$finAnterior->format('H:i').'.';
+            : 'No pasó a contingencia porque la contingencia anterior terminó a las '.$finAnterior->format('H:i:s')
+                .' y este documento se emitió antes o en ese mismo segundo.';
     }
 
     private function topeMinutos(): int

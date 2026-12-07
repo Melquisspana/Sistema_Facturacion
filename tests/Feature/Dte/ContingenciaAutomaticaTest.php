@@ -296,7 +296,8 @@ class ContingenciaAutomaticaTest extends TestCase
         $this->aLas('10:06:00');
         $this->post(route('facturacion.firmar-transmitir', $tardio))->assertRedirect()
             ->assertSessionHas('error', 'No se completó la transmisión: Hacienda no respondió. No pasó a contingencia porque '
-                .'se emitió antes de que terminara la contingencia anterior, a las 10:05. El documento queda firmado; podés reintentar.');
+                .'la contingencia anterior terminó a las 10:05:00 y este documento se emitió antes o en ese mismo segundo. '
+                .'El documento queda firmado; podés reintentar.');
 
         $this->assertDatabaseCount('contingencias', 1);
         $this->assertNull($tardio->refresh()->contingencia_id);
@@ -356,7 +357,10 @@ class ContingenciaAutomaticaTest extends TestCase
         $this->primerCorteCerradoALas1005();
         $justo = $this->documento(); // emitido a las 10:05:00, en el mismo segundo del fin
         $this->aLas('10:06:00');
-        $this->artisan('dte:transmitir', ['dte' => $justo->id]);
+        // Con segundos y sin decir solo «antes»: con «a las 10:05» el motivo no se entendía.
+        $this->artisan('dte:transmitir', ['dte' => $justo->id])
+            ->expectsOutputToContain('No pasó a contingencia porque la contingencia anterior terminó a las 10:05:00 '
+                .'y este documento se emitió antes o en ese mismo segundo.');
 
         $this->assertDatabaseCount('contingencias', 1);
         $this->assertNull($justo->refresh()->contingencia_id);
