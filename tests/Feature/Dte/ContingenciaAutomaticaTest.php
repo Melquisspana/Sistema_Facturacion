@@ -328,6 +328,29 @@ class ContingenciaAutomaticaTest extends TestCase
         $this->assertNull($tardio->refresh()->contingencia_id);
     }
 
+    /**
+     * El documento emitido hasta el fin de la anterior ya no puede pasar a contingencia: va
+     * a la bandeja de revisión manual enseguida, sin esperar a cumplir el tope de minutos.
+     */
+    public function test_dos_cortes_seguidos_el_detenido_aparece_enseguida_para_revision_manual(): void
+    {
+        $tardio = $this->documento(); // emitido a las 10:00:00, antes del primer corte
+        $this->primerCorteCerradoALas1005();
+        $justo = $this->documento(); // emitido a las 10:05:00, en el mismo segundo del fin
+        $this->aLas('10:05:30');
+        $nuevo = $this->documento(); // emitido después del fin: todavía puede pasar a contingencia
+        $this->aLas('10:06:00');
+        $this->artisan('dte:transmitir', ['dte' => $tardio->id]);
+        $this->assertNull($tardio->refresh()->contingencia_id);
+
+        $this->assertEqualsCanonicalizing([$tardio->id, $justo->id],
+            app(ContingenciaService::class)->documentosParaRevision()->pluck('id')->all());
+        $this->actingAs(User::factory()->create()->assignRole('administrador'));
+        $this->view('components.aviso-contingencia')->assertSee('Hay 2 documentos firmados sin enviar a Hacienda: revisalos');
+        $this->get(route('facturacion.contingencia.pendientes'))->assertOk()
+            ->assertSee($tardio->numero_control)->assertSee($justo->numero_control)->assertDontSee($nuevo->numero_control);
+    }
+
     public function test_dos_cortes_seguidos_el_emitido_a_la_misma_hora_del_fin_tampoco_entra(): void
     {
         $this->primerCorteCerradoALas1005();

@@ -25,19 +25,24 @@ class ContingenciaService
     /**
      * Emisión en hora de El Salvador (fecha_emision/hora_emision, origen de
      * fecEmi/horEmi del JSON), no updated_at ni la hora del último reintento.
-     * El límite es estricto, igual que el tope de conversión automática.
+     * El límite es estricto, igual que el tope de conversión automática. También entra
+     * enseguida el emitido hasta el fin de la última contingencia con aviso, inclusive:
+     * tampoco puede pasar a contingencia (simulacro, F15; ver ContingenciaAutomaticaService).
      */
     public function documentosParaRevision(): Builder
     {
         $limite = HoraNegocio::ahora()->subMinutes(max(1, (int) config('dte.contingencia.retroceso_max_minutos', 10)));
+        $finAnterior = $this->finUltimaConAviso();
+        $emitidoAntes = fn (Builder $q, Carbon $hasta, string $operador) => $q->whereDate('fecha_emision', '<', $hasta->toDateString())
+            ->orWhere(fn (Builder $q) => $q->whereDate('fecha_emision', $hasta->toDateString())
+                ->where('hora_emision', $operador, $hasta->toTimeString()));
 
         return Dte::ambienteOperativoActual()
             ->where('estado', EstadoDte::Firmado->value)
             ->where(fn (Builder $q) => $q->whereNull('sello_recepcion')->orWhere('sello_recepcion', ''))
             ->whereNull('contingencia_id')
-            ->where(fn (Builder $q) => $q->whereDate('fecha_emision', '<', $limite->toDateString())
-                ->orWhere(fn (Builder $q) => $q->whereDate('fecha_emision', $limite->toDateString())
-                    ->where('hora_emision', '<', $limite->toTimeString())));
+            ->where(fn (Builder $q) => $q->where(fn (Builder $q) => $emitidoAntes($q, $limite, '<'))
+                ->when($finAnterior, fn (Builder $q) => $q->orWhere(fn (Builder $q) => $emitidoAntes($q, $finAnterior, '<='))));
     }
 
     /**
