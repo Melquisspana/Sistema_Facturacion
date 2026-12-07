@@ -258,6 +258,139 @@ class ContingenciaAutomaticaTest extends TestCase
         $this->assertSame('2026-10-13 10:00:00', $dte->contingencia->inicio->format('Y-m-d H:i:s'));
     }
 
+    // ─────────── Dos cortes seguidos (simulacro, F15) ───────────
+    // El inicio retrocede hasta la emisión del documento, pero nunca hasta el fin de la
+    // contingencia anterior ni antes: los dos períodos que se informan a Hacienda no se
+    // enciman. El documento emitido hasta ese fin queda para revisión manual.
+
+    private function aLas(string $hora): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-10-13 '.$hora, 'America/El_Salvador'));
+    }
+
+    /** Primer corte: empieza a las 10:00:20 (emisión del que lo dispara) y la reconexión lo cierra a las 10:05:00. */
+    private function primerCorteCerradoALas1005(): Contingencia
+    {
+        $this->aLas('10:00:20');
+        $dte = $this->documento();
+        $this->aLas('10:00:45');
+        $this->artisan('dte:transmitir', ['dte' => $dte->id])->assertSuccessful();
+        $this->aLas('10:05:00');
+        $this->simular(mh: true, recepcion: 400);
+        $this->artisan('dte:contingencia-reconexion')->assertSuccessful();
+        $primera = $dte->refresh()->contingencia;
+        $this->assertSame('cerrada', $primera->estado);
+        $this->assertSame('10:00:20', $primera->inicio->format('H:i:s'));
+        $this->assertSame('10:05:00', $primera->cese->format('H:i:s'));
+        $this->simular(); // Hacienda se vuelve a caer.
+
+        return $primera;
+    }
+
+    public function test_dos_cortes_seguidos_el_documento_del_primer_corte_no_abre_otra_encimada(): void
+    {
+        $tardio = $this->documento(); // emitido a las 10:00:00, antes del primer corte
+        $firma = $tardio->json_firmado_path;
+        $this->primerCorteCerradoALas1005();
+
+        $this->aLas('10:06:00');
+        $this->post(route('facturacion.firmar-transmitir', $tardio))->assertRedirect()
+            ->assertSessionHas('error', 'No se completó la transmisión: Hacienda no respondió. No pasó a contingencia porque '
+                .'se emitió antes de que terminara la contingencia anterior, a las 10:05. El documento queda firmado; podés reintentar.');
+
+        $this->assertDatabaseCount('contingencias', 1);
+        $this->assertNull($tardio->refresh()->contingencia_id);
+        $this->assertSame($firma, $tardio->json_firmado_path);
+        $this->assertSame(EstadoDte::Firmado, $tardio->estado);
+        $this->assertDatabaseHas('activity_log', ['subject_id' => $tardio->id,
+            'description' => 'Reintentos agotados con un documento emitido antes del fin de la contingencia anterior: revisión manual, sin contingencia automática']);
+    }
+
+    public function test_dos_cortes_seguidos_el_segundo_empieza_despues_del_primero(): void
+    {
+        $tardio = $this->documento(); // emitido a las 10:00:00, antes del primer corte
+        $primera = $this->primerCorteCerradoALas1005();
+        $this->aLas('10:05:30');
+        $nuevo = $this->documento();
+        $this->aLas('10:06:00');
+        $this->artisan('dte:transmitir', ['dte' => $nuevo->id])->assertSuccessful();
+        $segunda = $nuevo->refresh()->contingencia;
+        // Lo de siempre: retrocede hasta la emisión del que la dispara, que es posterior al primer corte.
+        $this->assertSame('10:05:30', $segunda->inicio->format('H:i:s'));
+
+        // El documento del primer corte ya no la lleva atrás al sumarse.
+        $this->aLas('10:06:30');
+        $this->artisan('dte:transmitir', ['dte' => $tardio->id]);
+
+        $this->assertTrue($segunda->refresh()->inicio->gt($primera->refresh()->cese),
+            'La segunda empieza a las '.$segunda->inicio->format('H:i:s').', antes del fin de la primera.');
+        $this->assertSame('10:05:30', $segunda->inicio->format('H:i:s'));
+        $this->assertNull($tardio->refresh()->contingencia_id);
+    }
+
+    public function test_dos_cortes_seguidos_el_emitido_a_la_misma_hora_del_fin_tampoco_entra(): void
+    {
+        $this->primerCorteCerradoALas1005();
+        $justo = $this->documento(); // emitido a las 10:05:00, en el mismo segundo del fin
+        $this->aLas('10:06:00');
+        $this->artisan('dte:transmitir', ['dte' => $justo->id]);
+
+        $this->assertDatabaseCount('contingencias', 1);
+        $this->assertNull($justo->refresh()->contingencia_id);
+    }
+
+    public function test_dos_cortes_seguidos_los_avisos_a_hacienda_no_se_enciman(): void
+    {
+        $tardio = $this->documento(); // emitido a las 10:00:00, antes del primer corte
+        $primera = $this->primerCorteCerradoALas1005();
+        $this->aLas('10:05:30');
+        $nuevo = $this->documento();
+        $this->aLas('10:06:00');
+        $this->artisan('dte:transmitir', ['dte' => $nuevo->id])->assertSuccessful();
+        $this->aLas('10:06:30');
+        $this->artisan('dte:transmitir', ['dte' => $tardio->id]);
+        $this->aLas('10:10:00');
+        $this->simular(mh: true, recepcion: 400);
+        $this->artisan('dte:contingencia-reconexion')->assertSuccessful();
+        $segunda = $nuevo->refresh()->contingencia;
+        $this->assertSame('cerrada', $segunda->estado);
+
+        $this->simular();
+        app(ContingenciaEventoService::class)->enviar($primera->refresh());
+        app(ContingenciaEventoService::class)->enviar($segunda->refresh());
+
+        // Lo que de verdad salió a Hacienda: el JSON firmado de cada aviso.
+        $motivos = collect(Http::recorded(fn ($r) => str_contains($r->url(), 'fesv/contingencia')))
+            ->map(fn ($par) => json_decode(base64_decode(strtr(explode('.', $par[0]['documento'])[1], '-_', '+/')), true)['motivo'])
+            ->values();
+        $this->assertCount(2, $motivos);
+        $finPrimera = Carbon::parse($motivos[0]['fFin'].' '.$motivos[0]['hFin'], 'America/El_Salvador');
+        $inicioSegunda = Carbon::parse($motivos[1]['fInicio'].' '.$motivos[1]['hInicio'], 'America/El_Salvador');
+        $this->assertSame('10:05:00', $motivos[0]['hFin']);
+        $this->assertSame('10:05:30', $motivos[1]['hInicio']);
+        $this->assertTrue($inicioSegunda->gt($finPrimera));
+    }
+
+    public function test_dos_cortes_seguidos_con_la_contingencia_bloqueada_se_vuelve_a_mirar_el_fin_anterior(): void
+    {
+        $dte = $this->documento(); // emitido a las 10:00:00
+        $this->aLas('10:01:00');
+        $this->partialMock(ContingenciaService::class, function ($mock) {
+            $mock->shouldReceive('activar')->once()->andReturnUsing(function () {
+                // Entre la primera mirada y el bloqueo, otra terminada pasó a tener un fin posterior.
+                Contingencia::create(['tipo' => 1, 'motivo' => 'Anterior inventada', 'origen' => 'automatica',
+                    'estado' => 'cerrada', 'inicio' => now()->subMinutes(30), 'cese' => now()->subSeconds(30)]);
+
+                return Contingencia::create(['tipo' => 1, 'motivo' => 'MH inventado', 'origen' => 'automatica',
+                    'estado' => 'activa', 'activa_unica' => 1, 'inicio' => now()]);
+            });
+        });
+        $this->artisan('dte:transmitir', ['dte' => $dte->id])->assertFailed();
+
+        $this->assertSame('10:01:00', Contingencia::where('estado', 'activa')->first()->inicio->format('H:i:s'));
+        $this->assertNull($dte->refresh()->contingencia_id);
+    }
+
     public function test_conversion_rechaza_resultado_sin_confirmacion(): void
     {
         $dte = $this->documento();
