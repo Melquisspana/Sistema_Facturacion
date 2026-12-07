@@ -398,6 +398,78 @@ class ContingenciaAutomaticaTest extends TestCase
         $this->assertTrue($inicioSegunda->gt($finPrimera));
     }
 
+    /** Segundo corte: empieza a las 10:05:30 (emisión del que lo dispara); a las 10:06:00 sigue activo. */
+    private function segundoCorteDesdeLas100530(): Contingencia
+    {
+        $this->aLas('10:05:30');
+        $nuevo = $this->documento();
+        $this->aLas('10:06:00');
+        $this->artisan('dte:transmitir', ['dte' => $nuevo->id])->assertSuccessful();
+        $segunda = $nuevo->refresh()->contingencia;
+        $this->assertSame('activa', $segunda->estado);
+        $this->assertSame('10:05:30', $segunda->inicio->format('H:i:s'));
+
+        return $segunda;
+    }
+
+    private function reconexionALas1010(): void
+    {
+        $this->aLas('10:10:00');
+        $this->simular(mh: true, recepcion: 400);
+        $this->artisan('dte:contingencia-reconexion')->assertSuccessful();
+        $this->simular();
+    }
+
+    /**
+     * Corregir el cese tampoco encima los períodos (el aviso de la primera todavía no salió):
+     * el cese de la primera queda antes de que empiece la segunda, activa o terminada.
+     */
+    public function test_dos_cortes_seguidos_corregir_el_cese_de_la_primera_no_la_encima_con_la_segunda(): void
+    {
+        $primera = $this->primerCorteCerradoALas1005(); // 10:00:20 a 10:05:00
+        $segunda = $this->segundoCorteDesdeLas100530();
+        $this->actingAs(User::factory()->create()->assignRole('administrador'));
+        $url = route('facturacion.contingencia.actualizar', $primera);
+        $encimada = 'Con ese cese se encimaría con la contingencia que empezó el 13/10/2026 a las 10:05:30, '
+            .'y Hacienda podría rechazar el aviso. El cese tiene que quedar antes de esa hora.';
+
+        $this->patch($url, ['cese' => '2026-10-13T10:05:45'])->assertSessionHasErrors(['cese' => $encimada]);
+
+        $this->reconexionALas1010();
+        $this->assertSame('cerrada', $segunda->refresh()->estado);
+        $this->patch($url, ['cese' => '2026-10-13T10:07:00'])->assertSessionHasErrors(['cese' => $encimada]);
+        $this->patch($url, ['cese' => '2026-10-13T10:05:30'])->assertSessionHasErrors(['cese' => $encimada]); // el mismo segundo
+        $this->assertSame('10:05:00', $primera->refresh()->cese->format('H:i:s'));
+
+        $this->patch($url, ['cese' => '2026-10-13T10:05:29'])->assertSessionHasNoErrors();
+        $this->assertSame('10:05:29', $primera->refresh()->cese->format('H:i:s'));
+    }
+
+    /**
+     * El aviso vuelve a mirar antes de armarse: si dos períodos quedaron encimados por un
+     * camino sin control (datos de antes de este arreglo, dos pedidos a la vez), no se arma
+     * ninguno de los dos avisos ni sale nada a Hacienda.
+     */
+    public function test_dos_cortes_seguidos_un_aviso_encimado_no_se_arma_ni_sale(): void
+    {
+        $primera = $this->primerCorteCerradoALas1005();
+        $segunda = $this->segundoCorteDesdeLas100530();
+        $this->reconexionALas1010();
+        Contingencia::whereKey($primera->id)->update(['cese' => '2026-10-13 10:07:00']);
+
+        foreach ([$primera, $segunda] as $contingencia) {
+            try {
+                app(ContingenciaEventoService::class)->enviar($contingencia->refresh());
+                $this->fail('Salió un aviso encimado con otra contingencia.');
+            } catch (ValidationException $e) {
+                $this->assertStringContainsString('No se armó el aviso: su período se encima con el de otra contingencia', $e->getMessage());
+            }
+        }
+
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'fesv/contingencia'));
+        $this->assertSame(0, $primera->eventos()->count() + $segunda->eventos()->count());
+    }
+
     public function test_dos_cortes_seguidos_con_la_contingencia_bloqueada_se_vuelve_a_mirar_el_fin_anterior(): void
     {
         $dte = $this->documento(); // emitido a las 10:00:00

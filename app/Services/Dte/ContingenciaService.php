@@ -187,6 +187,13 @@ class ContingenciaService
                 if (! $actual->cese || $cese->lt($actual->inicio) || $cese->gt(HoraNegocio::ahora())) {
                     throw ValidationException::withMessages(['cese' => 'El cese debe estar entre el inicio y la hora actual, en una contingencia terminada.']);
                 }
+                // Tampoco hasta la contingencia siguiente: Hacienda podría rechazar dos períodos encimados.
+                if ($otra = $actual->vecinaEncimada($cese)) {
+                    $inicioOtra = HoraNegocio::aLocal($otra->inicio);
+                    throw ValidationException::withMessages(['cese' => 'Con ese cese se encimaría con la contingencia que empezó el '
+                        .$inicioOtra->format('d/m/Y').' a las '.$inicioOtra->format('H:i:s')
+                        .', y Hacienda podría rechazar el aviso. El cese tiene que quedar antes de esa hora.']);
+                }
                 $cambios['cese'] = $cese;
             }
             // Descarta solo preparaciones sin firma ni intento de envío. La evidencia

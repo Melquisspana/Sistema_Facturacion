@@ -17,6 +17,14 @@ class SerializadorContingenciaMh
         if (! $contingencia->cese || $documentos->isEmpty() || $documentos->count() > 1000) {
             throw ValidationException::withMessages(['contingencia' => 'Se requiere cese y entre 1 y 1000 documentos.']);
         }
+        // Último control antes de escribir el período del aviso, por si quedó encimado con
+        // otro por un camino sin control (datos viejos, dos pedidos a la vez).
+        if ($otra = $contingencia->vecinaEncimada($contingencia->cese)) {
+            $inicioOtra = HoraNegocio::aLocal($otra->inicio);
+            throw ValidationException::withMessages(['contingencia' => 'No se armó el aviso: su período se encima con el de otra contingencia, que empezó el '
+                .$inicioOtra->format('d/m/Y').' a las '.$inicioOtra->format('H:i:s').', y Hacienda podría rechazarlo. '
+                .'Corregí el cese de la primera para que termine antes de que empiece la segunda.']);
+        }
         $responsable = config('dte.invalidacion.responsable', []);
         foreach (['nombre', 'tipo_doc', 'num_doc'] as $campo) {
             if (blank($responsable[$campo] ?? null)) {

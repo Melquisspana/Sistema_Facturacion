@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\HoraNegocio;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
+ * @property Carbon $inicio
  * @property Carbon|null $cese
  */
 class Contingencia extends Model
@@ -43,6 +46,22 @@ class Contingencia extends Model
     public function scopeConAviso(Builder $query): Builder
     {
         return $query->where(fn (Builder $q) => $q->whereHas('dtes')->orWhereHas('eventos'));
+    }
+
+    /**
+     * Otra contingencia cuyo período se toca con el de esta, si esta terminara en $cese.
+     * Cuentan las activas, que todavía pueden sumar documentos, y las terminadas con aviso.
+     * Los extremos cuentan: el aviso lleva las horas al segundo y no se sabe si Hacienda los
+     * cuenta, así que entre dos períodos tiene que haber por lo menos un segundo (simulacro,
+     * F15). La tabla no distingue emisor ni ambiente: se compara con todas (lado seguro).
+     */
+    public function vecinaEncimada(CarbonInterface $cese): ?self
+    {
+        return self::query()->whereKeyNot($this->getKey())
+            ->where('inicio', '<=', HoraNegocio::aLocal($cese))
+            ->where(fn (Builder $q) => $q->whereNull('cese')
+                ->orWhere(fn (Builder $q) => $q->where('cese', '>=', HoraNegocio::aLocal($this->inicio))->conAviso()))
+            ->orderBy('inicio')->first();
     }
 
     public function activadaPor(): BelongsTo
