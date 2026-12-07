@@ -32,7 +32,9 @@
 
     @if (auth()->check() && config('dte.contingencia.enabled'))
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register(workerPath, { scope: '/' })
+            // El aviso guardado cambia si ve la red del local (la oficina sí, el vendedor no). Si le
+            // cambian el rol sin salir, la dirección cambia y el teléfono lo guarda de nuevo.
+            navigator.serviceWorker.register(workerPath + '?red={{ auth()->user()->veRedDelLocal() ? 1 : 0 }}', { scope: '/' })
                 .catch((error) => console.warn('No se pudo registrar el aviso sin internet', error));
         }
     @else

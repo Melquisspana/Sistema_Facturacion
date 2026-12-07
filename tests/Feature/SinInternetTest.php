@@ -92,6 +92,7 @@ class SinInternetTest extends TestCase
         $this->actingAs($this->vendedor());
         $this->get(route('rutas.mi-salida.index'))->assertOk()
             ->assertSee('navigator.serviceWorker.register(workerPath', false)
+            ->assertSee("register(workerPath + '?red=0'", false)
             ->assertSee("const workerPath = '/sw-contingencia.js'", false)
             ->assertSee("{ scope: '/' }", false)
             // Su «Salir» (POST a /logout) pasa por la limpieza antes de mandarse.
@@ -126,6 +127,24 @@ class SinInternetTest extends TestCase
                 ->assertSee('Abrir Facturación (sin internet)')
                 ->assertSee('href="https://example.test/"', false);
         }
+    }
+
+    public function test_role_change_without_logout_changes_worker_address_so_the_phone_saves_the_page_again(): void
+    {
+        // El teléfono guarda /sin-internet una sola vez, al instalar el worker. Si la dirección del
+        // worker no cambiara con el rol, un vendedor que pasa a la oficina sin salir seguiría sin
+        // ver la red del local en el aviso guardado (y al revés).
+        $usuario = $this->vendedor();
+        $this->actingAs($usuario);
+        $this->get('/profile')->assertOk()->assertSee("register(workerPath + '?red=0'", false);
+
+        $usuario->syncRoles(['jefe_vendedores']);
+        $this->get('/profile')->assertOk()->assertSee("register(workerPath + '?red=1'", false);
+        $this->get('/sin-internet')->assertOk()->assertSee('Sin internet: entrá por la red del local');
+
+        $usuario->syncRoles(['vendedor']);
+        $this->get('/profile')->assertOk()->assertSee("register(workerPath + '?red=0'", false);
+        $this->get('/sin-internet')->assertOk()->assertDontSee('Sin internet: entrá por la red del local');
     }
 
     public function test_logout_arrives_at_guest_page_with_cleanup(): void

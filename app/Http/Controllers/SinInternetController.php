@@ -9,11 +9,8 @@ class SinInternetController extends Controller
 {
     public function __invoke(Request $request): Response
     {
-        // «Entrá por la red del local» es solo de la oficina (06/12/2026). El vendedor es quien
-        // ve «Clientes» (`rutas.pedidos.ver`) en su layout del teléfono por no tener `rutas.ver`:
-        // el mismo criterio de rutas/clientes/index y show.
-        $usuario = $request->user();
-        $redLocal = ! ($usuario->can('rutas.pedidos.ver') && ! $usuario->can('rutas.ver'));
+        // «Entrá por la red del local» es solo de la oficina (06/12/2026).
+        $redLocal = $request->user()->veRedDelLocal();
 
         $url = config('dte.contingencia.url_local', '');
         $urlLocal = $redLocal && is_string($url) && filter_var($url, FILTER_VALIDATE_URL)
