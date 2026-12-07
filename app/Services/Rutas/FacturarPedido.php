@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\PrecioProductoResolver;
 use App\Support\Dte\CondicionOperacion;
+use App\Support\Dte\OrdenProductosOc;
 use App\Support\Dte\ReglaOrdenCompra;
 use App\Support\Dte\ResuelveEmisorUnico;
 use App\Support\OrdenCompra;
@@ -449,8 +450,9 @@ class FacturarPedido
     }
 
     /**
-     * Suma por producto y revisa lo que frena: producto borrado o inactivo, cantidad con
-     * decimales o sin precio aplicable para la sala (el mismo criterio que el editor).
+     * Suma por producto, en el orden de la hoja del cliente ({@see OrdenProductosOc::ordenar()}),
+     * y revisa lo que frena: producto borrado o inactivo, cantidad con decimales o sin precio
+     * aplicable para la sala (el mismo criterio que el editor).
      *
      * @param  Collection<int, PedidoSalaEnvio>  $envios  con `lineas.linea.producto`
      * @return array{lineas: list<array<string, mixed>>, problemas: list<string>}
@@ -461,12 +463,11 @@ class FacturarPedido
         foreach ($envios as $envio) {
             foreach ($envio->lineas as $l) {
                 $id = $l->linea->producto_id;
-                $porProducto[$id] ??= ['orden' => $l->linea->id, 'producto' => $l->linea->producto, 'cantidad' => '0.0000'];
-                $porProducto[$id]['orden'] = min($porProducto[$id]['orden'], $l->linea->id);
+                $porProducto[$id] ??= ['producto' => $l->linea->producto, 'cantidad' => '0.0000'];
                 $porProducto[$id]['cantidad'] = bcadd($porProducto[$id]['cantidad'], (string) $l->cantidad, 4);
             }
         }
-        uasort($porProducto, fn (array $a, array $b) => $a['orden'] <=> $b['orden']);
+        $porProducto = OrdenProductosOc::ordenar(collect($porProducto), fn (array $p) => $p['producto']);
 
         $sala = $pedido->sala;
         $lineas = [];

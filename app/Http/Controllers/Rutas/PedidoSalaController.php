@@ -9,6 +9,8 @@ use App\Models\ClienteSucursal;
 use App\Models\Dte;
 use App\Models\OrdenCompraRecibida;
 use App\Models\PedidoSala;
+use App\Models\PedidoSalaEnvioLinea;
+use App\Models\PedidoSalaLinea;
 use App\Models\Ruta;
 use App\Services\Rutas\FacturarPedido;
 use App\Services\Rutas\PedidosFabrica;
@@ -78,8 +80,10 @@ class PedidoSalaController extends Controller
     public function show(Request $request, PedidoSala $pedido, FacturarPedido $facturar, PedidosFabrica $fabrica): View
     {
         Gate::authorize('view', $pedido);
-        $pedido->load(['sala:id,cliente_id,nombre,codigo,requiere_orden_compra', 'sala.cliente:id,requiere_orden_compra', 'ruta:id,nombre', 'salida', 'salida.ruta:id,nombre', 'sacadoPor:id,nombre', 'registradoPor:id,name', 'lineas.producto:id,codigo,nombre',
-            'lineas.envioLineasVigentes', 'envios' => fn ($q) => $q->orderBy('numero'), 'envios.lineas.linea.producto:id,nombre',
+        $pedido->load(['sala:id,cliente_id,nombre,codigo,requiere_orden_compra', 'sala.cliente:id,requiere_orden_compra', 'ruta:id,nombre', 'salida', 'salida.ruta:id,nombre', 'sacadoPor:id,nombre', 'registradoPor:id,name',
+            // Los productos, también los de cada envío, en el orden de la hoja del cliente.
+            'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...), 'lineas.producto:id,codigo_barra,codigo,nombre', 'lineas.envioLineasVigentes',
+            'envios' => fn ($q) => $q->orderBy('numero'), 'envios.lineas' => PedidoSalaEnvioLinea::enOrdenDeLaHoja(...), 'envios.lineas.linea.producto:id,codigo_barra,nombre',
             'envios.registradoPor:id,name', 'envios.anuladoPor:id,name', 'envios.dte']);
 
         // `regresa`: por producto_id, llegó − facturado en los CCF vigentes (FacturarPedido::regresa).
@@ -140,8 +144,8 @@ class PedidoSalaController extends Controller
      */
     public static function datosHoja(PedidoSala $pedido, FacturarPedido $facturar, ?string $fecha): array
     {
-        $pedido->load(['sala:id,nombre,codigo', 'ruta:id,nombre', 'salida:id,ruta_id', 'salida.ruta:id,nombre', 'sacadoPor:id,nombre', 'lineas.producto:id,codigo,nombre',
-            'lineas.envioLineasVigentes', 'envios' => fn ($q) => $q->whereNull('anulado_en')->orderBy('numero'), 'envios.lineas', 'envios.dte']);
+        $pedido->load(['sala:id,nombre,codigo', 'ruta:id,nombre', 'salida:id,ruta_id', 'salida.ruta:id,nombre', 'sacadoPor:id,nombre',
+            'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...), 'lineas.producto:id,codigo_barra,codigo,nombre', 'lineas.envioLineasVigentes', 'envios' => fn ($q) => $q->whereNull('anulado_en')->orderBy('numero'), 'envios.lineas', 'envios.dte']);
 
         return [
             'pedido' => $pedido,
@@ -264,6 +268,7 @@ class PedidoSalaController extends Controller
     /** Con lo que piden los formularios: las líneas con lo mandado, los envíos con su CCF y la versión. */
     private function paraFormulario(PedidoSala $pedido, PedidosFabrica $fabrica): PedidoSala
     {
-        return $pedido->load($fabrica->relaciones())->load(['sala:id,nombre,codigo', 'lineas.producto:id,nombre,codigo', 'envios.dte']);
+        return $pedido->load($fabrica->relaciones())
+            ->load(['sala:id,nombre,codigo', 'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...), 'lineas.producto:id,codigo_barra,nombre,codigo', 'envios.dte']);
     }
 }

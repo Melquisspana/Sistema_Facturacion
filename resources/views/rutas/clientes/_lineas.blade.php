@@ -1,4 +1,4 @@
-{{-- Lo que se pidió en un pedido: cuántas cajas de cada producto, en el orden en que se pidió.
+{{-- Lo que se pidió en un pedido: cuántas cajas de cada producto, en el orden de la hoja del cliente.
      Sin precios. `$tope`: cuántas líneas mostrar (null, todas); el resto se ve en la historia. --}}
 @php
     $tope ??= null;

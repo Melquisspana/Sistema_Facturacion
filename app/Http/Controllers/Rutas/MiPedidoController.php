@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Rutas\PedidoSalaRequest;
 use App\Models\ClienteSucursal;
 use App\Models\PedidoSala;
+use App\Models\PedidoSalaLinea;
 use App\Models\PersonalRuta;
 use App\Models\SalidaRuta;
 use App\Models\User;
@@ -49,7 +50,7 @@ class MiPedidoController extends Controller
             : null;
         $pedidosHoy = $persona
             ? PedidoSala::query()->where('sacado_por_id', $persona->id)->whereDate('fecha', HoraNegocio::fechaHoy())->vigentes()
-                ->withExists('envios')->with(['sala:id,nombre', 'lineas.producto:id,nombre', 'salida'])->orderBy('id')->get()
+                ->withExists('envios')->with(['sala:id,nombre', 'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...), 'lineas.producto:id,codigo_barra,nombre', 'salida'])->orderBy('id')->get()
             : collect();
 
         $viaje = $this->viajeQueSuma($persona);

@@ -9,6 +9,7 @@ use App\Facades\Ajustes;
 use App\Mail\Pedidos\ResumenDiarioPedidosCorreo;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
+use App\Models\PedidoSalaEnvioLinea;
 use App\Models\PedidoSalaLinea;
 use App\Support\Correo\CandadoCorreoReal;
 use App\Support\HoraNegocio;
@@ -277,12 +278,13 @@ class ResumenDiarioPedidos
                 ])->values()->all(),
             ];
         };
-        $relaciones = ['pedido.sala:id,nombre', 'pedido.pedidoWeb', 'lineas.linea.producto:id,nombre'];
+        // Los productos, en el orden de la hoja del cliente.
+        $relaciones = ['pedido.sala:id,nombre', 'pedido.pedidoWeb', 'lineas' => PedidoSalaEnvioLinea::enOrdenDeLaHoja(...), 'lineas.linea.producto:id,codigo_barra,nombre'];
 
         // 1. Lo que llegó: el pedido que entró al sistema entre los dos correos. Uno que el
         // vendedor ya anuló no se nombra.
         $llegaron = PedidoSala::query()->vigentes()->whereBetween('created_at', [$desde, $hasta])
-            ->with(['sala:id,nombre', 'pedidoWeb', 'sacadoPor:id,nombre', 'lineas' => fn ($q) => $q->orderBy('id'), 'lineas.producto:id,nombre'])
+            ->with(['sala:id,nombre', 'pedidoWeb', 'sacadoPor:id,nombre', 'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...), 'lineas.producto:id,codigo_barra,nombre'])
             ->orderBy('id')->get();
         foreach ($llegaron as $pedido) {
             $salas[$sala($pedido)]['llego'][] = [
@@ -323,7 +325,7 @@ class ResumenDiarioPedidos
                 ->whereBetween('created_at', [$desde, $hasta])
                 ->select('subject_id'))
             ->whereIn('estado', [EstadoPedidoSala::Enviado->value, EstadoPedidoSala::NoSeTrae->value, EstadoPedidoSala::Volvio->value])
-            ->with(['sala:id,nombre', 'pedidoWeb', 'lineas' => fn ($q) => $q->orderBy('id'), 'lineas.producto:id,nombre', 'lineas.envioLineasVigentes'])
+            ->with(['sala:id,nombre', 'pedidoWeb', 'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...), 'lineas.producto:id,codigo_barra,nombre', 'lineas.envioLineasVigentes'])
             ->orderBy('id')
             ->get();
 
