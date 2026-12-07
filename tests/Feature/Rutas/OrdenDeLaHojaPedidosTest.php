@@ -5,6 +5,9 @@ namespace Tests\Feature\Rutas;
 use App\Enums\EstadoPedidoSala;
 use App\Models\Cliente;
 use App\Models\ClienteSucursal;
+use App\Models\Dte;
+use App\Models\Empresa;
+use App\Models\Establecimiento;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\PersonalRuta;
@@ -15,6 +18,7 @@ use App\Models\User;
 use App\Services\Rutas\PdfFabricaDiario;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
+use App\Services\Rutas\PedidosSala;
 use App\Services\Rutas\ResumenDiarioPedidos;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -76,16 +80,19 @@ class OrdenDeLaHojaPedidosTest extends TestCase
         ];
     }
 
-    /** Un pedido con los cuatro productos, cargados en el orden en que se crearon. */
-    private function pedido(EstadoPedidoSala $estado = EstadoPedidoSala::Registrado): PedidoSala
+    /**
+     * Un pedido con los cuatro productos, cargados en el orden en que se crearon. Sin
+     * `$cantidad`, 2, 3, 4 y 5.
+     */
+    private function pedido(EstadoPedidoSala $estado = EstadoPedidoSala::Registrado, string $fecha = '2026-12-07', ?string $cantidad = null): PedidoSala
     {
         $pedido = PedidoSala::create([
             'cliente_sucursal_id' => $this->sala->id, 'ruta_id' => $this->ruta->id,
             'sacado_por_id' => $this->persona->id, 'registrado_por' => $this->vendedor->id,
-            'fecha' => '2026-12-07', 'estado' => $estado,
+            'fecha' => $fecha, 'estado' => $estado,
         ]);
         foreach ($this->productos as $i => $producto) {
-            $pedido->lineas()->create(['producto_id' => $producto->id, 'cantidad' => (string) ($i + 2)]);
+            $pedido->lineas()->create(['producto_id' => $producto->id, 'cantidad' => $cantidad ?? (string) ($i + 2)]);
         }
 
         return $pedido;
@@ -217,6 +224,20 @@ class OrdenDeLaHojaPedidosTest extends TestCase
         $this->assertEnOrden($this->get(route('rutas.pedidos.no-mandar', $enParte))->assertOk()->getContent());
     }
 
+    public function test_el_aviso_de_cantidades_al_corregir_va_en_el_orden_de_la_hoja(): void
+    {
+        // Tres pedidos de 1 de cada uno: ya hay con qué comparar, y 10 es más del triple.
+        foreach (['2026-11-16', '2026-11-23', '2026-11-30'] as $fecha) {
+            $this->pedido(EstadoPedidoSala::Enviado, $fecha, '1');
+        }
+        $pedido = $this->pedido(cantidad: '10');
+
+        $this->assertSame(
+            array_map(fn (string $nombre) => 'Revisá: '.$nombre.' lleva 10 y esta sala suele llevar 1.', self::EN_ORDEN),
+            app(PedidosSala::class)->avisosCantidad($pedido),
+        );
+    }
+
     public function test_la_auditoria_de_la_correccion_guarda_los_productos_en_el_orden_de_la_hoja(): void
     {
         $pedido = $this->pedido();
@@ -231,5 +252,43 @@ class OrdenDeLaHojaPedidosTest extends TestCase
         $log = Activity::where('description', PedidosOficina::AUDITORIA_CORRIGE)->sole();
         $this->assertSame(self::EN_ORDEN, array_column($log->properties['antes']['lineas'], 'producto'));
         $this->assertSame(self::EN_ORDEN, array_column($log->properties['despues']['lineas'], 'producto'));
+    }
+
+    // ══════════════════════════════ vendedor
+
+    public function test_el_vendedor_ve_sus_pedidos_de_hoy_en_el_orden_de_la_hoja(): void
+    {
+        $this->pedido();
+
+        $this->assertEnOrden($this->actingAs($this->vendedor)->get(route('rutas.sacar-pedido.index'))->assertOk()->getContent());
+    }
+
+    public function test_por_entregar_dice_lo_que_no_vino_en_el_orden_de_la_hoja(): void
+    {
+        config(['dte.ambiente' => '01', 'rutas.entregas_desde' => '2026-09-28', 'rutas.ambiente_ccf' => null]);
+        $pedido = $this->pedido();
+        $envio = $this->mandarCasiTodo($pedido);
+        $establecimiento = Establecimiento::create(['empresa_id' => Empresa::create(['razon_social' => 'Empresa de prueba', 'ambiente' => '01', 'activo' => true])->id,
+            'codigo' => 'M001', 'nombre' => 'Casa', 'activo' => true]);
+        $dte = Dte::create([
+            'establecimiento_id' => $establecimiento->id, 'tipo_dte' => '03', 'estado' => 'aceptado', 'ambiente' => '01',
+            'sello_recepcion' => '2026'.strtoupper(Str::random(36)), 'fecha_procesamiento_mh' => now(),
+            'cliente_id' => $this->sala->cliente_id, 'cliente_sucursal_id' => $this->sala->id,
+            'numero_control' => 'DTE-03-M001P002-000000000000701', 'fecha_emision' => now()->toDateString(), 'hora_emision' => '07:00:00', 'total_pagar' => '10.00',
+        ]);
+        $envio->update(['dte_id' => $dte->id]);
+
+        $html = $this->actingAs($this->vendedor)->get(route('rutas.por-entregar.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('No vino:', $html);
+        $this->assertEnOrden($html);
+    }
+
+    public function test_clientes_muestra_lo_que_se_saco_en_el_orden_de_la_hoja(): void
+    {
+        $this->pedido();
+        $this->actingAs($this->vendedor);
+
+        $this->assertEnOrden($this->get(route('rutas.clientes.index'))->assertOk()->getContent());
+        $this->assertEnOrden($this->get(route('rutas.clientes.show', $this->sala))->assertOk()->getContent());
     }
 }

@@ -133,10 +133,10 @@ class PanelClientes
         ];
     }
 
-    /** Lo que se muestra de cada pedido: quién lo sacó y cuánto de cada producto, en el orden en que se pidió. */
+    /** Lo que se muestra de cada pedido: quién lo sacó y cuánto de cada producto, en el orden de la hoja del cliente. */
     private static function delPedido(): array
     {
-        return ['sacadoPor:id,nombre', 'lineas' => fn ($q) => $q->orderBy('id'), 'lineas.producto:id,nombre'];
+        return ['sacadoPor:id,nombre', 'lineas' => fn ($q) => $q->enOrdenDeLaHoja(), 'lineas.producto:id,codigo_barra,nombre'];
     }
 
     /**

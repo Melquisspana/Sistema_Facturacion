@@ -74,8 +74,9 @@ class ClientesRutasTest extends TestCase
         $this->salaSur = $this->sala('Sala de prueba Sur', '9002', $this->sur);
 
         UnidadMedida::create(['codigo' => '59', 'nombre' => 'Unidad', 'abreviatura' => 'u', 'activo' => true]);
-        $this->galleta = Producto::factory()->create(['nombre' => 'Galleta de prueba', 'codigo' => 'G01', 'precio_unitario' => 7.77]);
-        $this->canilla = Producto::factory()->create(['nombre' => 'Canilla de prueba', 'codigo' => 'C01', 'precio_unitario' => 3.33]);
+        // Con su lugar en la hoja del cliente (posicion_oc): así salen en todas las pantallas.
+        $this->galleta = Producto::factory()->create(['nombre' => 'Galleta de prueba', 'codigo' => 'G01', 'precio_unitario' => 7.77, 'posicion_oc' => 1]);
+        $this->canilla = Producto::factory()->create(['nombre' => 'Canilla de prueba', 'codigo' => 'C01', 'precio_unitario' => 3.33, 'posicion_oc' => 2]);
     }
 
     private function sala(string $nombre, string $codigo, ?Ruta $zona): ClienteSucursal

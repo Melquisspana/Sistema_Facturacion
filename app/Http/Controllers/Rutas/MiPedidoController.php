@@ -49,7 +49,7 @@ class MiPedidoController extends Controller
             : null;
         $pedidosHoy = $persona
             ? PedidoSala::query()->where('sacado_por_id', $persona->id)->whereDate('fecha', HoraNegocio::fechaHoy())->vigentes()
-                ->withExists('envios')->with(['sala:id,nombre', 'lineas.producto:id,nombre', 'salida'])->orderBy('id')->get()
+                ->withExists('envios')->with(['sala:id,nombre', 'lineas' => fn ($q) => $q->enOrdenDeLaHoja(), 'lineas.producto:id,codigo_barra,nombre', 'salida'])->orderBy('id')->get()
             : collect();
 
         $viaje = $this->viajeQueSuma($persona);

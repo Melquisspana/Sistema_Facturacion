@@ -92,7 +92,7 @@ class PedidosSala
      */
     public function avisosCantidad(PedidoSala $pedido): array
     {
-        $lineas = $pedido->lineas()->with('producto:id,nombre')->orderBy('id')->get();
+        $lineas = $pedido->lineas()->with('producto:id,codigo_barra,nombre')->enOrdenDeLaHoja()->get();
         $nombres = $lineas->pluck('producto.nombre', 'producto_id');
 
         return collect($this->cantidadesExageradas($pedido->cliente_sucursal_id, $lineas->map->only(['producto_id', 'cantidad'])->all()))
