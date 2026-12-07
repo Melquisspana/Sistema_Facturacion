@@ -32,6 +32,9 @@ const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 self.addEventListener('fetch', (event) => {
     const request = event.request;
+    // Solo se atiende abrir o recargar pantallas. Un formulario mandado sin señal (POST, como
+    // «Entregado» en Por entregar) sigue mostrando el error de Chrome y no se reabre solo: repetirlo
+    // podría anotar dos veces una entrega o un pedido (06/12/2026). «Mandar pedido» lo ataja antes.
     if (request.mode !== 'navigate' || request.method !== 'GET') return;
 
     event.respondWith((async () => {

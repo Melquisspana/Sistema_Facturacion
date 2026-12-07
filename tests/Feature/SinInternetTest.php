@@ -150,6 +150,8 @@ class SinInternetTest extends TestCase
     public function test_worker_only_caches_offline_page_and_handles_specified_navigations(): void
     {
         $js = file_get_contents(public_path('sw-contingencia.js'));
+        // A propósito, solo GET: un POST sin señal («Entregado») no se repite ni muestra el aviso,
+        // para no anotar dos veces una entrega o un pedido (06/12/2026).
         $this->assertStringContainsString("request.mode !== 'navigate' || request.method !== 'GET'", $js);
         $this->assertStringContainsString('[502, 504, 520, 521, 522, 523, 524, 525, 526, 527]', $js);
         $this->assertStringContainsString('response.status !== 200', $js);
