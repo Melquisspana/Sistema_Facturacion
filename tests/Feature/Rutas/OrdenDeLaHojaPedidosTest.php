@@ -15,6 +15,7 @@ use App\Models\Producto;
 use App\Models\Ruta;
 use App\Models\UnidadMedida;
 use App\Models\User;
+use App\Services\Rutas\FacturarPedido;
 use App\Services\Rutas\PdfFabricaDiario;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
@@ -290,5 +291,22 @@ class OrdenDeLaHojaPedidosTest extends TestCase
 
         $this->assertEnOrden($this->get(route('rutas.clientes.index'))->assertOk()->getContent());
         $this->assertEnOrden($this->get(route('rutas.clientes.show', $this->sala))->assertOk()->getContent());
+    }
+
+    // ══════════════════════════════ facturación
+
+    public function test_llego_de_pedidos_muestra_los_productos_en_el_orden_de_la_hoja(): void
+    {
+        $this->mandarCasiTodo($this->pedido());
+
+        $this->assertEnOrden($this->actingAs($this->oficina)->get(route('facturacion.llego-de-fabrica'))->assertOk()->getContent());
+    }
+
+    public function test_lo_que_llego_para_el_ccf_va_en_el_orden_de_la_hoja(): void
+    {
+        $pedido = $this->pedido();
+        $this->mandarCasiTodo($pedido);
+
+        $this->assertSame(self::EN_ORDEN, array_column(app(FacturarPedido::class)->propuesta($pedido)['lineas'], 'nombre'));
     }
 }
