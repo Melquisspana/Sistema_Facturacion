@@ -455,7 +455,7 @@
                             <h2 id="eliminar-lote-titulo" class="text-lg font-semibold text-gray-800">¿Eliminar el PPQ {{ $lote->referencia }}? Ya se presentó.</h2>
                             <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600">
                                 <li>El PPQ sale de la lista.</li>
-                                <li>{{ $ccfDelLote }} CCF{{ $ncDelLote > 0 ? ' y '.$ncDelLote.' NC' : '' }} vuelven a «por presentar» para armar otro.</li>
+                                <li>{{ $ccfDelLote }} CCF{{ $ncDelLote > 0 ? ' y '.$ncDelLote.' NC' : '' }} {{ $ccfDelLote === 1 && $ncDelLote === 0 ? 'vuelve' : 'vuelven' }} a «por presentar» para armar otro.</li>
                                 <li>{{ $casosDelLote->isNotEmpty() ? 'El registro del caso '.$casosDelLote->implode(', ').' queda anulado' : 'La presentación registrada queda anulada' }}; no se borra, queda como constancia.</li>
                                 @if ($ncDelLote > 0)
                                     <li>El archivo de NC no se repite: las NC entran solas con su CCF en el PPQ nuevo.</li>

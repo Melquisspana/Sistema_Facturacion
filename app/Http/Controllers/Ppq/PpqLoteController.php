@@ -423,15 +423,16 @@ class PpqLoteController extends Controller
     }
 
     /**
-     * Se elimina en cualquier momento, menos con pagos, con el TXT de pagos subido, con sus
-     * CCF en un quedan de Cobros o con otra constancia de recibido (Melqui, 14/12/2026; la
-     * regla es {@see PpqLote::motivoParaNoEliminar()}, la misma de la ficha). Se revisa con el
-     * lote bloqueado, como el «quitar».
+     * Se elimina en cualquier momento, menos con pagos, con el TXT de pagos subido o con sus
+     * CCF en un quedan de Cobros sin la presentación registrada (Melqui, 14/12/2026; la regla
+     * es {@see PpqLote::motivoParaNoEliminar()}, la misma de la ficha). Se revisa con el lote
+     * bloqueado, como el «quitar».
      *
      * Un lote que ya no se arma (presentado, con caso u observado) pide el motivo: el cliente
      * lo rechazó y se arma otro. Su presentación queda descartada en Cobros (no se borra) y
      * todos sus documentos actuales, CCF y NC, vuelven a «por presentar». Lo que ya salió del
-     * lote, el archivo de NC y lo pagado no se tocan. Uno que se arma sigue como antes, sin motivo.
+     * lote, el archivo de NC y lo pagado no se tocan. Uno que se arma sigue como antes: sin
+     * motivo y sin anular nada.
      */
     public function destroy(Request $request, PpqLote $lote, LiberarCcfDeLoteBorrado $liberador): RedirectResponse
     {
@@ -441,15 +442,16 @@ class PpqLoteController extends Controller
             if (($freno = $actual->motivoParaNoEliminar($real, bloquear: true)) !== null) {
                 return "Este PPQ ya no se elimina: {$freno}.";
             }
-            $motivo = $actual->eliminarPideMotivo($real) ? $request->validate(
+            $presentado = $actual->eliminarPideMotivo($real);
+            $motivo = $presentado ? $request->validate(
                 ['motivo' => ['required', 'string', 'min:5', 'max:500']],
                 ['motivo.required' => 'Escribí por qué se elimina: el PPQ ya se presentó y el motivo queda en la auditoría.',
                     'motivo.min' => 'El motivo tiene que decir algo, por ejemplo: el cliente rechazó el PPQ.'],
                 ['motivo' => 'motivo'],
             )['motivo'] : null;
             $usuario = $request->user();
-            $casos = $actual->casos()->all();
-            $descartados = $liberador->descartarPresentacion($actual, $usuario, $motivo, $casos);
+            $casos = $presentado ? $actual->casos()->all() : [];
+            $descartados = $presentado ? $liberador->descartarPresentacion($actual, $usuario, $motivo, $casos) : collect();
             $resultado = $liberador->liberar($actual, $usuario, conNc: true, motivo: $motivo, casos: $casos);
             if ($motivo !== null) {
                 $actual->update(['observaciones' => trim(((string) $actual->observaciones)."\nSe eliminó el ".now()->format('d/m/Y')

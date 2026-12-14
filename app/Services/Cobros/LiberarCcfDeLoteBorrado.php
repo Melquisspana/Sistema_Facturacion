@@ -89,7 +89,9 @@ class LiberarCcfDeLoteBorrado
      * Antes de liberar un lote ya presentado: la presentación de ESTE lote deja de contar en
      * sus documentos actuales (CCF y NC). El «recibido» de sus casos y el «presentado»
      * `ppq-{id}-presentado` pasan a Descartado, con quién, cuándo y por qué; no se borran. Lo
-     * que ya salió del lote (devuelto por un caso o un TXT) no es renglón y no se toca. No usa
+     * que ya salió del lote (devuelto por un caso o un TXT) no es renglón y no se toca, ni el
+     * recibido de otro lote ({@see PpqLote::esRecibidoPropio()}). Lo que liberar conservaría
+     * sin otra constancia ya lo frenó {@see PpqLote::motivoParaNoEliminar()}. No usa
      * {@see CobroEvento::resolver()}, porque su bitácora habla de pagos.
      *
      * @param  list<string>  $casos  los de {@see PpqLote::casos()}
@@ -103,7 +105,8 @@ class LiberarCcfDeLoteBorrado
             ->where(fn ($q) => $q->where(fn ($r) => $r->where('tipo', TipoEventoCobro::Recibido->value)
                 ->whereIn('referencia_linea', array_map(fn (string $caso) => "caso-{$caso}", $casos)))
                 ->orWhere(fn ($r) => $r->where('tipo', TipoEventoCobro::Presentacion->value)->where('referencia_linea', "ppq-{$lote->id}-presentado")))
-            ->orderBy('id')->lockForUpdate()->get();
+            ->orderBy('id')->lockForUpdate()->get()
+            ->filter(fn (CobroEvento $evento) => $evento->tipo !== TipoEventoCobro::Recibido || $lote->esRecibidoPropio($evento))->values();
         $texto = "Se eliminó el PPQ {$lote->referencia}".($casos === [] ? '' : ' (caso '.implode(', ', $casos).')')
             .($motivo === null ? '' : ": {$motivo}").' — '.$usuario->name.', '.now()->format('d/m/Y H:i');
         foreach ($eventos as $evento) {

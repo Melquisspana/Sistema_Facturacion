@@ -2,6 +2,7 @@
 
 namespace App\Services\Cobros;
 
+use App\Enums\Cobros\EstadoEventoCobro;
 use App\Enums\Cobros\EstadoPagoCobro;
 use App\Enums\Cobros\EstadoPresentacionCobro;
 use App\Enums\Cobros\TipoEventoCobro;
@@ -174,8 +175,11 @@ class ReporteCasoCalleja
                     'presentacion_estado' => EstadoPresentacionCobro::Recibida->value,
                     'revisar_historico' => false,
                 ])->save();
+                // Solo se reusa el vigente: el de un PPQ eliminado con el mismo caso quedó
+                // descartado, y este registro nuevo lleva su propia fecha.
                 CobroEvento::firstOrCreate(
-                    ['cobro_documento_id' => $doc->id, 'tipo' => TipoEventoCobro::Recibido->value, 'referencia_linea' => 'caso-'.$caso],
+                    ['cobro_documento_id' => $doc->id, 'tipo' => TipoEventoCobro::Recibido->value, 'referencia_linea' => 'caso-'.$caso,
+                        'estado' => EstadoEventoCobro::Aplicado->value],
                     ['origen' => 'manual', 'fecha' => today()->toDateString(), 'user_id' => $usuario?->id,
                         'detalle' => "Registrado por Calleja en el caso {$caso}.", 'datos' => ['caso' => $caso]],
                 );

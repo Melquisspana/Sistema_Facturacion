@@ -579,7 +579,8 @@
                                         <td class="p-2">
                                             <span class="md:hidden block text-xs font-sans text-gray-500 dark:text-paper-300">Hecho</span>
                                             {{ $evento->tipo->label() }}
-                                            @if ($evento->tipo->afectaCobrado())
+                                            {{-- También el recibido o la presentación que no cuentan (p. ej. los de un PPQ eliminado). --}}
+                                            @if ($evento->tipo->afectaCobrado() || ! $evento->estado->cuenta())
                                                 <span class="block mt-0.5 inline-flex px-1.5 py-0.5 rounded-full text-[10px] {{ $evento->estado->clase() }}"
                                                       title="{{ $evento->estado->detalle() }}">{{ $evento->estado->label() }}</span>
                                             @endif

@@ -5,11 +5,13 @@ namespace App\Models;
 use App\Enums\Cobros\EstadoPresentacionCobro;
 use App\Enums\EstadoPpq;
 use App\Facades\Ajustes;
+use App\Models\Cobros\CobroEvento;
 use App\Models\Cobros\CobroSolicitud;
 use App\Services\Cobros\ElegibilidadPpqSeguimiento;
 use App\Services\Cobros\LiberarCcfDeLoteBorrado;
 use App\Services\Cobros\SoltarCcfDelQuedan;
 use App\Services\Ppq\FichaLotePpq;
+use App\Support\EjercicioControl;
 use App\Support\OrdenCompra;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -166,9 +168,16 @@ class PpqLote extends Model
     /**
      * Por qué el lote ya no se elimina, o null si se elimina. Se elimina en cualquier momento
      * (armado, presentado, con reporte del caso u observado), menos cuando ya hay pagos o se
-     * subió el TXT de pagos (Melqui, 14/12/2026), cuando sus CCF van en un quedan de Cobros
-     * (el armado sin la presentación registrada, o cualquiera si el lote ya se presentó) y
-     * cuando un documento tiene otra constancia de «recibido» que no es de este lote.
+     * subió el TXT de pagos (Melqui, 14/12/2026) y cuando sus CCF van en un quedan de Cobros
+     * armado sin la presentación registrada.
+     *
+     * Uno que se arma no anula ninguna presentación: lo que no vuelve a «por presentar» (el
+     * duplicado de un doble clic, la NC que el TXT devolvió ya recibida) lo conserva el
+     * liberador con su motivo, como siempre. Uno ya presentado anula la de todos sus
+     * documentos; por eso frena, como el procedimiento del 14/12, si alguno se quedaría como
+     * está: con pago, en un quedan de Cobros, también en otro PPQ vigente, o un CCF con otra
+     * constancia de «recibido» que no es de este lote. La NC con el recibido de su caso
+     * anterior no frena: se queda con él.
      *
      * La usan destroy(), con `$bloquear` y el lote bloqueado, y la ficha, que en vez del botón
      * muestra este motivo. Lo pagado de menos que el TXT devolvió de OTRO lote no frena, con la
@@ -191,25 +200,46 @@ class PpqLote extends Model
             return "sus CCF van en el quedan {$quedan->referencia}, que se armó en Cobros";
         }
         $documentos = app(LiberarCcfDeLoteBorrado::class)->documentosDe($this, $items, $bloquear, ['03', '05']);
-        $propias = $this->casos()->map(fn (string $caso) => "caso-{$caso}");
+        $presentado = $this->eliminarPideMotivo($estadoReal);
+        $ocupadas = $presentado ? app(ElegibilidadPpqSeguimiento::class)->claves($this->id) : collect();
         foreach ($documentos as $doc) {
             $nombre = ($doc->tipo_dte === '05' ? 'la NC ' : 'el CCF ').$doc->correlativoCorto();
-            if ($doc->tipo_dte === '03' && ! app(ElegibilidadPpqSeguimiento::class)->pagoAdmitePpq($doc)) {
+            if (($doc->tipo_dte === '03' || $presentado) && ! app(ElegibilidadPpqSeguimiento::class)->pagoAdmitePpq($doc)) {
                 return "ya tiene pagos registrados ({$nombre})";
             }
+            if (! $presentado) {
+                continue;
+            }
             // Presentado desde un quedan de Cobros: su presentación es la del quedan, no la del PPQ.
-            if ($doc->tipo_dte === '03' && $doc->cobro_solicitud_id !== null && ! $this->seEditaSegun($estadoReal)) {
+            if ($doc->cobro_solicitud_id !== null) {
                 $quedan = CobroSolicitud::whereKey($doc->cobro_solicitud_id)->value('referencia') ?? '#'.$doc->cobro_solicitud_id;
 
-                return "sus CCF van en el quedan {$quedan}, que se armó en Cobros";
+                return ($doc->tipo_dte === '03' ? 'sus CCF van' : "{$nombre} va")." en el quedan {$quedan}, que se armó en Cobros";
             }
-            $ajenas = $doc->eventos->pluck('referencia_linea')->reject(fn ($referencia) => $propias->contains($referencia));
-            if ($ajenas->isNotEmpty() && in_array($doc->getAttribute('presentacion_estado'), [EstadoPresentacionCobro::Presentada, EstadoPresentacionCobro::Recibida], true)) {
+            if (($otro = $ocupadas->get(EjercicioControl::llave($doc->numero_control_norm, $doc->ejercicio_control))
+                ?? ($doc->dte_id !== null ? $ocupadas->get('dte:'.$doc->dte_id) : null)) !== null) {
+                return "{$nombre} también está en el PPQ #{$otro}";
+            }
+            $ajenas = $doc->eventos->reject(fn (CobroEvento $evento) => $this->esRecibidoPropio($evento))->pluck('referencia_linea');
+            if ($doc->tipo_dte === '03' && $ajenas->isNotEmpty()
+                && in_array($doc->getAttribute('presentacion_estado'), [EstadoPresentacionCobro::Presentada, EstadoPresentacionCobro::Recibida], true)) {
                 return "{$nombre} tiene otra constancia de recibido ({$ajenas->implode(', ')})";
             }
         }
 
         return null;
+    }
+
+    /**
+     * ¿Este «recibido» es del caso de ESTE lote? Su número es uno de {@see casos()} y es de
+     * después de armado el lote: uno anterior es de otro lote (p. ej. lo pagado de menos o la
+     * NC que el TXT devolvió), aunque el número coincida. Mismo criterio de fechas que
+     * {@see ElegibilidadPpqSeguimiento::itemsVigentes()}.
+     */
+    public function esRecibidoPropio(CobroEvento $evento): bool
+    {
+        return $evento->created_at !== null && $this->created_at !== null && $evento->created_at->gte($this->created_at)
+            && $this->casos()->contains(fn (string $caso) => $evento->referencia_linea === "caso-{$caso}");
     }
 
     /** Eliminar un lote que ya no se arma (presentado, con caso u observado) pide el motivo. */
@@ -219,14 +249,14 @@ class PpqLote extends Model
     }
 
     /**
-     * Los números de caso de Calleja de este lote: el reporte del caso los deja en las
-     * observaciones («Caso N de Calleja.»), que en un lote presentado ya no se editan.
+     * Los números de caso de Calleja de este lote: la línea «Caso N de Calleja.» que el
+     * reporte del caso deja en las observaciones. Un «caso N» escrito a mano no cuenta.
      *
      * @return Collection<int, numeric-string>
      */
     public function casos(): Collection
     {
-        preg_match_all('/\bCaso\s+(\d{1,12})\b(?!\d)/i', (string) $this->observaciones, $coincidencias);
+        preg_match_all('/^Caso (\d{1,12}) de Calleja\.\r?$/m', (string) $this->observaciones, $coincidencias);
 
         return collect($coincidencias[1])->unique()->values();
     }

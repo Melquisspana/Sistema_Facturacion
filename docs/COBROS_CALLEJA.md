@@ -307,8 +307,9 @@ Estas reglas estaban repartidas en las revisiones fechadas de septiembre de 2026
 
 ### Eliminar un PPQ (desde el 14/12/2026)
 
-- «Eliminar lote» va en cualquier momento (armado, presentado, con reporte del caso u observado), menos con pagos (pagado, parcial o con diferencia), con el TXT de pagos subido, con sus CCF en un quedan de Cobros o con otra constancia de «recibido» que no sea de ese lote. La ficha dice cuál de esas frena. Regla única: `PpqLote::motivoParaNoEliminar()`.
-- Uno ya presentado pide el motivo. Sus CCF y NC actuales vuelven a «por presentar» con la nota `ppq-{id}-borrado`. El «recibido» de su caso y el `ppq-{id}-presentado` quedan **Descartados** (no se borran) y ya no cuentan para conservar un CCF ni para la fecha del lote siguiente.
+- «Eliminar lote» va en cualquier momento (armado, presentado, con reporte del caso u observado), menos con pagos (pagado, parcial o con diferencia), con el TXT de pagos subido o con sus CCF en un quedan de Cobros sin la presentación registrada. La ficha dice cuál de esas frena. Regla única: `PpqLote::motivoParaNoEliminar()`.
+- Uno armado se elimina como siempre: sin motivo, sin anular nada, y lo que no vuelve (el duplicado de un doble clic, la NC que el TXT devolvió ya recibida) se conserva con su motivo. Uno ya presentado frena también si un documento se quedaría como está: con pago, en un quedan de Cobros, en otro PPQ vigente, o un CCF con otro «recibido» que no es de ese lote. El caso del lote es la línea «Caso N de Calleja.» de sus observaciones, y su «recibido» tiene que ser posterior al lote: un «caso N» escrito a mano no cuenta.
+- Uno ya presentado pide el motivo. Sus CCF y NC actuales vuelven a «por presentar» con la nota `ppq-{id}-borrado`. El «recibido» de su caso y el `ppq-{id}-presentado` quedan **Descartados** (no se borran) y ya no cuentan para conservar un CCF ni para la fecha del lote siguiente. Si el PPQ nuevo se registra con el mismo número de caso, se crea un «recibido» nuevo con su fecha.
 - No se toca lo que ya salió del lote (devuelto por un caso o un TXT), el archivo de NC (las NC siguen exportadas y entran solas con su CCF en el PPQ nuevo) ni lo pagado. Queda en la auditoría `ppq.lote_eliminado` con el motivo, los casos y los eventos descartados.
 
 ### Revisión histórica y correo

@@ -351,4 +351,174 @@ class PpqEliminarLotePresentadoTest extends TestCase
             ->assertDontSee('Eliminar lote')->assertDontSee('name="motivo"', false)
             ->assertSee('Este PPQ ya no se elimina: ya tiene pagos registrados.');
     }
+
+    /** Con un solo CCF, el diálogo habla en singular. */
+    public function test_el_dialogo_con_un_solo_ccf_dice_vuelve(): void
+    {
+        $oficina = $this->usuario();
+        $a = $this->ccf();
+        $b = $this->ccf();
+        $this->crearPpq($oficina, $a, $b)->assertSessionHasNoErrors();
+        $lote = PpqLote::sole();
+        $this->travel(1)->seconds();
+        $this->cargarReporte($oficina, $lote, '25459', $a)->assertSessionHasNoErrors();
+        $this->assertSame(1, $lote->items()->count(), 'b salió por el caso');
+
+        $this->actingAs($oficina)->get(route('ppq.lotes.show', $lote))->assertOk()
+            ->assertSee('1 CCF vuelve a «por presentar»', false)
+            ->assertDontSee('1 CCF vuelven', false);
+    }
+
+    /**
+     * La NC que el TXT devolvió (Calleja no la descontó) ya estaba recibida en el caso de su
+     * lote y entra sola en el PPQ siguiente. Ese PPQ se elimina armado, como antes, y también
+     * presentado: la NC se queda como estaba, con el recibido de su caso.
+     */
+    public function test_un_ppq_con_la_nc_que_el_txt_devolvio_se_elimina_y_la_nc_queda_con_su_caso(): void
+    {
+        $oficina = $this->usuario();
+        $a = $this->ccf();
+        [$ncDte, $ncDoc] = $this->nc($a);
+        $this->crearPpq($oficina, $a)->assertSessionHasNoErrors();
+        $loteA = PpqLote::sole();
+        $this->travel(1)->seconds();
+        $this->cargarReporte($oficina, $loteA, '111', $a, $ncDoc)->assertSessionHasNoErrors();
+        $this->assertSame(EstadoPresentacionCobro::Recibida, $ncDoc->fresh()->presentacion_estado);
+        // Lo que hace ReenviarPendientesTxt con una NC no descontada: sale del lote y queda anotada en su CCF.
+        $loteA->items()->where('tipo_dte', '05')->delete();
+        CobroEvento::create(['cobro_documento_id' => $a->id, 'tipo' => 'nota', 'origen' => 'manual', 'fecha' => today(),
+            'referencia_linea' => 'txt-abcdef123456-nc-'.$ncDte->id, 'datos' => ['ppq_lote_id' => $loteA->id, 'hash' => 'x', 'nc_dte_id' => $ncDte->id]]);
+        $recibidoA = $ncDoc->eventos()->where('referencia_linea', 'caso-111')->sole();
+
+        $this->travel(1)->days();
+        $d = $this->ccf();
+        $this->crearPpq($oficina, $d)->assertSessionHasNoErrors();
+        $armado = PpqLote::latest('id')->firstOrFail();
+        $this->assertSame(1, $armado->items()->where('dte_id', $ncDte->id)->count(), 'la NC devuelta entra sola');
+        $this->actingAs($oficina)->get(route('ppq.lotes.show', $armado))->assertOk()
+            ->assertSee('Eliminar lote')->assertDontSee('Este PPQ ya no se elimina');
+        $this->eliminar($oficina, $armado, null)->assertRedirect(route('ppq.lotes.index'));
+        $this->assertSoftDeleted($armado);
+        $this->assertSame(EstadoPresentacionCobro::SinPresentar, $d->fresh()->presentacion_estado);
+        $this->assertSame(EstadoPresentacionCobro::Recibida, $ncDoc->fresh()->presentacion_estado);
+        $this->assertSame(EstadoEventoCobro::Aplicado, $recibidoA->fresh()->estado);
+
+        // Otra vez, y ahora presentado con el caso 222: se elimina con motivo; la NC sigue con el caso 111.
+        $this->travel(1)->days();
+        $this->crearPpq($oficina, $d)->assertSessionHasNoErrors();
+        $presentado = PpqLote::latest('id')->firstOrFail();
+        $this->assertSame(1, $presentado->items()->where('dte_id', $ncDte->id)->count());
+        $this->travel(1)->seconds();
+        $this->cargarReporte($oficina, $presentado, '222', $d, $ncDoc)->assertSessionHasNoErrors();
+        $this->eliminar($oficina, $presentado)->assertSessionHasNoErrors()->assertRedirect(route('ppq.lotes.index'))
+            ->assertSessionHas('status', fn ($m) => str_contains($m, 'caso 222') && str_contains($m, 'Calleja ya lo registró (caso 111)'));
+        $this->assertSoftDeleted($presentado);
+        $this->assertSame(EstadoPresentacionCobro::SinPresentar, $d->fresh()->presentacion_estado);
+        $this->assertSame(EstadoPresentacionCobro::Recibida, $ncDoc->fresh()->presentacion_estado);
+        $this->assertSame(EstadoEventoCobro::Aplicado, $recibidoA->fresh()->estado);
+        $this->assertSame(EstadoEventoCobro::Descartado, $ncDoc->eventos()->where('referencia_linea', 'caso-222')->sole()->estado);
+    }
+
+    /**
+     * Un «caso 111» escrito a mano en las observaciones no hace propio el recibido de OTRO lote:
+     * armado no anula nada, y presentado ese recibido frena, como el procedimiento del 14/12.
+     */
+    public function test_un_caso_escrito_a_mano_no_anula_el_recibido_de_otro_lote(): void
+    {
+        $oficina = $this->usuario();
+        $x = $this->ccf();
+        // Lo pagado de menos que el TXT devolvió del lote del caso 111: sigue con su recibido.
+        $x->forceFill(['pago_estado' => 'parcial', 'monto_pagado' => '60.00'])->save();
+        $recibido = CobroEvento::create(['cobro_documento_id' => $x->id, 'tipo' => 'recibido', 'origen' => 'manual', 'fecha' => '2026-10-01',
+            'referencia_linea' => 'caso-111', 'datos' => ['caso' => '111']]);
+        CobroEvento::create(['cobro_documento_id' => $x->id, 'tipo' => 'nota', 'origen' => 'manual', 'fecha' => '2026-10-05',
+            'referencia_linea' => 'txt-abcdef123456-fuera', 'datos' => ['ppq_lote_id' => 999, 'hash' => 'x', 'faltante' => true]]);
+        $this->travel(1)->days();
+        $this->crearPpq($oficina, $x)->assertSessionHasNoErrors();
+        $armado = PpqLote::sole();
+        $armado->update(['observaciones' => 'Lleva lo pagado de menos del caso 111']);
+
+        $this->eliminar($oficina, $armado, null)->assertRedirect(route('ppq.lotes.index'));
+        $this->assertSoftDeleted($armado);
+        $this->assertSame(EstadoEventoCobro::Aplicado, $recibido->fresh()->estado);
+        $this->assertSame(0, CobroEvento::where('estado', EstadoEventoCobro::Descartado->value)->count());
+        $this->assertSame([], Activity::where('description', 'ppq.lote_eliminado')->sole()->properties['casos']);
+
+        $this->travel(1)->days();
+        $this->crearPpq($oficina, $x)->assertSessionHasNoErrors();
+        $presentado = PpqLote::latest('id')->firstOrFail();
+        $presentado->update(['observaciones' => 'Lleva lo pagado de menos del caso 111']);
+        $this->travel(1)->seconds();
+        $this->cargarReporte($oficina, $presentado, '222', $x)->assertSessionHasNoErrors();
+        $this->eliminar($oficina, $presentado)->assertRedirect(route('ppq.lotes.show', $presentado))
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'otra constancia de recibido (caso-111)'));
+        $this->assertNotSoftDeleted($presentado);
+        $this->assertSame(EstadoPresentacionCobro::Recibida, $x->fresh()->presentacion_estado);
+        $this->assertSame(EstadoEventoCobro::Aplicado, $recibido->fresh()->estado);
+        $this->assertSame(0, CobroEvento::where('estado', EstadoEventoCobro::Descartado->value)->count());
+    }
+
+    /**
+     * Presentado: un documento que también está en otro PPQ vigente, o una NC con pago, no se
+     * quedaría «por presentar»; si se anulara el caso igual, quedaría recibido sin constancia.
+     * Frena y no cambia nada, como el procedimiento del 14/12.
+     */
+    public function test_presentado_con_un_ccf_en_otro_ppq_vigente_o_una_nc_con_pago_no_se_elimina(): void
+    {
+        [$oficina, $lote, $a, $b, , , $ncDoc] = $this->escenario();
+        // La oficina arma a mano otro PPQ con b antes de eliminar este.
+        $otro = PpqLote::create(['referencia' => 'Armado a mano', 'fecha' => today(), 'estado' => 'borrador', 'cliente_id' => $this->cliente->id]);
+        $copia = $lote->items()->where('dte_id', $b->dte_id)->sole()->replicate();
+        $copia->ppq_lote_id = $otro->id;
+        $copia->save();
+
+        $this->eliminar($oficina, $lote)->assertRedirect(route('ppq.lotes.show', $lote))
+            ->assertSessionHas('error', fn ($m) => str_contains($m, "también está en el PPQ #{$otro->id}"));
+        $this->assertNadaCambio($lote, $a, $b, $ncDoc);
+
+        $otro->delete();
+        $ncDoc->fresh()->forceFill(['pago_estado' => 'pagado'])->save();
+        $this->eliminar($oficina, $lote)->assertRedirect(route('ppq.lotes.show', $lote))
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'ya tiene pagos registrados (la NC'));
+        $this->assertNadaCambio($lote, $a, $b, $ncDoc);
+    }
+
+    /**
+     * Calleja reabre el caso: el PPQ nuevo se registra con el mismo número. Queda un recibido
+     * vigente con su fecha; el anulado sigue anulado.
+     */
+    public function test_el_ppq_nuevo_registrado_con_el_mismo_caso_queda_con_un_recibido_vigente(): void
+    {
+        [$oficina, $lote, $a, $b, $c, , $ncDoc] = $this->escenario();
+        $this->eliminar($oficina, $lote)->assertSessionHasNoErrors();
+        $this->travel(2)->days();
+        $this->crearPpq($oficina, $a, $b, $c)->assertSessionHasNoErrors();
+        $nuevo = PpqLote::latest('id')->firstOrFail();
+        $this->travel(1)->days();
+        $this->cargarReporte($oficina, $nuevo, '25459', $a, $b, $c)->assertSessionHasNoErrors();
+
+        foreach ([$a, $b, $c] as $doc) {
+            $doc = $doc->fresh();
+            $this->assertSame(EstadoPresentacionCobro::Recibida, $doc->presentacion_estado);
+            $vigente = $doc->eventos()->where('tipo', TipoEventoCobro::Recibido->value)->where('estado', EstadoEventoCobro::Aplicado->value)->sole();
+            $this->assertSame(today()->toDateString(), $vigente->fecha->toDateString());
+        }
+        $this->assertSame(3, CobroEvento::where('referencia_linea', 'caso-25459')->where('estado', EstadoEventoCobro::Descartado->value)->count(),
+            'los del PPQ eliminado (a, b y la NC) siguen anulados');
+        $fecha = app(EstadoRealLotePpq::class)->calcular(collect([$nuevo->fresh()]))[$nuevo->id]['fecha'];
+        $this->assertSame(today()->toDateString(), $fecha->toDateString(), 'la fecha del PPQ nuevo es la del caso');
+        $this->assertSame(EstadoEventoCobro::Descartado, $ncDoc->eventos()->where('referencia_linea', 'caso-25459')->sole()->estado);
+    }
+
+    /** En Cobros, el recibido y la presentación anulados se ven «Descartado». */
+    public function test_en_cobros_el_recibido_anulado_se_ve_descartado(): void
+    {
+        [$oficina, $lote, $a] = $this->escenario();
+        $etiqueta = 'title="'.EstadoEventoCobro::Descartado->detalle().'">'.EstadoEventoCobro::Descartado->label().'</span>';
+        $this->actingAs($oficina)->get(route('cobros.documentos.show', $a))->assertOk()->assertDontSee($etiqueta, false);
+
+        $this->eliminar($oficina, $lote)->assertSessionHasNoErrors();
+
+        $this->actingAs($oficina)->get(route('cobros.documentos.show', $a))->assertOk()->assertSee($etiqueta, false);
+    }
 }
