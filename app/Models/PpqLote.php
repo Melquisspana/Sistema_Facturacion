@@ -228,11 +228,11 @@ class PpqLote extends Model
 
                 return ($doc->tipo_dte === '03' ? 'sus CCF van' : "{$nombre} va")." en el quedan {$quedan}, que se armó en Cobros";
             }
-            if (($otro = $ocupadas->get(EjercicioControl::llave($doc->numero_control_norm, $doc->ejercicio_control))
+            if (($otro = $ocupadas->get(EjercicioControl::llave($doc->numero_control_norm, $doc->getAttribute('ejercicio_control')))
                 ?? ($doc->dte_id !== null ? $ocupadas->get('dte:'.$doc->dte_id) : null)) !== null) {
                 return "{$nombre} también está en el PPQ #{$otro}";
             }
-            $ajenas = $doc->eventos->reject(fn (CobroEvento $evento) => $this->esRecibidoPropio($evento))->pluck('referencia_linea');
+            $ajenas = $doc->getAttribute('eventos')->reject(fn (CobroEvento $evento) => $this->esRecibidoPropio($evento))->pluck('referencia_linea');
             if ($doc->tipo_dte === '03' && $ajenas->isNotEmpty()
                 && in_array($doc->getAttribute('presentacion_estado'), [EstadoPresentacionCobro::Presentada, EstadoPresentacionCobro::Recibida], true)) {
                 return "{$nombre} tiene otra constancia de recibido ({$ajenas->implode(', ')})";

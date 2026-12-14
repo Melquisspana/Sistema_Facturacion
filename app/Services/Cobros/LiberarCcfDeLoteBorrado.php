@@ -106,7 +106,7 @@ class LiberarCcfDeLoteBorrado
                 ->whereIn('referencia_linea', array_map(fn (string $caso) => "caso-{$caso}", $casos)))
                 ->orWhere(fn ($r) => $r->where('tipo', TipoEventoCobro::Presentacion->value)->where('referencia_linea', "ppq-{$lote->id}-presentado")))
             ->orderBy('id')->lockForUpdate()->get()
-            ->filter(fn (CobroEvento $evento) => $evento->tipo !== TipoEventoCobro::Recibido || $lote->esRecibidoPropio($evento))->values();
+            ->filter(fn (CobroEvento $evento) => $evento->getAttribute('tipo') !== TipoEventoCobro::Recibido || $lote->esRecibidoPropio($evento))->values();
         $texto = "Se eliminó el {$lote->nombrePpq()}".($casos === [] ? '' : ' (caso '.implode(', ', $casos).')')
             .($motivo === null ? '' : ": {$motivo}").' — '.$usuario->name.', '.now()->format('d/m/Y H:i');
         foreach ($eventos as $evento) {
