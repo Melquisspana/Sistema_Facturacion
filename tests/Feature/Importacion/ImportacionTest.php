@@ -440,6 +440,169 @@ class ImportacionTest extends TestCase
         $this->assertSame(2, ProductoPrecioCliente::where('cliente_id', $calleja->id)->count());
     }
 
+    /**
+     * Los índices únicos de la base cuentan también los productos eliminados: antes la fila
+     * intentaba crear otro producto con ese código y la importación entera daba error 500.
+     */
+    public function test_fila_con_codigo_de_un_producto_eliminado_queda_con_error_y_las_demas_entran(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        $eliminado = Producto::factory()->create(['codigo' => 'EJ-0001', 'nombre' => 'Dulce de ejemplo 1']);
+        $eliminado->delete();
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csvPrecios());
+
+        $this->assertSame(1, $resultado->errores);
+        $this->assertSame(1, $resultado->creadas);
+        $error = collect($resultado->detalles)->firstWhere('accion', 'error');
+        $this->assertSame(1, $error['fila']);
+        $this->assertSame('El código interno EJ-0001 es del producto «Dulce de ejemplo 1», que se eliminó y no se puede recuperar desde el sistema: usá otro código interno.', $error['detalle']);
+
+        // El eliminado sigue eliminado y sin tocar; la otra fila sí entró.
+        $this->assertSoftDeleted('productos', ['id' => $eliminado->id, 'nombre' => 'Dulce de ejemplo 1', 'codigo_barra' => null]);
+        $this->assertDatabaseMissing('producto_precios_cliente', ['producto_id' => $eliminado->id]);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002', 'deleted_at' => null]);
+    }
+
+    public function test_fila_con_codigo_de_barra_de_un_producto_eliminado_queda_con_error_y_las_demas_entran(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        Producto::factory()->create(['codigo' => 'VIEJO-1', 'codigo_barra' => '2000000001001', 'nombre' => 'Dulce de ejemplo 1'])->delete();
+        Producto::factory()->create(['codigo' => 'VIEJO-2', 'codigo_barra' => '2000000009999', 'nombre' => 'Dulce de ejemplo 2'])->delete();
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv(<<<'CSV'
+        Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio
+        EJ-0001,2000000001001,Producto de ejemplo 1,BOLSA,,1.1000
+        ,2000000009999,Producto de ejemplo 9,BOLSA,,1.9000
+        EJ-0002,2000000001002,Producto de ejemplo 2,BOLSA,,1.2000
+        CSV));
+
+        $this->assertSame(2, $resultado->errores);
+        $this->assertSame(1, $resultado->creadas);
+        $errores = collect($resultado->detalles)->where('accion', 'error')->values();
+        $this->assertSame([1, 2], $errores->pluck('fila')->all());
+        $this->assertSame('El código de barra 2000000001001 es del producto «Dulce de ejemplo 1», que se eliminó y no se puede recuperar desde el sistema: usá otro código de barra.', $errores[0]['detalle']);
+        $this->assertSame('El código de barra 2000000009999 es del producto «Dulce de ejemplo 2», que se eliminó y no se puede recuperar desde el sistema: usá otro código de barra.', $errores[1]['detalle']);
+
+        $this->assertDatabaseMissing('productos', ['codigo' => 'EJ-0001']);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002', 'codigo_barra' => '2000000001002']);
+    }
+
+    public function test_fila_con_codigo_de_barra_de_otro_producto_vigente_queda_con_error(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        $vigente = Producto::factory()->create(['codigo' => 'OTRO-1', 'codigo_barra' => '2000000001001', 'nombre' => 'Dulce de ejemplo 1']);
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csvPrecios());
+
+        $this->assertSame(1, $resultado->errores);
+        $error = collect($resultado->detalles)->firstWhere('accion', 'error');
+        $this->assertSame('El código de barra 2000000001001 ya es del producto «Dulce de ejemplo 1».', $error['detalle']);
+        $this->assertDatabaseMissing('productos', ['codigo' => 'EJ-0001']);
+        $this->assertDatabaseHas('productos', ['id' => $vigente->id, 'codigo_barra' => '2000000001001']);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
+    }
+
+    /**
+     * Otra importación o pantalla guarda el mismo código entre la revisión y el guardado: el
+     * índice único frena el duplicado. Antes daba error 500 y las filas de abajo no entraban.
+     */
+    public function test_fila_cuyo_codigo_otro_guarda_a_la_vez_queda_con_error_y_las_demas_entran(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        Producto::creating(function (Producto $producto) {
+            if ($producto->codigo === 'EJ-0001') {
+                Producto::withoutEvents(fn () => Producto::factory()->create(['codigo' => 'EJ-0001', 'nombre' => 'Dulce de ejemplo 5']));
+            }
+        });
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csvPrecios());
+
+        $this->assertSame(1, $resultado->errores);
+        $this->assertSame(1, $resultado->creadas);
+        $error = collect($resultado->detalles)->firstWhere('accion', 'error');
+        $this->assertSame(1, $error['fila']);
+        $this->assertSame('El código interno EJ-0001 ya es del producto «Dulce de ejemplo 5».', $error['detalle']);
+        $this->assertSame(1, Producto::where('codigo', 'EJ-0001')->count());
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
+    }
+
+    /**
+     * Una fila sin código interno usa el de barra en su lugar. El aviso tiene que hablar del
+     * código que trae la fila: antes decía «el código interno X» y su consejo no alcanzaba.
+     */
+    public function test_fila_solo_con_codigo_de_barra_avisa_por_el_codigo_que_trae(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        Producto::factory()->create(['codigo' => '2000000009999', 'codigo_barra' => '2000000009999', 'nombre' => 'Dulce de ejemplo 9'])->delete();
+        Producto::factory()->create(['codigo' => '2000000008888', 'codigo_barra' => null, 'nombre' => 'Dulce de ejemplo 8'])->delete();
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv(<<<'CSV'
+        Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio
+        ,2000000009999,Producto de ejemplo 9,BOLSA,,1.9000
+        ,2000000008888,Producto de ejemplo 8,BOLSA,,1.8000
+        EJ-0002,2000000001002,Producto de ejemplo 2,BOLSA,,1.2000
+        CSV));
+
+        $this->assertSame(2, $resultado->errores);
+        $this->assertSame(1, $resultado->creadas);
+        $errores = collect($resultado->detalles)->where('accion', 'error')->values();
+        $this->assertSame([1, 2], $errores->pluck('fila')->all());
+        $this->assertSame('El código de barra 2000000009999 es del producto «Dulce de ejemplo 9», que se eliminó y no se puede recuperar desde el sistema: usá otro código de barra.', $errores[0]['detalle']);
+        $this->assertSame('La fila no trae código interno y usa el código de barra en su lugar. El código interno 2000000008888 es del producto «Dulce de ejemplo 8», que se eliminó y no se puede recuperar desde el sistema: usá otro código interno.', $errores[1]['detalle']);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
+    }
+
+    /**
+     * La celda vacía de «Código de barra» llega como texto vacío: antes la fila entraba como
+     * un producto con código interno vacío y la segunda fila igual daba error 500.
+     */
+    public function test_fila_sin_ningun_codigo_se_ignora_aunque_el_archivo_traiga_la_columna_de_barra(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+
+        $resultado = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv(<<<'CSV'
+        Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio
+        ,,Producto de ejemplo 8,BOLSA,,1.8000
+        ,,Producto de ejemplo 9,BOLSA,,1.9000
+        EJ-0002,2000000001002,Producto de ejemplo 2,BOLSA,,1.2000
+        CSV));
+
+        $this->assertSame(0, $resultado->errores);
+        $this->assertSame(2, $resultado->ignoradas);
+        $this->assertSame(1, $resultado->creadas);
+        $ignoradas = collect($resultado->detalles)->where('accion', 'ignorado')->values();
+        $this->assertSame([1, 2], $ignoradas->pluck('fila')->all());
+        $this->assertSame(['Sin código interno ni código de barra.', 'Sin código interno ni código de barra.'], $ignoradas->pluck('detalle')->all());
+        $this->assertDatabaseMissing('productos', ['codigo' => '']);
+        $this->assertDatabaseHas('productos', ['codigo' => 'EJ-0002']);
+    }
+
+    /**
+     * Un código de barra «0» cuenta como el código que trae la fila, igual que cualquier otro:
+     * se guarda también como código de barra. Antes se tomaba para el código interno pero no
+     * se guardaba como código de barra, y al importar el mismo archivo otra vez la fila no
+     * encontraba su producto y quedaba con error.
+     */
+    public function test_fila_sin_codigo_interno_y_codigo_de_barra_cero_se_vuelve_a_importar_sin_error(): void
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        $archivo = <<<'CSV'
+        Código interno,Código de barra,Descripción de producto,Factor de empaque,Fecha de inicio,Costo nuevo / unidad libra / precio
+        ,0,Producto de ejemplo 7,BOLSA,,1.7000
+        CSV;
+
+        $primera = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv($archivo));
+        $this->assertSame(1, $primera->creadas);
+        $this->assertDatabaseHas('productos', ['codigo' => '0', 'codigo_barra' => '0', 'nombre' => 'Producto de ejemplo 7']);
+
+        $segunda = app(ImportadorProductosPrecios::class)->importar($cliente, $this->csv(str_replace('1.7000', '1.7500', $archivo)));
+        $this->assertSame(0, $segunda->errores);
+        $this->assertSame(1, $segunda->actualizadas);
+        $producto = Producto::where('codigo', '0')->sole();
+        $this->assertEqualsWithDelta(1.75, (float) ProductoPrecioCliente::where(['producto_id' => $producto->id, 'cliente_id' => $cliente->id, 'activo' => true])->sole()->precio, 0.00001);
+    }
+
     public function test_precio_calleja_tiene_prioridad_al_facturar(): void
     {
         $calleja = $this->calleja();
