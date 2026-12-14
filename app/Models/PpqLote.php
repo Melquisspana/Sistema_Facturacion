@@ -144,6 +144,18 @@ class PpqLote extends Model
             ->count();
     }
 
+    /**
+     * El lote dentro de una frase («¿Eliminar el …?», «Se borró el …»): «PPQ {referencia}», sin
+     * repetir «PPQ» cuando la referencia ya empieza así, como las que se arman desde Cobros
+     * («PPQ 14 de diciembre 2026»).
+     */
+    public function nombrePpq(): string
+    {
+        $referencia = trim((string) $this->referencia);
+
+        return preg_match('/^PPQ\b/iu', $referencia) === 1 ? $referencia : "PPQ {$referencia}";
+    }
+
     public function esEditable(): bool
     {
         return $this->estado->esEditable();

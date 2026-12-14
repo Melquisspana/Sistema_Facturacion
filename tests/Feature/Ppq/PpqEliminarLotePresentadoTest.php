@@ -25,6 +25,7 @@ use App\Services\Dte\PerfilDocumentoResolver;
 use App\Services\Ppq\EstadoRealLotePpq;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -520,5 +521,40 @@ class PpqEliminarLotePresentadoTest extends TestCase
         $this->eliminar($oficina, $lote)->assertSessionHasNoErrors();
 
         $this->actingAs($oficina)->get(route('cobros.documentos.show', $a))->assertOk()->assertSee($etiqueta, false);
+    }
+
+    /**
+     * Los PPQ armados desde Cobros ya se llaman «PPQ 14 de diciembre 2026»: el diálogo y las
+     * notas no dicen «el PPQ PPQ …». Una referencia que no empieza con PPQ sigue con el prefijo.
+     */
+    public function test_los_textos_no_repiten_ppq_cuando_la_referencia_ya_lo_dice(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-14 09:00'));
+        $oficina = $this->usuario();
+        $a = $this->ccf();
+        $b = $this->ccf();
+        $this->crearPpq($oficina, $a, $b)->assertSessionHasNoErrors();
+        $lote = PpqLote::sole();
+        $this->assertSame('PPQ 14 de diciembre 2026', $lote->referencia);
+        $this->actingAs($oficina)->delete(route('ppq.lotes.items.destroy', [$lote, $lote->items()->where('dte_id', $b->dte_id)->sole()]))
+            ->assertSessionHasNoErrors();
+        $this->assertStringStartsWith('Se quitó del PPQ 14 de diciembre 2026', $b->eventos()->where('tipo', TipoEventoCobro::Nota->value)->sole()->detalle);
+        $this->actingAs($oficina)->post(route('ppq.lotes.marcar-presentado', $lote), ['fecha' => today()->toDateString()])
+            ->assertSessionHas('status');
+
+        $this->actingAs($oficina)->get(route('ppq.lotes.show', $lote))->assertOk()
+            ->assertSee('¿Eliminar el PPQ 14 de diciembre 2026? Ya se presentó.', false)
+            ->assertDontSee('PPQ PPQ', false);
+        $this->eliminar($oficina, $lote)->assertSessionHasNoErrors()->assertRedirect(route('ppq.lotes.index'));
+
+        $eventos = $a->eventos()->get();
+        $this->assertStringStartsWith('Se borró el PPQ 14 de diciembre 2026: ', $eventos->firstWhere('referencia_linea', "ppq-{$lote->id}-borrado")->detalle);
+        $presentacion = $eventos->firstWhere('referencia_linea', "ppq-{$lote->id}-presentado");
+        $this->assertSame('Presentado en el portal con el PPQ 14 de diciembre 2026 (marcado a mano).', $presentacion->detalle);
+        $this->assertStringStartsWith('Se eliminó el PPQ 14 de diciembre 2026: ', $presentacion->estado_motivo);
+        $this->assertFalse(CobroEvento::where('detalle', 'like', '%PPQ PPQ%')->orWhere('estado_motivo', 'like', '%PPQ PPQ%')->exists());
+
+        $this->assertSame('PPQ Viejo', (new PpqLote(['referencia' => 'Viejo']))->nombrePpq());
+        $this->assertSame('PPQ-2026-07', (new PpqLote(['referencia' => 'PPQ-2026-07']))->nombrePpq());
     }
 }

@@ -272,7 +272,7 @@ class PpqLoteController extends Controller
                     'referencia_linea' => "ppq-{$actual->id}-presentado",
                 ], [
                     'origen' => 'manual', 'fecha' => $datos['fecha'], 'user_id' => $usuario->id,
-                    'detalle' => "Presentado en el portal con el PPQ {$actual->referencia} (marcado a mano).",
+                    'detalle' => "Presentado en el portal con el {$actual->nombrePpq()} (marcado a mano).",
                 ]);
             }
             $actual->update([

@@ -72,8 +72,8 @@ class LiberarCcfDeLoteBorrado
                     CobroEvento::firstOrCreate(
                         ['cobro_documento_id' => $doc->id, 'tipo' => TipoEventoCobro::Nota->value, 'referencia_linea' => "ppq-{$lote->id}-borrado"],
                         ['origen' => 'manual', 'fecha' => today()->toDateString(), 'user_id' => $usuario?->id]
-                        + ($motivo === null ? ['detalle' => "Se borró el PPQ {$lote->referencia}: vuelve a por presentar."] : [
-                            'detalle' => mb_substr("Se borró el PPQ {$lote->referencia}{$caso}: {$motivo}. Vuelve a por presentar.", 0, 1000),
+                        + ($motivo === null ? ['detalle' => "Se borró el {$lote->nombrePpq()}: vuelve a por presentar."] : [
+                            'detalle' => mb_substr("Se borró el {$lote->nombrePpq()}{$caso}: {$motivo}. Vuelve a por presentar.", 0, 1000),
                             'datos' => ['caso' => $casos === [] ? null : implode(', ', $casos), 'ppq_lote_id' => $lote->id, 'motivo' => $motivo],
                         ]),
                     );
@@ -107,7 +107,7 @@ class LiberarCcfDeLoteBorrado
                 ->orWhere(fn ($r) => $r->where('tipo', TipoEventoCobro::Presentacion->value)->where('referencia_linea', "ppq-{$lote->id}-presentado")))
             ->orderBy('id')->lockForUpdate()->get()
             ->filter(fn (CobroEvento $evento) => $evento->tipo !== TipoEventoCobro::Recibido || $lote->esRecibidoPropio($evento))->values();
-        $texto = "Se eliminó el PPQ {$lote->referencia}".($casos === [] ? '' : ' (caso '.implode(', ', $casos).')')
+        $texto = "Se eliminó el {$lote->nombrePpq()}".($casos === [] ? '' : ' (caso '.implode(', ', $casos).')')
             .($motivo === null ? '' : ": {$motivo}").' — '.$usuario->name.', '.now()->format('d/m/Y H:i');
         foreach ($eventos as $evento) {
             $evento->forceFill([
