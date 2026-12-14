@@ -8,6 +8,7 @@ use App\Models\Cliente;
 use App\Models\Producto;
 use App\Models\ProductoPrecioCliente;
 use App\Models\UnidadMedida;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 
 /**
@@ -61,7 +62,9 @@ class ImportadorProductosPrecios
 
             $codigo = $registro['codigo'] ?? '';
             $descripcion = $registro['descripcion'] ?? '';
-            $barra = $registro['codigo_barra'] ?? null;
+            // La celda vacía llega como '': cuenta como sin código de barra, igual que sin la
+            // columna (antes la fila entraba con el código interno vacío).
+            $barra = ($registro['codigo_barra'] ?? '') !== '' ? $registro['codigo_barra'] : null;
             $precio = $this->parsearPrecio($registro['precio'] ?? '');
             $etiqueta = $descripcion !== '' ? $descripcion : ($codigo !== '' ? $codigo : '(sin nombre)');
 
@@ -90,7 +93,9 @@ class ImportadorProductosPrecios
 
             $producto->codigo = $codigo !== '' ? $codigo : ($producto->codigo ?? $barra);
             $producto->nombre = $descripcion !== '' ? $descripcion : ($producto->nombre ?? $codigo);
-            $producto->codigo_barra = $barra ?: $producto->codigo_barra;
+            // $barra ya es null si la celda vino vacía: un «0» se guarda como el código que trae
+            // la fila (con ?: se perdía y la fila no se encontraba al volver a importar).
+            $producto->codigo_barra = $barra ?? $producto->codigo_barra;
             $producto->unidad_medida_id = $producto->unidad_medida_id ?? $unidadId;
             if (! empty($registro['empaque'])) {
                 $producto->observaciones = 'Empaque: '.$registro['empaque'];
@@ -105,7 +110,25 @@ class ImportadorProductosPrecios
                 $producto->activo = true;
                 $producto->precio_unitario = $precio; // general solo al crear
             }
-            $producto->save();
+
+            // La búsqueda de arriba no ve los eliminados, pero los índices únicos de la base
+            // sí: un código que ya tiene otro producto deja la fila con error (antes la
+            // importación entera fallaba). Un eliminado nunca se recupera ni se pisa acá.
+            $choque = $this->codigoOcupado($producto, $codigo);
+            if ($choque === null) {
+                try {
+                    $producto->save();
+                } catch (UniqueConstraintViolationException $e) {
+                    // Otra importación o pantalla guardó el mismo código entre la revisión y
+                    // este guardado: el índice único frenó el duplicado.
+                    $choque = $this->codigoOcupado($producto, $codigo) ?? throw $e;
+                }
+            }
+            if ($choque !== null) {
+                $resultado->error($numero, $etiqueta, $choque);
+
+                continue;
+            }
 
             // Precio especial del cliente (sin duplicar el activo). Conserva el
             // precio anterior para mostrarlo en el reporte. Se actualiza el vigente: tomar
@@ -139,6 +162,25 @@ class ImportadorProductosPrecios
         }
 
         return $resultado;
+    }
+
+    /**
+     * Aviso si otro producto, eliminado incluido, ya tiene el código interno o el de barra.
+     * Primero el de barra: una fila sin código interno usa el de barra en su lugar, y el aviso
+     * tiene que hablar del código que trae la fila.
+     */
+    private function codigoOcupado(Producto $producto, string $codigoDeLaFila): ?string
+    {
+        $aviso = Producto::avisoCodigoOcupado('codigo_barra', $producto->codigo_barra, $producto->id);
+        if ($aviso !== null) {
+            return $aviso;
+        }
+
+        $aviso = Producto::avisoCodigoOcupado('codigo', $producto->codigo, $producto->id);
+
+        return $aviso !== null && $codigoDeLaFila === ''
+            ? 'La fila no trae código interno y usa el código de barra en su lugar. '.$aviso
+            : $aviso;
     }
 
     private function parsearPrecio(string $valor): ?float

@@ -51,7 +51,7 @@ class EntregasSalidaTest extends TestCase
 
         $this->ruta = Ruta::create(['nombre' => 'San Miguel']);
         $this->sala = Cliente::factory()->create(['nombre' => 'Calleja'])
-            ->sucursales()->create(['nombre' => 'Selectos San Miguel', 'codigo' => '0232', 'ruta_id' => $this->ruta->id]);
+            ->sucursales()->create(['nombre' => 'Sala de prueba San Miguel', 'codigo' => '0932', 'ruta_id' => $this->ruta->id]);
         $this->carlos = $this->vendedor('Carlos');
     }
 
@@ -94,7 +94,7 @@ class EntregasSalidaTest extends TestCase
             'cliente_id' => $sala->cliente_id,
             'cliente_sucursal_id' => $sala->id,
             'numero_control' => 'DTE-03-M001P002-'.str_pad((string) $this->correlativo, 15, '0', STR_PAD_LEFT),
-            'numero_orden_compra' => '2606023200'.str_pad((string) $this->correlativo, 5, '0', STR_PAD_LEFT),
+            'numero_orden_compra' => '2606093200'.str_pad((string) $this->correlativo, 5, '0', STR_PAD_LEFT),
             'fecha_emision' => '2026-10-01',
             'hora_emision' => '10:00:00',
             'total_pagar' => 100.00,
@@ -169,8 +169,8 @@ class EntregasSalidaTest extends TestCase
     public function test_solo_las_salas_activas_de_la_ruta(): void
     {
         $otraRuta = Ruta::create(['nombre' => 'Sonsonate']);
-        $deOtra = Cliente::first()->sucursales()->create(['nombre' => 'Selectos Sonsonate', 'ruta_id' => $otraRuta->id]);
-        $inactiva = Cliente::first()->sucursales()->create(['nombre' => 'Selectos cerrada', 'ruta_id' => $this->ruta->id, 'activo' => false]);
+        $deOtra = Cliente::first()->sucursales()->create(['nombre' => 'Sala de prueba Sonsonate', 'ruta_id' => $otraRuta->id]);
+        $inactiva = Cliente::first()->sucursales()->create(['nombre' => 'Sala de prueba cerrada', 'ruta_id' => $this->ruta->id, 'activo' => false]);
 
         $propio = $this->ccf();
         $this->ccf([], $deOtra);
@@ -194,7 +194,7 @@ class EntregasSalidaTest extends TestCase
     {
         $dte = $this->ccf();
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0232/00/6715',
+            'numero_albaran' => 'AC01/0932/00/9715',
             'numero_orden_compra' => $dte->numero_orden_compra,
             'monto_albaran' => 100,
             'fecha_albaran' => '2026-10-03',
@@ -208,7 +208,7 @@ class EntregasSalidaTest extends TestCase
     {
         $dte = $this->ccf();
         PpqAlbaran::create([
-            'numero_albaran' => 'AC02/0232/00/6836',
+            'numero_albaran' => 'AC02/0932/00/9836',
             'numero_orden_compra' => $dte->numero_orden_compra,
             'monto_albaran' => 2.89,
             'fecha_albaran' => '2026-10-03',
@@ -508,17 +508,17 @@ class EntregasSalidaTest extends TestCase
         $this->cargarCcfDeLaRuta($salida);
         $this->entregar($salida->entregas()->where('dte_id', $entregado->id)->sole());
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0232/00/6715', 'numero_orden_compra' => $conAlbaran->numero_orden_compra,
+            'numero_albaran' => 'AC01/0932/00/9715', 'numero_orden_compra' => $conAlbaran->numero_orden_compra,
             'monto_albaran' => 100, 'fecha_albaran' => '2026-10-04', 'origen' => 'gmail',
         ]);
 
         $this->actingAs($this->admin())
             ->get(route('rutas.salidas.show', $salida))
             ->assertOk()
-            ->assertSee('Selectos San Miguel')
+            ->assertSee('Sala de prueba San Miguel')
             ->assertSee($sinRegistrar->numero_control)
             ->assertSee('Llegó el albarán')
-            ->assertSee('AC01/0232/00/6715')
+            ->assertSee('AC01/0932/00/9715')
             // Con un solo CCF por marcar no hace falta el atajo de «todo entregado».
             ->assertDontSee('Todo entregado')
             ->assertViewHas('resumen', ['total' => 3, 'entregados' => 2, 'no_entregados' => 0, 'sin_registrar' => 1]);
@@ -535,7 +535,7 @@ class EntregasSalidaTest extends TestCase
         $this->cargarCcfDeLaRuta($salida);
         $this->entregar($salida->entregas()->where('dte_id', $entregado->id)->sole());
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0232/00/6716', 'numero_orden_compra' => $conAlbaran->numero_orden_compra,
+            'numero_albaran' => 'AC01/0932/00/9716', 'numero_orden_compra' => $conAlbaran->numero_orden_compra,
             'monto_albaran' => 100, 'fecha_albaran' => '2026-10-04', 'origen' => 'gmail',
         ]);
         $this->actingAs($this->admin());
@@ -544,7 +544,7 @@ class EntregasSalidaTest extends TestCase
         // con el responsable elegido. El de albarán ya figura entregado y solo pide quién.
         $respuesta = $this->get(route('rutas.salidas.show', $salida))->assertOk()
             ->assertDontSee('¿Quién entrega?')->assertDontSee('Todo entregado')
-            ->assertSee('Llegó el albarán AC01/0232/00/6716 · falta quién lo entregó')
+            ->assertSee('Llegó el albarán AC01/0932/00/9716 · falta quién lo entregó')
             ->assertSee('Faltan 1')->assertSee('Entregados 2')->assertSee('Todos 3');
         $xpath = new \DOMXPath(tap(new \DOMDocument, fn ($d) => @$d->loadHTML($respuesta->getContent())));
         $fila = $salida->entregas()->where('dte_id', $sinRegistrar->id)->sole();
@@ -585,7 +585,7 @@ class EntregasSalidaTest extends TestCase
         $this->cargarCcfDeLaRuta($salida);
         // Llega el albarán y nadie marca nada en Rutas.
         PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0232/00/6717', 'numero_orden_compra' => $conAlbaran->numero_orden_compra,
+            'numero_albaran' => 'AC01/0932/00/9717', 'numero_orden_compra' => $conAlbaran->numero_orden_compra,
             'monto_albaran' => 100, 'fecha_albaran' => '2026-10-04', 'origen' => 'gmail',
         ]);
         $this->actingAs($this->admin());

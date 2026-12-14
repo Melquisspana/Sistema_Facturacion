@@ -256,7 +256,7 @@ class GmailClient
      * Variantes de número a buscar, MÁS ESPECÍFICO PRIMERO. Las variantes padded (nº de
      * control completo, 15/16 dígitos) casan con un ÚNICO DTE, así que se prueban antes
      * que el número corto —que Gmail tokeniza y puede chocar con el Excel de cobro u otros
-     * correos que lo mencionen (ej. "1078" que también aparece en un QUEDAN)—. El número
+     * correos que lo mencionen (ej. "1234" que también aparece en un QUEDAN)—. El número
      * corto tal cual queda de ÚLTIMO, solo como respaldo.
      *
      * @return array<int, string> variantes de número (padded 15/16, dígitos, crudo)

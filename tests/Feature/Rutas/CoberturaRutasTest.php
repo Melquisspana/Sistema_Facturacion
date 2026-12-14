@@ -154,7 +154,7 @@ class CoberturaRutasTest extends TestCase
     public function test_definir_o_quitar_cobertura_no_mueve_ninguna_sala(): void
     {
         $ruta = Ruta::create(['nombre' => 'San Vicente']);
-        $sala = $this->sala('Selectos Ilobasco', $this->ilobasco);
+        $sala = $this->sala('Sala de prueba Ilobasco', $this->ilobasco);
         $admin = $this->admin();
 
         $this->actingAs($admin)->post(route('rutas.rutas.cobertura.store', $ruta), ['departamento_id' => $this->cabanas->id]);
@@ -195,9 +195,9 @@ class CoberturaRutasTest extends TestCase
 
         $propuestas = new PropuestaRutas;
 
-        $this->assertSame($otra->id, $propuestas->para($this->sala('Selectos Ilobasco', $this->ilobasco))?->id);
-        $this->assertSame($sanVicente->id, $propuestas->para($this->sala('Selectos Sensuntepeque', $this->sensuntepeque))?->id);
-        $this->assertNull($propuestas->para($this->sala('Selectos Cojutepeque', $this->cojutepeque)));
+        $this->assertSame($otra->id, $propuestas->para($this->sala('Sala de prueba Ilobasco', $this->ilobasco))?->id);
+        $this->assertSame($sanVicente->id, $propuestas->para($this->sala('Sala de prueba Sensuntepeque', $this->sensuntepeque))?->id);
+        $this->assertNull($propuestas->para($this->sala('Sala de prueba Cojutepeque', $this->cojutepeque)));
     }
 
     public function test_una_sala_sin_distrito_se_propone_por_su_departamento(): void
@@ -213,7 +213,7 @@ class CoberturaRutasTest extends TestCase
         $ruta = Ruta::create(['nombre' => 'San Vicente', 'activa' => false]);
         $ruta->coberturas()->create(['departamento_id' => $this->cabanas->id]);
 
-        $this->assertNull((new PropuestaRutas)->para($this->sala('Selectos Ilobasco', $this->ilobasco)));
+        $this->assertNull((new PropuestaRutas)->para($this->sala('Sala de prueba Ilobasco', $this->ilobasco)));
     }
 
     public function test_clasifica_las_salas_segun_lo_que_dice_la_cobertura(): void
@@ -222,16 +222,16 @@ class CoberturaRutasTest extends TestCase
         $otra = Ruta::create(['nombre' => 'Chalatenango']);
         $sanVicente->coberturas()->create(['departamento_id' => $this->cabanas->id]);
 
-        $this->sala('Selectos Ilobasco', $this->ilobasco);                       // sin ruta → propuesta
-        $this->sala('Selectos Sensuntepeque', $this->sensuntepeque, $otra);      // en otra ruta
-        $this->sala('Selectos Sensuntepeque II', $this->sensuntepeque, $sanVicente); // ya coincide
-        $this->sala('Selectos Cojutepeque', $this->cojutepeque);                 // sin cobertura
-        $this->sala('Selectos Ilobasco cerrada', $this->ilobasco, null, false);  // inactiva: no cuenta
+        $this->sala('Sala de prueba Ilobasco', $this->ilobasco);                           // sin ruta → propuesta
+        $this->sala('Sala de prueba Sensuntepeque', $this->sensuntepeque, $otra);          // en otra ruta
+        $this->sala('Sala de prueba Sensuntepeque II', $this->sensuntepeque, $sanVicente); // ya coincide
+        $this->sala('Sala de prueba Cojutepeque', $this->cojutepeque);                     // sin cobertura
+        $this->sala('Sala de prueba Ilobasco cerrada', $this->ilobasco, null, false);      // inactiva: no cuenta
 
         $clasificacion = (new PropuestaRutas)->clasificar();
 
-        $this->assertSame(['Selectos Ilobasco'], $clasificacion['proponer']->pluck('sala.nombre')->all());
-        $this->assertSame(['Selectos Sensuntepeque'], $clasificacion['distintas']->pluck('sala.nombre')->all());
+        $this->assertSame(['Sala de prueba Ilobasco'], $clasificacion['proponer']->pluck('sala.nombre')->all());
+        $this->assertSame(['Sala de prueba Sensuntepeque'], $clasificacion['distintas']->pluck('sala.nombre')->all());
         $this->assertSame(1, $clasificacion['coinciden']);
         $this->assertSame([['departamento' => 'Cuscatlán', 'salas' => 1]], $clasificacion['sinCobertura']->all());
     }

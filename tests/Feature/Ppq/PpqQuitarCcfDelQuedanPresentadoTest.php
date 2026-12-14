@@ -90,8 +90,8 @@ class PpqQuitarCcfDelQuedanPresentadoTest extends TestCase
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
             'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => '100.00',
         ]);
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/'.(8000 + $doc->id), 'tipo_codigo' => 'AC01',
-            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0017',
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/'.(8000 + $doc->id), 'tipo_codigo' => 'AC01',
+            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0917',
             'numero_orden_compra' => $dte->numero_orden_compra]);
         $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
 
@@ -101,8 +101,8 @@ class PpqQuitarCcfDelQuedanPresentadoTest extends TestCase
     private function nc(CobroDocumento $ccf): Dte
     {
         $nc = $this->dte('05', ['dte_relacionado_id' => $ccf->dte_id, 'total_pagar' => '12.34']);
-        DteAlbaran::create(['dte_id' => $nc->id, 'numero_canonico' => 'AC04/0017/00/'.(4000 + $this->n), 'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0017', 'numero' => (string) (4000 + $this->n), 'fecha' => '2026-09-01', 'total' => '12.34']);
+        DteAlbaran::create(['dte_id' => $nc->id, 'numero_canonico' => 'AC04/0917/00/'.(4000 + $this->n), 'tipo_codigo' => 'AC04',
+            'sala_codigo' => '0917', 'numero' => (string) (4000 + $this->n), 'fecha' => '2026-09-01', 'total' => '12.34']);
 
         return $nc;
     }
@@ -154,7 +154,7 @@ class PpqQuitarCcfDelQuedanPresentadoTest extends TestCase
         $hoja->setCellValue('A1', "CASO {$caso} \nTitular de Ejemplo (000123)");
         $hoja->fromArray(['SALA', 'NUMERO ALBARAN', 'TIPO', 'AÑO', 'MES', 'FECHA', 'MONTO', 'CODIGO', 'DTE', 'MONTO DOC', 'ESTADO', 'PLAZO'], null, 'A2');
         foreach (array_values($registrados) as $i => $doc) {
-            $hoja->fromArray(['0017', '5131', 'AC01', '26', '09', '10/09/2026', '1', 'X', str_replace('-', '', $doc->numero_control), '1', 'REGISTRADO', 'CREDITO'], null, 'A'.($i + 3));
+            $hoja->fromArray(['0917', '9131', 'AC01', '26', '09', '10/09/2026', '1', 'X', str_replace('-', '', $doc->numero_control), '1', 'REGISTRADO', 'CREDITO'], null, 'A'.($i + 3));
         }
         $ruta = tempnam(sys_get_temp_dir(), 'caso').'.xls';
         (new Xls($libro))->save($ruta);

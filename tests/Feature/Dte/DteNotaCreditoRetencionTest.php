@@ -39,7 +39,7 @@ use Tests\TestCase;
  * retención + base gravada neta propia mayor que el umbral—. Excluir las NC por monto
  * por su tipo era el defecto: dejaba sin retener notas que fiscalmente sí debían.
  *
- * Caso de oro (CCF real de producción #145): gravado neto 121.73 · IVA 15.82 ·
+ * Caso de oro (un CCF real de producción): gravado neto 121.73 · IVA 15.82 ·
  * total antes de retención 137.55 · retención 1.22 · total 136.33.
  *
  * Nada de esto emite, firma ni transmite: todo queda en borradores locales.
@@ -196,9 +196,9 @@ class DteNotaCreditoRetencionTest extends TestCase
     }
 
     /**
-     * Caso real de producción (Calleja): NC por avería de $0.90 sobre un CCF que sí
-     * retuvo. Su base neta ($0.85) no llega al umbral, así que NO retiene y el total
-     * coincide con el albarán del cliente: $0.96.
+     * Caso real de producción (la cadena de supermercados): NC por avería de $0.90
+     * sobre un CCF que sí retuvo. Su base neta ($0.85) no llega al umbral, así que NO
+     * retiene y el total coincide con el albarán del cliente: $0.96.
      */
     public function test_nc_bajo_el_umbral_no_retiene_aunque_el_ccf_haya_retenido(): void
     {
@@ -258,9 +258,10 @@ class DteNotaCreditoRetencionTest extends TestCase
     // ---------- Pronto pago / «otro»: retienen como cualquier otra modalidad ----------
 
     /**
-     * EL CASO REAL que destapó el defecto (NC 14 sobre el CCF 94): NC de pronto pago con
-     * base gravada $124.30 a un gran contribuyente cuyo CCF retuvo. Debe retener $1.24 y
-     * totalizar $139.22. Antes salía por $140.46 —sin retención— porque la modalidad
+     * EL CASO REAL que destapó el defecto (una NC sobre un CCF de producción): NC de
+     * pronto pago con base gravada $124.30 a un gran contribuyente cuyo CCF retuvo.
+     * Debe retener $1.24 y totalizar $139.22. Antes salía por $140.46 —sin retención—
+     * porque la modalidad
      * «por monto» estaba excluida por su TIPO, sin llegar a evaluar las condiciones
      * fiscales.
      *
@@ -540,7 +541,7 @@ class DteNotaCreditoRetencionTest extends TestCase
         $this->assertSame(121.73, $json['resumen']['subTotal']);
         $this->assertSame(15.82, $json['resumen']['tributos'][0]['valor']);
         // La NC v3 no lleva totalPagar: montoTotalOperacion es el ÚNICO total y va NETO
-        // de retenciones. Enviarlo bruto (137.55) fue el rechazo del DTE #150.
+        // de retenciones. Enviarlo bruto (137.55) fue el rechazo de una NC real.
         $this->assertArrayNotHasKey('totalPagar', $json['resumen']);
         $this->assertSame(136.33, $json['resumen']['montoTotalOperacion']);
         $this->assertNotSame(137.55, $json['resumen']['montoTotalOperacion']);

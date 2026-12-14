@@ -273,10 +273,11 @@ class FacturarPedidoTest extends TestCase
 
         $this->post(route('facturacion.pedidos.facturar', $pedido), ['numero_orden_compra' => '26119001000317'])
             ->assertSessionHasErrors('pedido');
+        // En el orden de la hoja del cliente: sin lugar en ella, por nombre.
         $this->assertSame([
-            'Turrón de prueba no tiene precio para esta sala.',
             'Cocadita de prueba está inactivo en Productos.',
             'Galleta de prueba llegó con decimales (2.5): el CCF solo lleva cantidades enteras.',
+            'Turrón de prueba no tiene precio para esta sala.',
         ], session('errors')->get('pedido'));
 
         $this->assertSame(0, Dte::withTrashed()->count());

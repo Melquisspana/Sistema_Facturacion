@@ -5,6 +5,7 @@ namespace App\Services\Rutas;
 use App\Models\ClienteSucursal;
 use App\Models\Dte;
 use App\Models\PedidoSala;
+use App\Models\PedidoSalaLinea;
 use App\Models\Ruta;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -133,10 +134,10 @@ class PanelClientes
         ];
     }
 
-    /** Lo que se muestra de cada pedido: quién lo sacó y cuánto de cada producto, en el orden en que se pidió. */
+    /** Lo que se muestra de cada pedido: quién lo sacó y cuánto de cada producto, en el orden de la hoja del cliente. */
     private static function delPedido(): array
     {
-        return ['sacadoPor:id,nombre', 'lineas' => fn ($q) => $q->orderBy('id'), 'lineas.producto:id,nombre'];
+        return ['sacadoPor:id,nombre', 'lineas' => PedidoSalaLinea::enOrdenDeLaHoja(...), 'lineas.producto:id,codigo_barra,nombre'];
     }
 
     /**

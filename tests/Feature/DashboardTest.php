@@ -166,7 +166,7 @@ class DashboardTest extends TestCase
         $dte = $this->dte(['ambiente' => '01']);
         $sala = ClienteSucursal::factory()->create([
             'cliente_id' => $dte->cliente_id,
-            'nombre' => 'Súper Selectos San Benito',
+            'nombre' => 'Sala de prueba Norte',
         ]);
         $dte->cliente_sucursal_id = $sala->id;
         Dte::withoutEvents(fn () => $dte->save());
@@ -174,7 +174,7 @@ class DashboardTest extends TestCase
         $resp = $this->actingAs($this->usuario('administrador'))->get(route('dashboard'))->assertOk();
 
         $resp->assertSee('CLIENTE DASHBOARD SA');      // cliente fiscal
-        $resp->assertSee('Súper Selectos San Benito'); // sala efectiva
+        $resp->assertSee('Sala de prueba Norte'); // sala efectiva
     }
 
     public function test_actividad_reciente_sin_sala_muestra_solo_el_cliente(): void
@@ -185,7 +185,7 @@ class DashboardTest extends TestCase
         $resp = $this->actingAs($this->usuario('administrador'))->get(route('dashboard'))->assertOk();
 
         $resp->assertSee('CLIENTE DASHBOARD SA');
-        $resp->assertDontSee('Súper Selectos San Benito');
+        $resp->assertDontSee('Sala de prueba Norte');
     }
 
     public function test_actividad_reciente_precarga_cliente_y_sala_sin_n_mas_1(): void
@@ -409,10 +409,10 @@ class DashboardTest extends TestCase
         $resp->assertSeeInOrder(['Ventas del mes', '100.00']);
     }
 
-    public function test_dte_145_aparece_sin_importar_el_ambiente_activo_de_la_instalacion(): void
+    public function test_ccf_de_produccion_aparece_sin_importar_el_ambiente_activo_de_la_instalacion(): void
     {
-        // Reproduce el caso real: el CCF #145 (ambiente 01, aceptado real) debe verse
-        // siempre en el panel del negocio, incluso si esta instalación corre en modo
+        // Reproduce el caso real: un CCF de producción (ambiente 01, aceptado real) debe
+        // verse siempre en el panel del negocio, incluso si esta instalación corre en modo
         // pruebas/APITEST ('00').
         $produccion = $this->dte([
             'numero_control' => 'DTE-03-M001P002-000000000000001', 'ambiente' => '01',

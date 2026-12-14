@@ -68,9 +68,9 @@ class CobrosFueraDeReglaTest extends TestCase
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
             'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-11-10', 'monto' => '100.00',
         ]);
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/'.(5000 + $doc->id), 'tipo_codigo' => 'AC01',
-            'fecha_albaran' => '2026-11-05', 'monto_albaran' => '98.95', 'sala_codigo' => '0017',
-            'numero_orden_compra' => '2611001700'.str_pad((string) $doc->id, 4, '0', STR_PAD_LEFT)]);
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/'.(5000 + $doc->id), 'tipo_codigo' => 'AC01',
+            'fecha_albaran' => '2026-11-05', 'monto_albaran' => '98.95', 'sala_codigo' => '0917',
+            'numero_orden_compra' => '2611091700'.str_pad((string) $doc->id, 4, '0', STR_PAD_LEFT)]);
         $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
 
         return $doc;

@@ -7,10 +7,10 @@ use App\Models\ClienteSucursal;
 use App\Models\PpqSala;
 
 /**
- * Resuelve el nombre de una sala/CD a partir de su código de 4 dígitos (ej. 0260),
+ * Resuelve el nombre de una sala/CD a partir de su código de 4 dígitos (ej. 0960),
  * buscándolo en `cliente_sucursales.codigo`. Si no existe, devuelve solo el código.
  *
- * El match tolera códigos guardados sin el cero inicial (230 == 0230) y, si está
+ * El match tolera códigos guardados sin el cero inicial (930 == 0930) y, si está
  * configurado `ppq.cliente_default_id` (Ajustes: pantalla o .env), acota la búsqueda a ese cliente (Calleja)
  * para evitar choques de código entre clientes. Cachea por request.
  *
@@ -48,7 +48,7 @@ class Sala
         foreach ($codigos as $codigo) {
             $codigo = self::normalizar($codigo);
             if ($codigo !== null && ! array_key_exists($codigo, self::$cache)) {
-                // Tolera el código guardado con o sin cero inicial ('0230' o '230'), de
+                // Tolera el código guardado con o sin cero inicial ('0930' o '930'), de
                 // forma portable (sin LPAD, que SQLite no tiene).
                 $faltan[$codigo] = array_values(array_filter(array_unique([$codigo, ltrim($codigo, '0')]))) ?: [$codigo];
             }
@@ -81,7 +81,7 @@ class Sala
         }
     }
 
-    /** Etiqueta "0260 - Nombre" si hay nombre; si no, solo "0260". Null si no hay código. */
+    /** Etiqueta "0960 - Nombre" si hay nombre; si no, solo "0960". Null si no hay código. */
     public static function etiqueta(?string $codigo): ?string
     {
         $codigo = self::normalizar($codigo);
@@ -106,8 +106,8 @@ class Sala
     }
 
     /**
-     * Descripción lista para pantalla: "Súper Selectos La Sultana" o, si no hay nombre,
-     * "Sala 0023 sin nombre registrado". Nunca queda vacío.
+     * Descripción lista para pantalla: "Sala de prueba Sur" o, si no hay nombre,
+     * "Sala 0923 sin nombre registrado". Nunca queda vacío.
      */
     public static function descripcion(?string $codigo, ?string $nombreSucursal = null): string
     {

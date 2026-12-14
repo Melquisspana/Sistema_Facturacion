@@ -151,7 +151,7 @@ class NcExportacionCargaMasivaTest extends TestCase
         array $albaran = [],
     ): array {
         $emitidas ??= Carbon::today();
-        $sala = array_key_exists('sala', $albaran) ? $albaran['sala'] : '0033';
+        $sala = array_key_exists('sala', $albaran) ? $albaran['sala'] : '0933';
         $tipo = array_key_exists('tipo', $albaran) ? $albaran['tipo'] : 'AC04';
         $fechaAlbaran = array_key_exists('fecha', $albaran) ? $albaran['fecha'] : $emitidas;
 
@@ -243,7 +243,7 @@ class NcExportacionCargaMasivaTest extends TestCase
         $delAlbaran = $emitida->copy()->subYear()->subMonths(4);
 
         $notas = $this->notasAceptadas($cliente, 1, $emitida, [
-            'sala' => '0033',
+            'sala' => '0933',
             'tipo' => 'AC04',
             'fecha' => $delAlbaran,
         ]);
@@ -277,7 +277,7 @@ class NcExportacionCargaMasivaTest extends TestCase
 
         // 3 · Los datos, cada uno de su fuente.
         $nc->refresh();
-        $this->assertSame('0033', $celdas[2]['A'], 'La sala conserva su cero inicial.');
+        $this->assertSame('0933', $celdas[2]['A'], 'La sala conserva su cero inicial.');
         $this->assertSame($nc->albaran->numero, $celdas[2]['B']);
         $this->assertSame($delAlbaran->format('y'), $celdas[2]['C'], 'El año son los 2 últimos dígitos del AÑO DEL ALBARÁN.');
         $this->assertSame((string) $delAlbaran->month, $celdas[2]['D'], 'El mes es el MES DEL ALBARÁN, no el de la nota.');

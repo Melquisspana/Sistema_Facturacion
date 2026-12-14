@@ -9,25 +9,25 @@ use App\Support\Sala;
 use Illuminate\Console\Command;
 
 /**
- * Asigna manualmente el código de sala de Calleja (4 dígitos, ej. 0230) a una
+ * Asigna manualmente el código de sala de Calleja (4 dígitos, ej. 0930) a una
  * sucursal existente. Para carga masiva, usar la importación CSV de salas
  * (Administración → Importaciones) que ahora admite la columna "Código de sala".
  */
 class PpqAsignarSalaCodigo extends Command
 {
     protected $signature = 'ppq:sala-codigo
-        {codigo : Código de sala de 4 dígitos (ej. 0230)}
+        {codigo : Código de sala de 4 dígitos (ej. 0930)}
         {--id= : ID de la sucursal a actualizar}
         {--buscar= : Texto para localizar la sucursal por nombre}
         {--cliente= : ID del cliente (por defecto el de Configuración › Módulos › Pronto pago, o el del .env)}';
 
-    protected $description = 'Asigna el código de sala (0230) a una sucursal de cliente';
+    protected $description = 'Asigna el código de sala (0930) a una sucursal de cliente';
 
     public function handle(): int
     {
         $codigo = Sala::normalizar($this->argument('codigo'));
         if ($codigo === null || ! preg_match('/^\d{4}$/', $codigo)) {
-            $this->error('El código debe ser de 1 a 4 dígitos (se rellena a 4, ej. 230 → 0230).');
+            $this->error('El código debe ser de 1 a 4 dígitos (se rellena a 4, ej. 930 → 0930).');
 
             return self::FAILURE;
         }

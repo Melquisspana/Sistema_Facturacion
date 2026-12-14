@@ -92,14 +92,14 @@ class CobrosTxtNoPagadosTest extends TestCase
 
     private function ccf(): CobroDocumento
     {
-        $dte = $this->dte('03', ['numero_orden_compra' => '2609001700'.str_pad((string) ($this->n + 1), 4, '0', STR_PAD_LEFT)]);
+        $dte = $this->dte('03', ['numero_orden_compra' => '2609091700'.str_pad((string) ($this->n + 1), 4, '0', STR_PAD_LEFT)]);
         $doc = CobroDocumento::create([
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
             'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => '100.00',
         ]);
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/'.(5000 + $doc->id), 'tipo_codigo' => 'AC01',
-            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0017',
-            'numero_orden_compra' => '2609001700'.str_pad((string) $doc->id, 4, '0', STR_PAD_LEFT)]);
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/'.(5000 + $doc->id), 'tipo_codigo' => 'AC01',
+            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0917',
+            'numero_orden_compra' => '2609091700'.str_pad((string) $doc->id, 4, '0', STR_PAD_LEFT)]);
         $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
 
         return $doc;
@@ -127,13 +127,13 @@ class CobrosTxtNoPagadosTest extends TestCase
         [$a, $b, $c, $d] = [$this->ccf(), $this->ccf(), $this->ccf(), $this->ccf()];
         $n1 = $this->dte('05', ['dte_relacionado_id' => $a->dte_id, 'total_pagar' => '3.39',
             'tipo_nota_credito' => TipoNotaCredito::DevolucionProducto->value]);
-        DteAlbaran::create(['dte_id' => $n1->id, 'numero_canonico' => 'AC04/0017/00/3874', 'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0017', 'numero' => '3874', 'fecha' => '2026-09-01', 'total' => '3.39']);
+        DteAlbaran::create(['dte_id' => $n1->id, 'numero_canonico' => 'AC04/0917/00/9874', 'tipo_codigo' => 'AC04',
+            'sala_codigo' => '0917', 'numero' => '9874', 'fecha' => '2026-09-01', 'total' => '3.39']);
         $n2 = $this->dte('05', ['dte_relacionado_id' => $d->dte_id, 'total_pagar' => '4.75',
             'tipo_nota_credito' => TipoNotaCredito::DevolucionProducto->value]);
         // Devolución que el sistema conoce por la OC del albarán de entrega de B.
-        PpqAlbaran::create(['numero_albaran' => 'AC04/0017/00/9911', 'tipo_codigo' => 'AC04', 'fecha_albaran' => '2026-09-08',
-            'monto_albaran' => '10.00', 'sala_codigo' => '0017', 'numero_orden_compra' => $b->albaran->numero_orden_compra]);
+        PpqAlbaran::create(['numero_albaran' => 'AC04/0917/00/9911', 'tipo_codigo' => 'AC04', 'fecha_albaran' => '2026-09-08',
+            'monto_albaran' => '10.00', 'sala_codigo' => '0917', 'numero_orden_compra' => $b->albaran->numero_orden_compra]);
 
         $lote = app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, [$a->id, $b->id, $c->id, $d->id]);
         foreach ([$a, $b, $c, $d] as $doc) {
@@ -180,7 +180,7 @@ class CobrosTxtNoPagadosTest extends TestCase
             ->assertSeeText('NC no descontadas')
             ->assertSeeText('Pagados de menos')
             ->assertSeeText('Posible devolución AC04')
-            ->assertSeeText('AC04/0017/00/9911')
+            ->assertSeeText('AC04/0917/00/9911')
             ->assertSeeText('Dejar listos para el próximo PPQ');
 
         // Lo no pagado y las NC vienen marcados; lo pagado de menos, no.
@@ -245,7 +245,7 @@ class CobrosTxtNoPagadosTest extends TestCase
 
         // Va en el PPQ, pero no se repite en su quedan: el portal la rechaza por estar ya
         // asociada a un quedan (confirmado por el usuario, 25/10/2026).
-        $this->assertNotContains(['0017', '3874', 'AC04'], $this->filasQuedan($nuevo));
+        $this->assertNotContains(['0917', '9874', 'AC04'], $this->filasQuedan($nuevo));
 
         // La NC no se repite en un tercer PPQ.
         $tercero = app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, [$this->ccf()->id]);
@@ -269,7 +269,7 @@ class CobrosTxtNoPagadosTest extends TestCase
         $this->assertSame(1, $e['lote']->items()->where('dte_id', $e['n1']->id)->count());
         $nuevo = app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, [$this->ccf()->id]);
         $this->assertSame(1, $nuevo->items()->where('dte_id', $e['n1']->id)->count());
-        $this->assertNotContains(['0017', '3874', 'AC04'], $this->filasQuedan($nuevo));
+        $this->assertNotContains(['0917', '9874', 'AC04'], $this->filasQuedan($nuevo));
     }
 
     /** Un quedan de Cobros con este CCF, armado después del lote y en el estado pedido. */

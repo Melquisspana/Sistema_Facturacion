@@ -267,7 +267,7 @@ class DocumentosRecibidosTest extends TestCase
     }
 
     /**
-     * Caso real (Melqui, 27/11/2026): un proveedor anuló su CCF con una nota de crédito y
+     * Caso real: un proveedor anuló su CCF con una nota de crédito y
      * mandó otro CCF. La nota de crédito resta; el comprobante de retención (07) guarda el
      * monto sujeto a retención, que no es una compra, así que no suma.
      */

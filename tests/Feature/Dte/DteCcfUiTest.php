@@ -302,7 +302,7 @@ class DteCcfUiTest extends TestCase
     {
         ['estab' => $estab, 'pv' => $pv] = $this->emisor();
         $cliente = Cliente::factory()->contribuyente()->create();
-        $sucursal = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Selectos Santa Rosa']);
+        $sucursal = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Sala de prueba Norte']);
 
         $this->actingAs($this->usuario('facturacion'))
             ->post(route('facturacion.store-ccf'), $this->datosCcf($cliente, $estab, $pv, ['cliente_sucursal_id' => $sucursal->id]))
@@ -318,13 +318,13 @@ class DteCcfUiTest extends TestCase
     {
         $this->emisor();
         $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Calleja S.A. de C.V.']);
-        ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Selectos Merliot']);
+        ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'nombre' => 'Sala de prueba Sur']);
 
         $this->actingAs($this->usuario('facturacion'))
             ->get(route('facturacion.create-ccf'))
             ->assertOk()
             ->assertSee('Calleja')
-            ->assertSee('Selectos Merliot');
+            ->assertSee('Sala de prueba Sur');
     }
 
     public function test_sucursal_que_requiere_oc_bloquea_sin_numero(): void

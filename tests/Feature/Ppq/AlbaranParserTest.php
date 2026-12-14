@@ -112,7 +112,7 @@ class AlbaranParserTest extends TestCase
     {
         $texto = <<<'TXT'
         CALLEJA, S.A. DE C.V.
-        ALBARAN  AC01/0039/00/6703
+        ALBARAN  AC01/0939/00/9703
         Orden de compra: 260600232003816
         Producto X   10   2.50    25.00
         Producto Y    5   3.00    15.00
@@ -123,7 +123,7 @@ class AlbaranParserTest extends TestCase
 
         $this->assertSame(1234.56, $r['monto']);                       // monto total normalizado
         $this->assertSame('260600232003816', $r['oc']);                // OC
-        $this->assertStringContainsString('AC01/0039', (string) $r['numero']);
+        $this->assertStringContainsString('AC01/0939', (string) $r['numero']);
         $this->assertNotEmpty($r['debug']['candidatos_monto']);        // debug con candidatos
     }
 
@@ -131,11 +131,11 @@ class AlbaranParserTest extends TestCase
     {
         // Forma real de los albaranes de Calleja (sep-2026): la OC va como «Ref.» del
         // pedido, en la línea siguiente, sin la palabra «orden».
-        $texto = "COCO RAYADO LA NEGRITA 2 ONZAS\nAlbarán de Compras\n".
-            "Pedido de Compras 00/6492/26 de Fecha 23/09/2026 Ref. \n26090011006492\n".
-            "AC01/0011/00/7488\nTOTAL ALBARAN 168.62";
+        $texto = "DULCE DE EJEMPLO 1\nAlbarán de Compras\n".
+            "Pedido de Compras 00/6492/26 de Fecha 23/09/2026 Ref. \n26090911006492\n".
+            "AC01/0911/00/9488\nTOTAL ALBARAN 168.62";
 
-        $this->assertSame('26090011006492', $this->parser()->desdeTexto($texto)['oc']);
+        $this->assertSame('26090911006492', $this->parser()->desdeTexto($texto)['oc']);
     }
 
     public function test_monto_formato_europeo(): void
@@ -154,13 +154,13 @@ class AlbaranParserTest extends TestCase
 
     public function test_total_albaran_no_se_confunde_con_base_iva_re(): void
     {
-        // Caso real reportado (albarán de La Unión): el cuadro de totales trae varias
+        // Caso reportado: el cuadro de totales del albarán trae varias
         // líneas "Total"-like (Base/IVA/R.E./Total) ANTES de la etiqueta inequívoca
         // "TOTAL ALBARAN". El monto correcto es 138.87, no 123.99 (Base), 16.12 (IVA
         // o el "Total" del desglose) ni -1.24 (R.E.).
         $texto = <<<'TXT'
         CALLEJA, S.A. DE C.V.
-        ALBARAN  AC01/232/00/2878
+        ALBARAN  AC01/932/00/9878
         Orden de compra: 260600232003816
         Base 123.99
         IVA 16.12

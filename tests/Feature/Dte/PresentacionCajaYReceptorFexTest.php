@@ -28,8 +28,8 @@ use Tests\TestCase;
 
 /**
  * Secciones B (unidad 99 → Caja/Cajas) y C (bloque RECEPTOR ampliado) del
- * ticket "FEX #131": solo presentación, no toca `unidad_codigo` guardado ni la
- * cabecera del receptor de CCF/NC/Factura consumidor final.
+ * ticket de presentación de la FEX: solo presentación, no toca `unidad_codigo`
+ * guardado ni la cabecera del receptor de CCF/NC/Factura consumidor final.
  */
 class PresentacionCajaYReceptorFexTest extends TestCase
 {
@@ -61,14 +61,14 @@ class PresentacionCajaYReceptorFexTest extends TestCase
         return User::factory()->create()->assignRole('facturacion');
     }
 
-    /** Cliente de exportación con los mismos datos del ejemplo real (IMPORTADOR NORTE). */
-    private function clienteCarolinas(): Cliente
+    /** Cliente de exportación de ejemplo (CLIENTE ALFA). */
+    private function clienteAlfa(): Cliente
     {
         $usa = Pais::where('codigo', 'US')->first();
 
         return Cliente::factory()->exportacion()->create([
             'nombre' => 'IMPORTADOR NORTE LLC',
-            'num_documento' => '17169433',
+            'num_documento' => '55524680',
             'correo' => 'cliente.exportacion1@ejemplo.test',
             'direccion' => '100 Main St. Springfield, MD 20000 EEUU',
             'telefono' => null,
@@ -117,7 +117,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_unidad_99_se_conserva_internamente_en_la_linea(): void
     {
-        $dte = $this->fexConLineaLibre($this->clienteCarolinas());
+        $dte = $this->fexConLineaLibre($this->clienteAlfa());
 
         $this->assertSame('99', $dte->lineas->first()->unidad_codigo);
     }
@@ -126,7 +126,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_pdf_muestra_cajas_y_no_el_codigo_99_crudo(): void
     {
-        $dte = $this->generar($this->fexConLineaLibre($this->clienteCarolinas(), cajas: 16));
+        $dte = $this->generar($this->fexConLineaLibre($this->clienteAlfa(), cajas: 16));
 
         $html = $this->htmlPdf($dte);
 
@@ -136,7 +136,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_imprimir_muestra_caja_singular_para_una_sola_caja(): void
     {
-        $dte = $this->generar($this->fexConLineaLibre($this->clienteCarolinas(), cajas: 1, precioCaja: 2160));
+        $dte = $this->generar($this->fexConLineaLibre($this->clienteAlfa(), cajas: 1, precioCaja: 2160));
 
         $this->assertImprimeElPdf($dte, $this->usuario());
 
@@ -147,7 +147,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_present_99_no_aparece_en_pdf_ni_impresion(): void
     {
-        $dte = $this->generar($this->fexConLineaLibre($this->clienteCarolinas()));
+        $dte = $this->generar($this->fexConLineaLibre($this->clienteAlfa()));
 
         // Ver e imprimir comparten UNA sola representación: basta comprobarla una vez,
         // y que la ruta de impresión entregue justamente esa.
@@ -246,7 +246,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
     {
         $dte = app(DteBorradorService::class)->crearBorrador([
             'tipo_dte' => TipoDte::FacturaExportacion,
-            'cliente_id' => $this->clienteCarolinas()->id,
+            'cliente_id' => $this->clienteAlfa()->id,
             'establecimiento_id' => $this->estab->id,
             'punto_venta_id' => $this->pv->id,
             'tipo_item_expor' => 1, 'recinto_fiscal' => '08', 'tipo_regimen' => 'EX-1', 'regimen' => '1000.000', 'cod_incoterms' => '09',
@@ -267,7 +267,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_editor_de_fex_desde_lista_muestra_caja_cajas(): void
     {
-        $dte = $this->fexConLineaLibre($this->clienteCarolinas(), cajas: 3, precioCaja: 100);
+        $dte = $this->fexConLineaLibre($this->clienteAlfa(), cajas: 3, precioCaja: 100);
 
         $html = $this->actingAs($this->usuario())
             ->get(route('facturacion.edit', $dte))
@@ -280,7 +280,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_show_de_fex_desde_lista_muestra_caja_cajas(): void
     {
-        $dte = $this->generar($this->fexConLineaLibre($this->clienteCarolinas(), cajas: 1, precioCaja: 2160));
+        $dte = $this->generar($this->fexConLineaLibre($this->clienteAlfa(), cajas: 1, precioCaja: 2160));
 
         $html = $this->actingAs($this->usuario())
             ->get(route('facturacion.show', $dte))
@@ -296,7 +296,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_ficha_show_de_fex_muestra_destino_correo_documento_actividad_y_direccion(): void
     {
-        $dte = $this->generar($this->fexConLineaLibre($this->clienteCarolinas()));
+        $dte = $this->generar($this->fexConLineaLibre($this->clienteAlfa()));
 
         $this->actingAs($this->usuario())
             ->get(route('facturacion.show', $dte))
@@ -305,7 +305,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
             ->assertSee('IMPORTADOR NORTE LLC')
             ->assertSee('Destino')
             ->assertSee('Estados Unidos')
-            ->assertSee('17169433')
+            ->assertSee('55524680')
             ->assertSee('cliente.exportacion1@ejemplo.test')
             ->assertSee('100 Main St. Springfield, MD 20000 EEUU')
             ->assertDontSee('Teléfono');
@@ -313,7 +313,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_pdf_de_fex_muestra_destino_y_correo(): void
     {
-        $dte = $this->generar($this->fexConLineaLibre($this->clienteCarolinas()));
+        $dte = $this->generar($this->fexConLineaLibre($this->clienteAlfa()));
 
         $html = $this->htmlPdf($dte);
 
@@ -324,7 +324,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
     public function test_impresion_de_fex_muestra_destino_y_correo(): void
     {
-        $dte = $this->generar($this->fexConLineaLibre($this->clienteCarolinas()));
+        $dte = $this->generar($this->fexConLineaLibre($this->clienteAlfa()));
 
         $this->assertImprimeElPdf($dte, $this->usuario());
 

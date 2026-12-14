@@ -19,8 +19,8 @@ use Tests\TestCase;
 
 /**
  * El buscador del listado de Facturación encuentra las notas de crédito por el número del
- * albarán de crédito que las originó. Comparación EXACTA (nunca «contiene»): 3209 no trae
- * 13209 ni 32091. Los CCF no se buscan por albarán.
+ * albarán de crédito que las originó. Comparación EXACTA (nunca «contiene»): 9209 no trae
+ * 19209 ni 92091. Los CCF no se buscan por albarán.
  */
 class DteListadoPorAlbaranNcTest extends TestCase
 {
@@ -106,50 +106,50 @@ class DteListadoPorAlbaranNcTest extends TestCase
 
     public function test_encuentra_la_nc_por_el_numero_con_o_sin_ceros_a_la_izquierda(): void
     {
-        $nc = $this->ncConAlbaran('AC04', '0033', '3209');
+        $nc = $this->ncConAlbaran('AC04', '0933', '9209');
 
-        $this->assertSame([$nc->id], $this->idsEncontrados('3209'));
-        $this->assertSame([$nc->id], $this->idsEncontrados('003209'));
-        $this->assertSame([$nc->id], $this->idsEncontrados(' 3209 '));
-        $this->buscar('3209')->assertSee($nc->numero_control);
+        $this->assertSame([$nc->id], $this->idsEncontrados('9209'));
+        $this->assertSame([$nc->id], $this->idsEncontrados('009209'));
+        $this->assertSame([$nc->id], $this->idsEncontrados(' 9209 '));
+        $this->buscar('9209')->assertSee($nc->numero_control);
     }
 
     public function test_encuentra_la_nc_por_el_numero_completo_del_albaran(): void
     {
-        $nc = $this->ncConAlbaran('AC04', '0033', '3209');
-        $otraSala = $this->ncConAlbaran('AC04', '0045', '3209');
+        $nc = $this->ncConAlbaran('AC04', '0933', '9209');
+        $otraSala = $this->ncConAlbaran('AC04', '0945', '9209');
 
-        $this->assertSame([$nc->id], $this->idsEncontrados('AC04/0033/00/3209'));
-        $this->assertSame([$nc->id], $this->idsEncontrados('ac04 / 0033 / 00 / 3209'));
-        $this->assertSame([$otraSala->id], $this->idsEncontrados('AC04/0045/00/3209'));
+        $this->assertSame([$nc->id], $this->idsEncontrados('AC04/0933/00/9209'));
+        $this->assertSame([$nc->id], $this->idsEncontrados('ac04 / 0933 / 00 / 9209'));
+        $this->assertSame([$otraSala->id], $this->idsEncontrados('AC04/0945/00/9209'));
     }
 
     public function test_encuentra_la_nc_por_el_nombre_del_pdf_del_albaran(): void
     {
-        $nc = $this->ncConAlbaran('AC02', '0045', '2270');
+        $nc = $this->ncConAlbaran('AC02', '0945', '9270');
 
-        $this->assertSame([$nc->id], $this->idsEncontrados('26-04-0045-00-002270-AC02-0001.PDF'));
+        $this->assertSame([$nc->id], $this->idsEncontrados('26-04-0945-00-009270-AC02-0001.PDF'));
     }
 
     public function test_un_numero_parecido_no_trae_otra_nc(): void
     {
-        $buscada = $this->ncConAlbaran('AC04', '0033', '3209');
-        $this->ncConAlbaran('AC04', '0033', '13209');
-        $this->ncConAlbaran('AC04', '0033', '32091');
-        $this->ncConAlbaran('AC04', '0033', '320');
+        $buscada = $this->ncConAlbaran('AC04', '0933', '9209');
+        $this->ncConAlbaran('AC04', '0933', '19209');
+        $this->ncConAlbaran('AC04', '0933', '92091');
+        $this->ncConAlbaran('AC04', '0933', '920');
 
-        $this->assertSame([$buscada->id], $this->idsEncontrados('3209'));
-        $this->assertSame([$buscada->id], $this->idsEncontrados('AC04/0033/00/3209'));
+        $this->assertSame([$buscada->id], $this->idsEncontrados('9209'));
+        $this->assertSame([$buscada->id], $this->idsEncontrados('AC04/0933/00/9209'));
     }
 
     public function test_el_numero_suelto_trae_todas_las_nc_de_distinta_sala_o_tipo_con_ese_numero(): void
     {
-        $a = $this->ncConAlbaran('AC04', '0033', '3209');
-        $b = $this->ncConAlbaran('AC04', '0045', '3209');
-        $c = $this->ncConAlbaran('AC02', '0033', '3209');
-        $this->ncConAlbaran('AC04', '0033', '4410');
+        $a = $this->ncConAlbaran('AC04', '0933', '9209');
+        $b = $this->ncConAlbaran('AC04', '0945', '9209');
+        $c = $this->ncConAlbaran('AC02', '0933', '9209');
+        $this->ncConAlbaran('AC04', '0933', '9410');
 
-        $encontradas = $this->idsEncontrados('3209');
+        $encontradas = $this->idsEncontrados('9209');
         sort($encontradas);
 
         $this->assertSame([$a->id, $b->id, $c->id], $encontradas);
@@ -157,43 +157,43 @@ class DteListadoPorAlbaranNcTest extends TestCase
 
     public function test_un_ccf_nunca_sale_por_el_albaran(): void
     {
-        $nc = $this->ncConAlbaran('AC04', '0033', '3209');
+        $nc = $this->ncConAlbaran('AC04', '0933', '9209');
         $ccf = $this->dte('03', ['numero_orden_compra' => 'OC-SIN-RELACION']);
 
         // Defensa en profundidad: aunque hubiera una fila de albarán colgada de un CCF,
         // la búsqueda por albarán es solo de notas de crédito.
         DteAlbaran::create([
-            'dte_id' => $ccf->id, 'numero_canonico' => 'AC01/0033/00/3209', 'tipo_codigo' => 'AC01',
-            'sala_codigo' => '0033', 'numero' => '3209',
+            'dte_id' => $ccf->id, 'numero_canonico' => 'AC01/0933/00/9209', 'tipo_codigo' => 'AC01',
+            'sala_codigo' => '0933', 'numero' => '9209',
         ]);
 
-        $this->assertSame([$nc->id], $this->idsEncontrados('3209'));
-        $this->assertNotContains($ccf->id, $this->idsEncontrados('AC01/0033/00/3209'));
+        $this->assertSame([$nc->id], $this->idsEncontrados('9209'));
+        $this->assertNotContains($ccf->id, $this->idsEncontrados('AC01/0933/00/9209'));
     }
 
     public function test_un_ccf_con_el_mismo_numero_en_su_propio_dato_no_se_cuela_por_la_rama_del_albaran(): void
     {
-        $nc = $this->ncConAlbaran('AC04', '0033', '3209');
-        $ccf = $this->dte('03', ['numero_orden_compra' => '3209']);
+        $nc = $this->ncConAlbaran('AC04', '0933', '9209');
+        $ccf = $this->dte('03', ['numero_orden_compra' => '9209']);
 
         // La OC sigue siendo buscable como siempre (coincidencia de la rama existente);
         // el albarán de la NC no deja de aparecer por eso.
-        $this->assertEqualsCanonicalizing([$nc->id, $ccf->id], $this->idsEncontrados('3209'));
+        $this->assertEqualsCanonicalizing([$nc->id, $ccf->id], $this->idsEncontrados('9209'));
     }
 
     public function test_la_nc_invalidada_tambien_se_encuentra_y_la_eliminada_no(): void
     {
-        $invalidada = $this->ncConAlbaran('AC04', '0033', '3209', ['estado' => 'invalidado']);
-        $borrador = $this->ncConAlbaran('AC04', '0045', '3209', ['estado' => 'borrador', 'sello_recepcion' => null]);
+        $invalidada = $this->ncConAlbaran('AC04', '0933', '9209', ['estado' => 'invalidado']);
+        $borrador = $this->ncConAlbaran('AC04', '0945', '9209', ['estado' => 'borrador', 'sello_recepcion' => null]);
         $borrador->delete();
 
-        $this->assertSame([$invalidada->id], $this->idsEncontrados('3209'));
+        $this->assertSame([$invalidada->id], $this->idsEncontrados('9209'));
     }
 
     public function test_la_busqueda_de_texto_de_siempre_sigue_funcionando(): void
     {
-        $nc = $this->ncConAlbaran('AC04', '0033', '3209', ['numero_orden_compra' => 'OC-ABC-77']);
-        $otra = $this->ncConAlbaran('AC04', '0033', '5000');
+        $nc = $this->ncConAlbaran('AC04', '0933', '9209', ['numero_orden_compra' => 'OC-ABC-77']);
+        $otra = $this->ncConAlbaran('AC04', '0933', '5000');
 
         $this->assertSame([$nc->id], $this->idsEncontrados('OC-ABC-77'));
         $this->assertNotContains($otra->id, $this->idsEncontrados('OC-ABC-77'));
@@ -201,7 +201,7 @@ class DteListadoPorAlbaranNcTest extends TestCase
 
     public function test_un_texto_que_no_es_albaran_no_rompe_la_busqueda(): void
     {
-        $this->ncConAlbaran('AC04', '0033', '3209');
+        $this->ncConAlbaran('AC04', '0933', '9209');
 
         foreach (['%', '_', "' OR 1=1 --", 'AC04/', '//', '0', '000'] as $q) {
             $this->buscar($q)->assertOk();
@@ -210,8 +210,8 @@ class DteListadoPorAlbaranNcTest extends TestCase
 
     public function test_un_usuario_sin_permiso_de_ver_documentos_no_puede_buscar(): void
     {
-        $this->ncConAlbaran('AC04', '0033', '3209');
+        $this->ncConAlbaran('AC04', '0933', '9209');
 
-        $this->buscar('3209', RolSistema::Produccion)->assertForbidden();
+        $this->buscar('9209', RolSistema::Produccion)->assertForbidden();
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\PersonalRuta;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -16,6 +17,14 @@ class SinInternetTest extends TestCase
         parent::setUp();
         Http::fake();
         config(['dte.contingencia.enabled' => true, 'dte.contingencia.url_local' => '']);
+    }
+
+    private function vendedor(): User
+    {
+        $vendedor = User::factory()->create(['activo' => true])->assignRole('vendedor');
+        PersonalRuta::create(['nombre' => 'Vendedor de prueba', 'user_id' => $vendedor->id]);
+
+        return $vendedor;
     }
 
     public function test_requires_authentication(): void
@@ -78,6 +87,66 @@ class SinInternetTest extends TestCase
             ->assertSee('registration.unregister()', false)->assertSee('cleanup().catch(', false);
     }
 
+    public function test_vendor_screen_registers_only_when_enabled_and_logout_passes_through_cleanup(): void
+    {
+        $this->actingAs($this->vendedor());
+        $this->get(route('rutas.mi-salida.index'))->assertOk()
+            ->assertSee('navigator.serviceWorker.register(workerPath', false)
+            ->assertSee("register(workerPath + '?red=0'", false)
+            ->assertSee("const workerPath = '/sw-contingencia.js'", false)
+            ->assertSee("{ scope: '/' }", false)
+            // Su «Salir» (POST a /logout) pasa por la limpieza antes de mandarse.
+            ->assertSee('action="'.route('logout').'"', false)
+            ->assertSee("['/logout', '/logout-completo']", false)
+            ->assertSee('await cleanup()', false);
+        config(['dte.contingencia.enabled' => false]);
+        $this->get(route('rutas.mi-salida.index'))->assertOk()
+            ->assertDontSee('navigator.serviceWorker.register(', false)
+            ->assertSee('registration.unregister()', false)->assertSee('cleanup().catch(', false);
+    }
+
+    public function test_vendor_page_hides_office_local_network_section(): void
+    {
+        config(['dte.contingencia.url_local' => 'https://example.test/']);
+        $this->actingAs($this->vendedor())->get('/sin-internet')->assertOk()
+            ->assertSee('No se pudo abrir el sistema')
+            ->assertSee('<a href="">Volver a intentar</a>', false)
+            ->assertDontSee('Sin internet: entrá por la red del local')
+            ->assertDontSee('Facturación (sin internet)')
+            ->assertDontSee('https://example.test/')
+            ->assertDontSee('Avanzado → Continuar');
+    }
+
+    public function test_office_page_keeps_local_network_section(): void
+    {
+        config(['dte.contingencia.url_local' => 'https://example.test/']);
+        foreach (['facturacion', 'contabilidad', 'jefe_vendedores'] as $rol) {
+            $this->actingAs(User::factory()->create(['activo' => true])->assignRole($rol))
+                ->get('/sin-internet')->assertOk()
+                ->assertSee('Sin internet: entrá por la red del local')
+                ->assertSee('Abrir Facturación (sin internet)')
+                ->assertSee('href="https://example.test/"', false);
+        }
+    }
+
+    public function test_role_change_without_logout_changes_worker_address_so_the_phone_saves_the_page_again(): void
+    {
+        // El teléfono guarda /sin-internet una sola vez, al instalar el worker. Si la dirección del
+        // worker no cambiara con el rol, un vendedor que pasa a la oficina sin salir seguiría sin
+        // ver la red del local en el aviso guardado (y al revés).
+        $usuario = $this->vendedor();
+        $this->actingAs($usuario);
+        $this->get('/profile')->assertOk()->assertSee("register(workerPath + '?red=0'", false);
+
+        $usuario->syncRoles(['jefe_vendedores']);
+        $this->get('/profile')->assertOk()->assertSee("register(workerPath + '?red=1'", false);
+        $this->get('/sin-internet')->assertOk()->assertSee('Sin internet: entrá por la red del local');
+
+        $usuario->syncRoles(['vendedor']);
+        $this->get('/profile')->assertOk()->assertSee("register(workerPath + '?red=0'", false);
+        $this->get('/sin-internet')->assertOk()->assertDontSee('Sin internet: entrá por la red del local');
+    }
+
     public function test_logout_arrives_at_guest_page_with_cleanup(): void
     {
         $this->actingAs(User::factory()->create());
@@ -100,6 +169,8 @@ class SinInternetTest extends TestCase
     public function test_worker_only_caches_offline_page_and_handles_specified_navigations(): void
     {
         $js = file_get_contents(public_path('sw-contingencia.js'));
+        // A propósito, solo GET: un POST sin señal («Entregado») no se repite ni muestra el aviso,
+        // para no anotar dos veces una entrega o un pedido (06/12/2026).
         $this->assertStringContainsString("request.mode !== 'navigate' || request.method !== 'GET'", $js);
         $this->assertStringContainsString('[502, 504, 520, 521, 522, 523, 524, 525, 526, 527]', $js);
         $this->assertStringContainsString('response.status !== 200', $js);
@@ -108,8 +179,9 @@ class SinInternetTest extends TestCase
         $this->assertSame(1, substr_count($js, 'cache.put('));
         $this->assertStringContainsString('cache.put(OFFLINE_URL, response)', $js);
         $this->assertStringContainsString('name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME', $js);
-        // v2: el aviso cambió y cada navegador guarda el nuevo al actualizar el worker.
-        $this->assertStringContainsString("const CACHE_NAME = 'sin-internet-v2'", $js);
+        // v3: el aviso cambió (sin la red del local para el vendedor, 06/12/2026) y cada
+        // navegador guarda el nuevo al actualizar el worker.
+        $this->assertStringContainsString("const CACHE_NAME = 'sin-internet-v3'", $js);
         // Al volver del segundo plano, la red se prueba 3 veces antes del aviso (28/11/2026).
         $this->assertStringContainsString('const ESPERAS_MS = [1000, 2000];', $js);
         $this->assertStringContainsString('await esperar(ESPERAS_MS[intento]);', $js);

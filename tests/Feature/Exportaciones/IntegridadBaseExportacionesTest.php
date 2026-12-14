@@ -118,7 +118,7 @@ class IntegridadBaseExportacionesTest extends TestCase
     public function test_la_base_rechaza_borrar_un_producto_de_exportacion_con_precios(): void
     {
         $producto = $this->producto();
-        $perfil = ExportacionCliente::create(['nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $asignacion = ExportacionClienteProducto::create([
             'exportacion_cliente_id' => $perfil->id,
             'exportacion_producto_id' => $producto->id,
@@ -156,7 +156,7 @@ class IntegridadBaseExportacionesTest extends TestCase
     public function test_archivar_es_la_operacion_normal_y_conserva_los_precios(): void
     {
         $producto = $this->producto();
-        $perfil = ExportacionCliente::create(['nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['nombre' => 'CLIENTE ALFA', 'activo' => true]);
         ExportacionClienteProducto::create([
             'exportacion_cliente_id' => $perfil->id,
             'exportacion_producto_id' => $producto->id,

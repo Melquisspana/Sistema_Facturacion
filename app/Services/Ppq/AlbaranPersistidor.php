@@ -233,7 +233,7 @@ class AlbaranPersistidor
     /**
      * Código de sala de unos datos de albarán, en orden de confianza: el explícito, el
      * derivado de la OC (posición fija) y, como último recurso, el 2º segmento del número
-     * de albarán de Calleja ("AC01/0236/00/6359" -> "0236") para cuando la OC no se parseó.
+     * de albarán de Calleja ("AC01/0936/00/9359" -> "0936") para cuando la OC no se parseó.
      *
      * @param  array<string, mixed>  $datos
      */

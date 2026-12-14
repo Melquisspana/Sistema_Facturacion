@@ -56,7 +56,7 @@ class PpqAlbaran extends Model
      * desde el número canónico. Solo RELLENA; nunca pisa un valor que alguien puso.
      *
      * El tipo se lee con {@see NumeroAlbaran::desde()}, que es el único lugar del sistema
-     * que sabe desarmar `AC01/0236/00/6359`. Si el número no trae prefijo reconocible
+     * que sabe desarmar `AC01/0936/00/9359`. Si el número no trae prefijo reconocible
      * —los capturados a mano con el número suelto— el tipo queda NULL, y eso significa
      * «no consta», nunca «AC01».
      */

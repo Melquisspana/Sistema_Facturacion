@@ -75,7 +75,7 @@ class CrearFexDesdeExportacionServiceTest extends TestCase
         $clienteDte = Cliente::factory()->exportacion()->create();
         $clienteExpo = ExportacionCliente::create([
             'nombre' => 'IMPORTADOR NORTE LLC',
-            'direccion' => '11235 SOMERSET, BELTSVILLE, MD 20705 EEUU',
+            'direccion' => '100 SAMPLE AVE, SPRINGFIELD, MD 20000 EEUU',
             'cliente_id' => $clienteDte->id,
             'activo' => true,
         ]);

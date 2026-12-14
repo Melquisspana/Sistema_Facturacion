@@ -4,7 +4,7 @@
     </x-slot>
 
     @php
-        // «IMPORTADOR NORTE LLC» → «Carolinas»: la etiqueta de precio tiene que caber.
+        // «DISTRIBUIDORA DELTA» → «Distribuidora»: la etiqueta de precio tiene que caber.
         $corto = fn (?string $nombre) => \Illuminate\Support\Str::of((string) $nombre)->trim()->before(' ')->lower()->ucfirst();
         $dinero = fn ($valor) => '$'.number_format((float) $valor, 2);
         $puedeGestionar = auth()->user()?->can('exportaciones.gestionar') ?? false;

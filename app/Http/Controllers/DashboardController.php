@@ -233,7 +233,7 @@ class DashboardController extends Controller
      * de ESTA instalación (config('dte.ambiente')). Un administrador viendo el panel
      * desde una instalación en modo pruebas/APITEST nunca debe ver esos números
      * inflados con documentos de prueba, ni tampoco perder de vista un documento real
-     * de producción (como el DTE #145) solo porque la instalación local está en '00'.
+     * de producción solo porque la instalación local está en '00'.
      * `listas_recientes` no es DTE (Exportacion no tiene concepto de ambiente MH), así que no aplica filtrarla.
      *
      * @return array<string, mixed>

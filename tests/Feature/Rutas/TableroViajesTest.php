@@ -117,7 +117,7 @@ class TableroViajesTest extends TestCase
 
     private function albaran(Dte $dte, string $tipo): void
     {
-        PpqAlbaran::create(['numero_albaran' => $tipo.'/0232/00/'.random_int(1000, 9999), 'dte_id' => $dte->id,
+        PpqAlbaran::create(['numero_albaran' => $tipo.'/0932/00/'.random_int(1000, 9999), 'dte_id' => $dte->id,
             'monto_albaran' => 50, 'fecha_albaran' => '2026-11-10', 'origen' => 'gmail']);
     }
 

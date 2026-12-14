@@ -254,8 +254,8 @@ class CobrosEstadoPagoNetoDeNcTest extends TestCase
     }
 
     /**
-     * Caso del CCF 35: la NC se registró como descontada A MANO (sin archivo de pagos) y el
-     * CCF se cobró por su total. También cuenta como descuento propio de la NC.
+     * La NC se registró como descontada A MANO (sin archivo de pagos) y el CCF se cobró por
+     * su total. También cuenta como descuento propio de la NC.
      */
     public function test_nc_descontada_con_pago_manual_tampoco_se_resta(): void
     {

@@ -92,7 +92,7 @@ class PpqMontoNotacionCientificaTest extends TestCase
             'numero_control' => 'DTE-03-M001P002-000000000000990',
             'tipo_dte' => '03',
             'monto_dte' => '113.58',
-            'numero_albaran' => 'AC01/0232/00/9001',
+            'numero_albaran' => 'AC01/0932/00/9001',
             'monto_albaran' => '113.58',
         ];
         $datos[$campo] = $valor;
@@ -140,7 +140,7 @@ class PpqMontoNotacionCientificaTest extends TestCase
             ->from(route('ppq.index'))
             ->post(route('ppq.lotes.items.store', $this->lote()), [
                 'dte_id' => $ccf->id,
-                'numero_albaran' => 'AC01/0232/00/9002',
+                'numero_albaran' => 'AC01/0932/00/9002',
                 'fecha_albaran' => now()->format('d/m/Y'),
                 'monto_albaran' => '1e-5000',
             ])

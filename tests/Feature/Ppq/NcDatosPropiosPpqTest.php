@@ -48,7 +48,7 @@ class NcDatosPropiosPpqTest extends TestCase
     use RefreshDatabase;
 
     /** Número canónico del albarán de crédito de la nota (AC04 = devolución). */
-    private const ALBARAN_NC = 'AC04/0033/00/3209';
+    private const ALBARAN_NC = 'AC04/0933/00/9209';
 
     /** Total impreso en el albarán: NO es el total fiscal de la nota. */
     private const TOTAL_ALBARAN = '18.50';
@@ -126,8 +126,8 @@ class NcDatosPropiosPpqTest extends TestCase
                 'dte_id' => $nc->id,
                 'numero_canonico' => self::ALBARAN_NC,
                 'tipo_codigo' => 'AC04',
-                'sala_codigo' => '0033',
-                'numero' => '3209',
+                'sala_codigo' => '0933',
+                'numero' => '9209',
                 'fecha' => '2026-08-26',
                 'total' => self::TOTAL_ALBARAN,
             ]);
@@ -296,28 +296,28 @@ class NcDatosPropiosPpqTest extends TestCase
             ->from(route('ppq.index'))
             ->post(route('ppq.lotes.items.store', $lote), [
                 'dte_id' => $nc->id,
-                'numero_albaran' => 'AC04/0033/00/9999',
+                'numero_albaran' => 'AC04/0933/00/9999',
                 'monto_albaran' => '1.00',
                 'fecha_albaran' => '2026-01-01',
             ]);
 
         $resp->assertRedirect();
         $resp->assertSessionHas('error', fn ($m) => str_contains((string) $m, self::ALBARAN_NC)
-            && str_contains((string) $m, 'AC04/0033/00/9999'));
+            && str_contains((string) $m, 'AC04/0933/00/9999'));
 
         $this->assertSame(0, PpqItem::count(), 'Un envío contradictorio no deja item.');
-        $this->assertDatabaseMissing('ppq_albaranes', ['numero_albaran' => 'AC04/0033/00/9999']);
+        $this->assertDatabaseMissing('ppq_albaranes', ['numero_albaran' => 'AC04/0933/00/9999']);
     }
 
     public function test_el_albaran_de_entrega_con_el_mismo_correlativo_no_puede_suplantar_al_de_la_nc(): void
     {
-        // El caso caro: AC01 y AC04 comparten el correlativo 3209 y son papeles distintos.
+        // El caso caro: AC01 y AC04 comparten el correlativo 9209 y son papeles distintos.
         // El de entrega prueba una entrega del CCF; el de crédito, la devolución.
         [$nc] = $this->notaConDatosPropios();
         $lote = $this->lote();
 
         $entrega = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0033/00/3209',
+            'numero_albaran' => 'AC01/0933/00/9209',
             'numero_orden_compra' => $nc->numero_orden_compra,
             'monto_albaran' => 113.58,
             'fecha_albaran' => '2026-08-20',
@@ -332,7 +332,7 @@ class NcDatosPropiosPpqTest extends TestCase
             ]);
 
         $resp->assertRedirect();
-        $resp->assertSessionHas('error', fn ($m) => str_contains((string) $m, 'AC01/0033/00/3209'));
+        $resp->assertSessionHas('error', fn ($m) => str_contains((string) $m, 'AC01/0933/00/9209'));
 
         $this->assertSame(0, PpqItem::count());
         $this->assertSame(1, PpqAlbaran::count(), 'No se registra el albarán de la nota tras rechazar.');
@@ -534,7 +534,7 @@ class NcDatosPropiosPpqTest extends TestCase
     public function test_canonico_de_entrega_ac01_se_detiene_con_explicacion(): void
     {
         [$nc] = $this->notaConDatosPropios(albaran: [
-            'numero_canonico' => 'AC01/0033/00/3209',
+            'numero_canonico' => 'AC01/0933/00/9209',
             'tipo_codigo' => 'AC01',
         ]);
         $lote = $this->lote();
@@ -551,7 +551,7 @@ class NcDatosPropiosPpqTest extends TestCase
 
     public function test_canonico_que_no_coincide_con_sus_piezas_se_detiene(): void
     {
-        [$nc] = $this->notaConDatosPropios(albaran: ['numero' => '3210']);
+        [$nc] = $this->notaConDatosPropios(albaran: ['numero' => '9210']);
         $lote = $this->lote();
 
         $this->assertRechazoSinEscrituras($this->agregar($lote, ['dte_id' => $nc->id]), 'no coincide', 0);

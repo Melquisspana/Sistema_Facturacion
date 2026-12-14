@@ -41,7 +41,7 @@ class DteCorreoParser
             'ordenCompra' => $this->ordenCompra($dte),
             'sala' => OrdenCompra::salaDesde($this->ordenCompra($dte)),
             // El NOMBRE DE SALA es el nombre comercial del receptor en el propio DTE
-            // (ej. "Súper Selectos Ilobasco"). Es la fuente directa, sin lookups.
+            // (ej. "Sala de prueba Centro"). Es la fuente directa, sin lookups.
             'salaNombre' => $this->primero($receptor, ['nombreComercial']),
             'monto' => $monto !== null ? (float) $monto : null,
             'fecha' => $this->primero($ident, ['fecEmi', 'fechaEmision']),

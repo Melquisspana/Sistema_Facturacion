@@ -73,6 +73,34 @@ class Producto extends Model
             });
     }
 
+    /**
+     * Aviso si otro producto, eliminado incluido, ya tiene ese código interno o de barra.
+     * Los índices únicos de la base cuentan también los eliminados, y el sistema no tiene
+     * cómo recuperar un producto eliminado: guardar ese código fallaría.
+     *
+     * @param  'codigo'|'codigo_barra'  $campo
+     */
+    public static function avisoCodigoOcupado(string $campo, ?string $valor, ?int $salvoId = null): ?string
+    {
+        if ($valor === null || $valor === '') {
+            return null;
+        }
+
+        $otro = static::withTrashed()
+            ->where($campo, $valor)
+            ->when($salvoId !== null, fn ($q) => $q->whereKeyNot($salvoId))
+            ->first(['id', 'nombre', 'deleted_at']);
+        if ($otro === null) {
+            return null;
+        }
+
+        $que = $campo === 'codigo_barra' ? 'código de barra' : 'código interno';
+
+        return $otro->trashed()
+            ? "El {$que} {$valor} es del producto «{$otro->nombre}», que se eliminó y no se puede recuperar desde el sistema: usá otro {$que}."
+            : "El {$que} {$valor} ya es del producto «{$otro->nombre}».";
+    }
+
     public function unidadMedida(): BelongsTo
     {
         return $this->belongsTo(UnidadMedida::class);

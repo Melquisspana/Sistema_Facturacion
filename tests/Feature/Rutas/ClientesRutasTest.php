@@ -74,8 +74,9 @@ class ClientesRutasTest extends TestCase
         $this->salaSur = $this->sala('Sala de prueba Sur', '9002', $this->sur);
 
         UnidadMedida::create(['codigo' => '59', 'nombre' => 'Unidad', 'abreviatura' => 'u', 'activo' => true]);
-        $this->galleta = Producto::factory()->create(['nombre' => 'Galleta de prueba', 'codigo' => 'G01', 'precio_unitario' => 7.77]);
-        $this->canilla = Producto::factory()->create(['nombre' => 'Canilla de prueba', 'codigo' => 'C01', 'precio_unitario' => 3.33]);
+        // Con su lugar en la hoja del cliente (posicion_oc): así salen en todas las pantallas.
+        $this->galleta = Producto::factory()->create(['nombre' => 'Galleta de prueba', 'codigo' => 'G01', 'precio_unitario' => 7.77, 'posicion_oc' => 1]);
+        $this->canilla = Producto::factory()->create(['nombre' => 'Canilla de prueba', 'codigo' => 'C01', 'precio_unitario' => 3.33, 'posicion_oc' => 2]);
     }
 
     private function sala(string $nombre, string $codigo, ?Ruta $zona): ClienteSucursal
@@ -298,7 +299,7 @@ class ClientesRutasTest extends TestCase
         $antesDelControl = $this->ccf($this->salaNorte, '2026-09-20');
         $viejo = $this->ccf($this->salaSur, '2026-10-10');
         $reciente = $this->ccf($this->salaSur, '2026-11-20', extra: ['numero_orden_compra' => '43010000123456']);
-        PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/6716', 'monto_albaran' => 123.45, 'fecha_albaran' => '2026-11-22',
+        PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9716', 'monto_albaran' => 123.45, 'fecha_albaran' => '2026-11-22',
             'origen' => 'gmail', 'numero_orden_compra' => '43010000123456']);
         $porEntregar = $this->ccf($this->salaNorte, '2026-11-25', extra: ['numero_orden_compra' => '43010000999999']);
         $this->assertSame([$porEntregar->id], app(EntregasCcf::class)->porEntregar()->pluck('id')->all());

@@ -97,9 +97,9 @@ class NcExportacionHistorialTest extends TestCase
 
         DteAlbaran::create([
             'dte_id' => $nc->id,
-            'numero_canonico' => 'AC04/0033/00/'.(3000 + $this->n),
+            'numero_canonico' => 'AC04/0933/00/'.(3000 + $this->n),
             'tipo_codigo' => 'AC04',
-            'sala_codigo' => '0033',
+            'sala_codigo' => '0933',
             'numero' => (string) (3000 + $this->n),
             'fecha' => '2026-09-01',
             'total' => $total,
@@ -164,7 +164,7 @@ class NcExportacionHistorialTest extends TestCase
         $this->cliente();
 
         $respuesta = $this->actingAs($this->usuario())->get(route('ppq.nc-exportaciones.index')
-            .'?cliente_id[]='.$cliente->id.'&q[]=x&desde[]=2026-09-01&hasta[]=x&tipo[]=05&sala[]=0033')
+            .'?cliente_id[]='.$cliente->id.'&q[]=x&desde[]=2026-09-01&hasta[]=x&tipo[]=05&sala[]=0933')
             ->assertOk();
 
         $this->assertNull($respuesta->viewData('cliente'));
@@ -210,7 +210,7 @@ class NcExportacionHistorialTest extends TestCase
         $respuesta->assertSee($loteA->archivo_nombre);
         $respuesta->assertSee($a1->numero_control);
         $respuesta->assertSee($a2->numero_control);
-        $respuesta->assertSee('AC04/0033/00/', false);
+        $respuesta->assertSee('AC04/0933/00/', false);
         $respuesta->assertDontSee($b1->numero_control);
         $respuesta->assertDontSee($sueltaSinLote->numero_control);
         $respuesta->assertSee('30.50');

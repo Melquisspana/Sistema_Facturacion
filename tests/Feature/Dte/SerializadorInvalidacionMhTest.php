@@ -26,7 +26,7 @@ class SerializadorInvalidacionMhTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** Datos reales de la NC #74 aceptada por apitest (sello/UUID/numero de control). */
+    /** Datos ficticios con la forma de una NC aceptada por apitest (sello/UUID/numero de control). */
     private const NC_CODIGO_GENERACION = '00000000-0000-4000-8000-000000000010';
 
     private const NC_SELLO = '2026000000000000000000000000000000000003'; // 40 chars

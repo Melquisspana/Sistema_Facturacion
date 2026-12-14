@@ -139,17 +139,17 @@ class OrdenesRecibidasTest extends TestCase
     public function test_la_lista_muestra_sin_facturar_y_enlaza_las_facturadas(): void
     {
         $this->pantallaPrendida();
-        $sala = $this->sala('0232', 'Sala de prueba norte');
-        $pendiente = $this->orden('261102320017265', $sala);
-        $facturada = $this->orden('2611023200172', $sala);
+        $sala = $this->sala('0932', 'Sala de prueba norte');
+        $pendiente = $this->orden('261109320017265', $sala);
+        $facturada = $this->orden('2611093200172', $sala);
         $sinLeer = $this->orden(null);
         // El CCF lleva la orden con espacios: se compara normalizada.
-        $ccf = $this->ccf(' 2611 0232 00172 ', $sala);
+        $ccf = $this->ccf(' 2611 0932 00172 ', $sala);
         $usuario = $this->usuario(['dte.ver']);
 
         $this->actingAs($usuario)->get(route('facturacion.ordenes-recibidas.index'))
             ->assertOk()
-            ->assertSee('261102320017265')
+            ->assertSee('261109320017265')
             ->assertSee('Sin facturar')
             ->assertSee('Sala de prueba norte')
             ->assertSee('Sin leer')
@@ -159,7 +159,7 @@ class OrdenesRecibidasTest extends TestCase
 
         $this->actingAs($usuario)->get(route('facturacion.ordenes-recibidas.index', ['ver' => 'todas']))
             ->assertOk()
-            ->assertSee('2611023200172')
+            ->assertSee('2611093200172')
             ->assertSee(route('facturacion.show', $ccf))
             ->assertSee(route('facturacion.ordenes-recibidas.pdf', $pendiente));
 
@@ -184,37 +184,37 @@ class OrdenesRecibidasTest extends TestCase
     #[DataProvider('estadosDelCcf')]
     public function test_la_orden_queda_pendiente_segun_el_estado_de_su_ccf(EstadoDte $estado, bool $pendiente): void
     {
-        $sala = $this->sala('0232');
-        $orden = $this->orden('261102320017265', $sala);
-        $ccf = $this->ccf('261102320017265', $sala, $estado);
+        $sala = $this->sala('0932');
+        $orden = $this->orden('261109320017265', $sala);
+        $ccf = $this->ccf('261109320017265', $sala, $estado);
 
         $this->assertSame($pendiente ? [$orden->id] : [], OrdenCompraRecibida::sinFacturar()->pluck('id')->all());
         $this->assertSame($pendiente ? [] : [$ccf->id], array_map(fn (Dte $d) => $d->id, array_values(OrdenCompraRecibida::ccfPorNumero([$orden->numero]))));
-        $this->assertSame($pendiente ? ['261102320017265'] : [], array_column(OrdenCompraRecibida::pendientesPorSucursal()[$sala->id] ?? [], 'numero'));
+        $this->assertSame($pendiente ? ['261109320017265'] : [], array_column(OrdenCompraRecibida::pendientesPorSucursal()[$sala->id] ?? [], 'numero'));
     }
 
     public function test_un_ccf_borrado_no_cuenta_como_facturada(): void
     {
-        $sala = $this->sala('0232');
-        $orden = $this->orden('261102320017265', $sala);
-        $this->ccf('261102320017265', $sala)->delete();
+        $sala = $this->sala('0932');
+        $orden = $this->orden('261109320017265', $sala);
+        $this->ccf('261109320017265', $sala)->delete();
 
         $this->assertSame([$orden->id], OrdenCompraRecibida::sinFacturar()->pluck('id')->all());
         $this->assertSame([], OrdenCompraRecibida::ccfPorNumero([$orden->numero]));
-        $this->assertSame(['261102320017265'], array_column(OrdenCompraRecibida::pendientesPorSucursal()[$sala->id] ?? [], 'numero'));
+        $this->assertSame(['261109320017265'], array_column(OrdenCompraRecibida::pendientesPorSucursal()[$sala->id] ?? [], 'numero'));
     }
 
     public function test_filtra_por_mes(): void
     {
         $this->pantallaPrendida();
-        $this->orden('261102320017265', null, '2026-11-05');
-        $this->orden('261002320010001', null, '2026-10-20');
+        $this->orden('261109320017265', null, '2026-11-05');
+        $this->orden('261009320010001', null, '2026-10-20');
 
         $this->actingAs($this->usuario(['dte.ver']))
             ->get(route('facturacion.ordenes-recibidas.index', ['ver' => 'todas', 'mes' => '2026-10']))
             ->assertOk()
-            ->assertSee('261002320010001')
-            ->assertDontSee('261102320017265');
+            ->assertSee('261009320010001')
+            ->assertDontSee('261109320017265');
 
         $this->actingAs($this->usuario(['dte.ver']))
             ->get(route('facturacion.ordenes-recibidas.index', ['mes' => 'octubre']))
@@ -224,7 +224,7 @@ class OrdenesRecibidasTest extends TestCase
     public function test_sin_permiso_de_facturacion_no_entra_ni_abre_el_pdf(): void
     {
         $this->pantallaPrendida();
-        $orden = $this->orden('261102320017265');
+        $orden = $this->orden('261109320017265');
         $sinPermiso = $this->usuario(['ppq.ver']);
 
         $this->actingAs($sinPermiso)->get(route('facturacion.ordenes-recibidas.index'))->assertForbidden();
@@ -239,17 +239,17 @@ class OrdenesRecibidasTest extends TestCase
 
     public function test_al_facturar_se_ofrecen_solo_las_de_la_sala_y_sin_ccf(): void
     {
-        $norte = $this->sala('0232');
-        $sur = $this->sala('0045');
+        $norte = $this->sala('0932');
+        $sur = $this->sala('0945');
         // Llegó cuando la sala aún no tenía el código cargado: se resuelve ahora por código.
-        $sinCodigo = ClienteSucursal::factory()->create(['cliente_id' => $this->cliente->id, 'codigo' => '0077']);
-        $vieja = $this->orden('261102320010001', $norte, '2026-11-01');
-        $nueva = $this->orden('261102320010002', $norte, '2026-11-05');
-        $this->orden('261102320010003', $norte, '2026-11-04');
-        $this->ccf('261102320010003', $norte);
-        $this->orden('261100450010009', $sur);
+        $sinCodigo = ClienteSucursal::factory()->create(['cliente_id' => $this->cliente->id, 'codigo' => '0977']);
+        $vieja = $this->orden('261109320010001', $norte, '2026-11-01');
+        $nueva = $this->orden('261109320010002', $norte, '2026-11-05');
+        $this->orden('261109320010003', $norte, '2026-11-04');
+        $this->ccf('261109320010003', $norte);
+        $this->orden('261109450010009', $sur);
         OrdenCompraRecibida::create([
-            'numero' => '261100770010001', 'sala_codigo' => '0077', 'cliente_sucursal_id' => null,
+            'numero' => '261109770010001', 'sala_codigo' => '0977', 'cliente_sucursal_id' => null,
             'pdf_path' => 'x.pdf', 'pdf_hash' => str_repeat('a', 64), 'gmail_message_id' => 'm-codigo', 'estado' => OrdenCompraRecibida::LEIDA,
         ]);
         $this->orden(null);
@@ -261,8 +261,8 @@ class OrdenesRecibidasTest extends TestCase
 
         $porSala = $respuesta->viewData('ordenesPorSala');
         $this->assertSame([$nueva->numero, $vieja->numero], array_column($porSala[$norte->id], 'numero'));
-        $this->assertSame(['261100450010009'], array_column($porSala[$sur->id], 'numero'));
-        $this->assertSame(['261100770010001'], array_column($porSala[$sinCodigo->id], 'numero'));
+        $this->assertSame(['261109450010009'], array_column($porSala[$sur->id], 'numero'));
+        $this->assertSame(['261109770010001'], array_column($porSala[$sinCodigo->id], 'numero'));
         $this->assertCount(3, $porSala);
         $this->assertStringContainsString('Creada 05/11/2026', $porSala[$norte->id][0]['detalle']);
     }
@@ -271,9 +271,9 @@ class OrdenesRecibidasTest extends TestCase
 
     public function test_pdf_con_orden_une_el_ccf_y_las_paginas_de_la_orden(): void
     {
-        $sala = $this->sala('0232');
-        $this->orden('261102320017265', $sala, paginas: 2);
-        $dte = $this->ccf('261102320017265', $sala);
+        $sala = $this->sala('0932');
+        $this->orden('261109320017265', $sala, paginas: 2);
+        $dte = $this->ccf('261109320017265', $sala);
         $usuario = $this->usuario(['dte.ver']);
 
         $this->actingAs($usuario)->get(route('facturacion.show', $dte))
@@ -294,7 +294,7 @@ class OrdenesRecibidasTest extends TestCase
 
     public function test_sin_orden_recibida_no_se_ofrece(): void
     {
-        $dte = $this->ccf('261102320017265', $this->sala('0232'));
+        $dte = $this->ccf('261109320017265', $this->sala('0932'));
         $usuario = $this->usuario(['dte.ver']);
 
         $this->actingAs($usuario)->get(route('facturacion.show', $dte))->assertOk()->assertDontSee('PDF + orden');
@@ -305,9 +305,9 @@ class OrdenesRecibidasTest extends TestCase
     public function test_si_la_orden_no_se_puede_unir_avisa_y_ofrece_abrirlas_aparte(): void
     {
         $this->pantallaPrendida();
-        $sala = $this->sala('0232');
-        $this->orden('261102320017265', $sala, pdf: '%PDF-1.7 no es un pdf de verdad');
-        $dte = $this->ccf('261102320017265', $sala);
+        $sala = $this->sala('0932');
+        $this->orden('261109320017265', $sala, pdf: '%PDF-1.7 no es un pdf de verdad');
+        $dte = $this->ccf('261109320017265', $sala);
         $usuario = $this->usuario(['dte.ver']);
 
         $this->actingAs($usuario)->get(route('facturacion.pdf-con-orden', $dte))
@@ -323,9 +323,9 @@ class OrdenesRecibidasTest extends TestCase
     {
         $this->simularProduccionCorreo();
         Mail::fake();
-        $sala = $this->sala('0232');
-        $this->orden('261102320017265', $sala, paginas: 2);
-        $dte = $this->ccf('261102320017265', $sala, EstadoDte::Generado);
+        $sala = $this->sala('0932');
+        $this->orden('261109320017265', $sala, paginas: 2);
+        $dte = $this->ccf('261109320017265', $sala, EstadoDte::Generado);
         $paginasCcf = $this->paginas(app(DtePdfService::class)->bytes($dte));
 
         $pdf = $this->actingAs($this->usuario(['dte.ver']))->get(route('facturacion.pdf', $dte))->assertOk()->getContent();

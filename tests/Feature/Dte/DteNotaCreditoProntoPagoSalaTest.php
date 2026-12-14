@@ -30,13 +30,13 @@ use Tests\TestCase;
 /**
  * NOTA DE CRÉDITO DE PRONTO PAGO A UNA SALA ADMINISTRATIVA.
  *
- * Caso real de Calleja: el CCF pertenece a una sala de Súper Selectos, pero la nota de
- * crédito por pronto pago debe emitirse a «Bodega Oficina Central Calleja», una sala del
- * MISMO cliente que normalmente nunca recibe un CCF propio.
+ * Flujo de Calleja: el CCF pertenece a una sala de Súper Selectos, pero la nota de
+ * crédito por pronto pago debe emitirse a una sala administrativa (aquí, «Bodega
+ * administrativa de prueba») del MISMO cliente que normalmente nunca recibe un CCF propio.
  *
  * Antes, {@see DteBorradorService::crearNotaCredito()} sobreescribía siempre
  * `cliente_sucursal_id` con la sala del CCF y descartaba en silencio la del formulario,
- * así que Oficina Central no podía elegirse.
+ * así que la sala administrativa no podía elegirse.
  *
  * Se separan tres cosas que antes iban juntas:
  *   - CLIENTE FISCAL: siempre el del CCF (NIT/NRC/razón social).
@@ -136,8 +136,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_pronto_pago_puede_emitirse_a_oficina_central(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos San Benito');
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Poniente');
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $nc = $this->borradores->crearNotaCredito($ccf, [
@@ -164,8 +164,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_no_exige_que_la_sala_receptora_tenga_un_ccf_previo(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Ilobasco');
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Sur');
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         // Oficina Central nunca recibió un CCF: no debe ser un impedimento.
@@ -185,8 +185,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_acepta_cualquier_sala_valida_del_mismo_cliente(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
-        $otraSala = $this->sala($cliente, 'Súper Selectos Escalón');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
+        $otraSala = $this->sala($cliente, 'Sala de prueba Norte');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $nc = $this->borradores->crearNotaCredito($ccf, [
@@ -202,8 +202,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_sin_seleccion_usa_la_sala_del_ccf(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
-        $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
+        $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $nc = $this->borradores->crearNotaCredito($ccf, [
@@ -218,7 +218,7 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_rechaza_una_sala_de_otro_cliente(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $otroCliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Otro Contribuyente, S.A.']);
@@ -236,7 +236,7 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_no_crea_la_nc_si_la_sala_es_de_otro_cliente(): void
     {
         $cliente = $this->calleja();
-        $ccf = $this->ccfAceptado($cliente, $this->sala($cliente, 'Súper Selectos Centro'));
+        $ccf = $this->ccfAceptado($cliente, $this->sala($cliente, 'Sala de prueba Centro'));
         $salaAjena = $this->sala(Cliente::factory()->contribuyente()->create(), 'Sala ajena');
 
         try {
@@ -256,7 +256,7 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_rechaza_una_sala_inactiva(): void
     {
         $cliente = $this->calleja();
-        $ccf = $this->ccfAceptado($cliente, $this->sala($cliente, 'Súper Selectos Centro'));
+        $ccf = $this->ccfAceptado($cliente, $this->sala($cliente, 'Sala de prueba Centro'));
         $inactiva = $this->sala($cliente, 'Bodega cerrada', ['activo' => false]);
 
         $this->expectException(ValidationException::class);
@@ -273,7 +273,7 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_rechaza_una_sala_que_no_permite_notas_de_credito(): void
     {
         $cliente = $this->calleja();
-        $ccf = $this->ccfAceptado($cliente, $this->sala($cliente, 'Súper Selectos Centro'));
+        $ccf = $this->ccfAceptado($cliente, $this->sala($cliente, 'Sala de prueba Centro'));
         $sinPermiso = $this->sala($cliente, 'Sala sin NC', ['permite_nota_credito' => false]);
 
         $this->expectException(ValidationException::class);
@@ -303,8 +303,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_devolucion_averia_y_faltante_no_admiten_una_sala_distinta(string $tipo): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $this->expectException(ValidationException::class);
@@ -321,7 +321,7 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_devolucion_averia_y_faltante_conservan_la_sala_del_ccf(string $tipo): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         // Enviar la MISMA sala del CCF es válido para cualquier tipo.
@@ -338,8 +338,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_el_saldo_acreditable_sigue_limitado_por_el_ccf_aunque_cambie_la_sala(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta, [['cantidad' => 10, 'precio' => 10]]);
 
         // NC de DEVOLUCIÓN (misma sala, por productos): el tope sigue siendo la cantidad
@@ -358,8 +358,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_la_nc_a_otra_sala_no_altera_el_saldo_disponible_del_ccf(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta, [['cantidad' => 10, 'precio' => 10]]);
 
         // Una NC de pronto pago (por monto, a Oficina Central) NO consume cantidades de
@@ -388,11 +388,11 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_el_json_usa_el_nit_del_cliente_y_la_direccion_de_oficina_central(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos San Benito', [
-            'direccion' => 'Boulevard del Hipódromo, San Benito',
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Poniente', [
+            'direccion' => 'Avenida de prueba 123, Colonia Ejemplo',
         ]);
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja', [
-            'direccion' => 'Calle Los Bambúes, Oficina Central',
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba', [
+            'direccion' => 'Calle de prueba 45, Bodega administrativa',
         ]);
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
@@ -418,9 +418,9 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
         $this->assertSame('Calleja, S.A. de C.V.', $receptor['nombre']);
 
         // Establecimiento y DIRECCIÓN: de Oficina Central.
-        $this->assertSame('Bodega Oficina Central Calleja', $receptor['nombreComercial']);
-        $this->assertSame('Calle Los Bambúes, Oficina Central', $receptor['direccion']['complemento']);
-        $this->assertStringNotContainsString('Hipódromo', json_encode($receptor, JSON_UNESCAPED_UNICODE));
+        $this->assertSame('Bodega administrativa de prueba', $receptor['nombreComercial']);
+        $this->assertSame('Calle de prueba 45, Bodega administrativa', $receptor['direccion']['complemento']);
+        $this->assertStringNotContainsString('Colonia Ejemplo', json_encode($receptor, JSON_UNESCAPED_UNICODE));
 
         // Documento relacionado: sigue siendo el CCF elegido.
         $this->assertSame($ccf->codigo_generacion, $json['documentoRelacionado'][0]['numeroDocumento']);
@@ -439,8 +439,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_revertir_ccf_completo_conserva_la_sala_del_ccf(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
-        $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
+        $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta, [['cantidad' => 4, 'precio' => 7]]);
 
         $nc = $this->borradores->revertirCcfCompleto($ccf, $this->usuario());
@@ -454,8 +454,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_registra_auditoria_cuando_la_sala_de_la_nc_difiere_de_la_del_ccf(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos San Benito');
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Poniente');
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
         $usuario = $this->usuario();
 
@@ -474,8 +474,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
         $this->assertSame($ccf->id, $actividad->properties['dte_relacionado_id']);
         $this->assertSame($salaVenta->id, $actividad->properties['sala_ccf_id']);
         $this->assertSame($oficina->id, $actividad->properties['sala_nc_id']);
-        $this->assertSame('Súper Selectos San Benito', $actividad->properties['sala_ccf_nombre']);
-        $this->assertSame('Bodega Oficina Central Calleja', $actividad->properties['sala_nc_nombre']);
+        $this->assertSame('Sala de prueba Poniente', $actividad->properties['sala_ccf_nombre']);
+        $this->assertSame('Bodega administrativa de prueba', $actividad->properties['sala_nc_nombre']);
         $this->assertSame(TipoNotaCredito::ProntoPago->value, $actividad->properties['tipo_nota_credito']);
         $this->assertSame('Pronto pago quincena 1', $actividad->properties['motivo']);
     }
@@ -483,7 +483,7 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_no_registra_auditoria_de_sala_cuando_se_usa_la_del_ccf(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos Centro');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Centro');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $this->borradores->crearNotaCredito($ccf, [
@@ -498,8 +498,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_el_endpoint_desde_la_ficha_del_ccf_acepta_la_sala_en_pronto_pago(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos San Benito');
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Poniente');
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $this->actingAs($this->usuario('administrador'))
@@ -519,8 +519,8 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_el_endpoint_desde_la_ficha_rechaza_otra_sala_en_devolucion(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos San Benito');
-        $oficina = $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Poniente');
+        $oficina = $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $this->actingAs($this->usuario('administrador'))
@@ -537,15 +537,15 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_el_formulario_independiente_pregunta_la_sala_solo_una_vez(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos San Benito');
-        $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Poniente');
+        $this->sala($cliente, 'Bodega administrativa de prueba');
         $this->ccfAceptado($cliente, $salaVenta);
 
         $this->actingAs($this->usuario('administrador'))
             ->get(route('facturacion.create-nota-credito'))
             ->assertOk()
             ->assertDontSee('Sala receptora de la Nota de Crédito')
-            ->assertSee('Bodega Oficina Central Calleja')
+            ->assertSee('Bodega administrativa de prueba')
             // La sala elegida arriba se usa en las modalidades por monto.
             ->assertSee('pronto_pago', false);
     }
@@ -572,23 +572,23 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
     public function test_la_ficha_del_ccf_ofrece_el_selector_de_sala_receptora(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos San Benito');
-        $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Poniente');
+        $this->sala($cliente, 'Bodega administrativa de prueba');
         $ccf = $this->ccfAceptado($cliente, $salaVenta);
 
         $this->actingAs($this->usuario('administrador'))
             ->get(route('facturacion.show', $ccf))
             ->assertOk()
             ->assertSee('Sala receptora de la Nota de Crédito')
-            ->assertSee('Bodega Oficina Central Calleja');
+            ->assertSee('Bodega administrativa de prueba');
     }
 
     /** El selector NO debe ofrecer salas de otros clientes ni inactivas. */
     public function test_el_selector_solo_ofrece_salas_validas_del_mismo_cliente(): void
     {
         $cliente = $this->calleja();
-        $salaVenta = $this->sala($cliente, 'Súper Selectos San Benito');
-        $this->sala($cliente, 'Bodega Oficina Central Calleja');
+        $salaVenta = $this->sala($cliente, 'Sala de prueba Poniente');
+        $this->sala($cliente, 'Bodega administrativa de prueba');
         $this->sala($cliente, 'Sala inactiva Calleja', ['activo' => false]);
         $this->sala($cliente, 'Sala Calleja sin NC', ['permite_nota_credito' => false]);
         $this->sala(Cliente::factory()->contribuyente()->create(['nombre' => 'Otro cliente']), 'Sala de otro cliente');
@@ -598,7 +598,7 @@ class DteNotaCreditoProntoPagoSalaTest extends TestCase
             ->get(route('facturacion.show', $ccf))
             ->assertOk();
 
-        $respuesta->assertSee('Bodega Oficina Central Calleja');
+        $respuesta->assertSee('Bodega administrativa de prueba');
         $respuesta->assertDontSee('Sala inactiva Calleja');
         $respuesta->assertDontSee('Sala Calleja sin NC');
         $respuesta->assertDontSee('Sala de otro cliente');

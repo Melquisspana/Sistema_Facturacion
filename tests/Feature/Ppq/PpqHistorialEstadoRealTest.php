@@ -40,7 +40,7 @@ class PpqHistorialEstadoRealTest extends TestCase
     private function documento(): CobroDocumento
     {
         $this->numero++;
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/'.$this->numero, 'monto_albaran' => 100]);
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/'.$this->numero, 'monto_albaran' => 100]);
 
         return CobroDocumento::create(['cliente_id' => $this->cliente->id, 'origen' => 'gmail', 'tipo_dte' => '03',
             'numero_control' => 'DTE-03-M001P002-'.str_pad((string) $this->numero, 15, '0', STR_PAD_LEFT),

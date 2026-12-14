@@ -228,9 +228,9 @@ class SerializadorNotaCreditoMh implements SerializadorMh
         // `totalPagar`—, la v3 de la NC NO lleva `totalPagar`, así que este es su único
         // total y debe traer ya restada la retención. Enviarlo bruto con ivaRete1 > 0 hace
         // que Hacienda rechace con "[resumen.montoTotalOperacion] CALCULO INCORRECTO"
-        // (DTE #150: se envió 137.55 con ivaRete1 1.22; lo correcto era 136.33). Sin
-        // retención la fórmula da el mismo resultado de siempre, así que las NC ya
-        // aceptadas conservan su forma exacta.
+        // (pasó con una NC real: se envió 137.55 con ivaRete1 1.22; lo correcto era
+        // 136.33). Sin retención la fórmula da el mismo resultado de siempre, así que las
+        // NC ya aceptadas conservan su forma exacta.
         $montoTotalOperacion = round($subTotal + $iva - $ivaRete1 - $reteRenta, 2);
 
         return [

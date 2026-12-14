@@ -19,9 +19,12 @@ use Illuminate\Validation\ValidationException;
  * verdad y deshecha al final: se ve exactamente lo que se va a crear, con los mismos
  * reparos que frenan la confirmación.
  *
- * La excepción: si alguien de la planilla tiene algo que una persona debe decidir antes
- * de confirmar ({@see PrepararPlanilla::pendientesDeRevisar()}), no se confirma en un
- * paso. Queda el borrador y se termina en «Preparar», que es donde eso se elige.
+ * Las excepciones, que dejan el borrador ({@see quedaEnBorrador()}):
+ * - si alguien de la planilla tiene algo que una persona debe decidir antes de confirmar
+ *   ({@see PrepararPlanilla::pendientesDeRevisar()}). Se termina en «Preparar», que es
+ *   donde eso se elige.
+ * - el aguinaldo, siempre: se imprime para revisarlo, se le cambia el monto a quien la
+ *   empresa le da más que lo de ley y recién ahí se genera (Melqui, 11/12/2026).
  */
 final class GenerarPlanilla
 {
@@ -33,7 +36,8 @@ final class GenerarPlanilla
 
     /**
      * Todo o nada: si algo frena la confirmación, no queda ni el borrador. Devuelve la
-     * planilla confirmada, o el BORRADOR cuando hay algo que revisar en «Preparar».
+     * planilla confirmada, o el BORRADOR cuando hay algo que revisar en «Preparar» o es un
+     * aguinaldo sin reparos ({@see quedaEnBorrador()}).
      *
      * @param  array<string, mixed>  $datos
      */
@@ -57,7 +61,7 @@ final class GenerarPlanilla
 
             $planilla->load('detalles.conceptos', 'detalles.empleado');
 
-            if ($this->preparar->pendientesDeRevisar($planilla, false) !== []) {
+            if ($this->quedaEnBorrador($planilla)) {
                 return $planilla;
             }
 
@@ -86,6 +90,7 @@ final class GenerarPlanilla
             }
 
             $planilla->load('detalles.conceptos', 'detalles.empleado', 'individual');
+            $reparos = $this->preparar->reparosParaConfirmar($planilla);
 
             return [
                 'existente' => null,
@@ -97,15 +102,30 @@ final class GenerarPlanilla
                 ])->all(),
                 'resumen' => $this->totales->dePlanilla($planilla),
                 'avisos' => $this->preparar->avisosParaConfirmar($planilla, true),
-                'reparos' => $this->preparar->reparosParaConfirmar($planilla),
+                'reparos' => $reparos,
                 // Los motivos ya van dentro de los avisos; esto dice si «Generar» deja el borrador.
-                'por_preparar' => $this->preparar->pendientesDeRevisar($planilla, false) !== [],
+                'por_preparar' => $this->quedaEnBorrador($planilla, $reparos),
             ];
         } catch (PersonasCambiaron) {
             throw ValidationException::withMessages(['periodo' => 'Cambiaron las personas de la planilla mientras se revisaba. Intentá de nuevo.']);
         } finally {
             DB::rollBack();
         }
+    }
+
+    /**
+     * Si «Generar» deja el borrador en vez de confirmar: hay algo que decidir en «Preparar»,
+     * o es un aguinaldo que se puede confirmar. Con un reparo, el aguinaldo sigue a confirmar,
+     * que lo frena y no deja nada: un borrador que no se puede terminar no sirve.
+     *
+     * Los reparos se miran solo en el aguinaldo: una quincena no hace ninguna consulta de más.
+     *
+     * @param  array<int, string>|null  $reparos  los ya calculados, si los hay
+     */
+    private function quedaEnBorrador(Planilla $planilla, ?array $reparos = null): bool
+    {
+        return $this->preparar->pendientesDeRevisar($planilla, false) !== []
+            || ($planilla->clase === 'aguinaldo' && ($reparos ?? $this->preparar->reparosParaConfirmar($planilla)) === []);
     }
 
     public function yaExiste(Planilla $planilla): string

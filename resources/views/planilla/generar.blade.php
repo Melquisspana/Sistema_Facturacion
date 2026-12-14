@@ -4,6 +4,11 @@
 
     $d = $totales->enDecimal($resumen);
     $secundario = 'inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50';
+    // El aguinaldo es distinto: «Generar» no lo genera, lo arma en borrador para imprimirlo
+    // y cambiarle el monto a quien la empresa le da más que lo de ley (Melqui, 11/12/2026).
+    // Lo genera recién la confirmación final, la que viene de «Preparar» (con `accion`).
+    $aguinaldo = $planilla->clase === 'aguinaldo';
+    $armaAguinaldo = $aguinaldo && ! isset($accion);
 @endphp
 
 <x-app-layout>
@@ -60,7 +65,7 @@
             @else
             {{-- Toca dinero: la confirmación va en la pantalla y dice qué queda, con los datos del caso. --}}
             <section class="rounded-lg border border-indigo-200 bg-indigo-50 p-4" aria-labelledby="que-se-crea">
-                <h2 id="que-se-crea" class="text-sm font-semibold text-indigo-900">Se va a generar</h2>
+                <h2 id="que-se-crea" class="text-sm font-semibold text-indigo-900">{{ $armaAguinaldo ? 'Se va a armar en borrador' : 'Se va a generar' }}</h2>
                 <p class="mt-1 text-sm text-indigo-900">
                     {{ Planilla::TIPOS_PERIODO[$planilla->tipo_periodo] }}
                     @if ($planilla->clase !== 'regular') · {{ Planilla::CLASES[$planilla->clase] }} @endif
@@ -79,10 +84,16 @@
                     </div>
                 </dl>
 
-                <p class="mt-3 text-sm text-indigo-900">
-                    Queda lo que se le debe a cada persona y a los terceros, y sale la hoja para imprimir y firmar.
-                    Si hay que corregirla, se puede borrar mientras sea la última.
-                </p>
+                {{-- Si queda en borrador no se debe nada: lo dice el aviso de abajo. --}}
+                @unless ($por_preparar || $armaAguinaldo)
+                    <p class="mt-3 text-sm text-indigo-900">
+                        Queda lo que se le debe a cada persona y a los terceros, y sale la hoja para imprimir y firmar.
+                        Si hay que corregirla, se puede borrar mientras sea la última.
+                        @if ($aguinaldo)
+                            Al generar, los importes ya no se cambian.
+                        @endif
+                    </p>
+                @endunless
             </section>
             @endif
 
@@ -101,11 +112,17 @@
             @endif
 
             {{-- Con un anticipo por descontar o un importe por revisar no se genera en un
-                 paso: eso se elige en «Preparar». Los motivos van arriba, en los avisos. --}}
+                 paso: eso se elige en «Preparar». Los motivos van arriba, en los avisos.
+                 El aguinaldo tampoco: se arma en borrador para imprimirlo y cambiar montos. --}}
             @if ($por_preparar)
                 <div class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
-                    <p class="font-medium">Queda en borrador para que la revises.</p>
-                    <p>En el paso que sigue ponés los descuentos o corregís los importes de los avisos de arriba, y recién ahí se genera. Mientras tanto no se debe nada.</p>
+                    @if ($armaAguinaldo)
+                        <p class="font-medium">El aguinaldo queda en borrador.</p>
+                        <p>Lo imprimís para revisarlo, cambiás los montos que haga falta y recién ahí lo generás. Mientras tanto no se debe nada.</p>
+                    @else
+                        <p class="font-medium">Queda en borrador para que la revises.</p>
+                        <p>En el paso que sigue ponés los descuentos o corregís los importes de los avisos de arriba, y recién ahí se genera. Mientras tanto no se debe nada.</p>
+                    @endif
                 </div>
             @endif
 
@@ -144,7 +161,7 @@
                     : route('planilla.create', ['tipo' => $datos['tipo_periodo'] ?? null]))) }}" class="{{ $secundario }}">Cancelar</a>
                 @if ($por_preparar)
                     <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
-                        {{ $planilla->esIndividual() ? 'Seguir a revisar el pago' : 'Seguir a revisar la planilla' }}
+                        {{ $armaAguinaldo ? 'Armar el aguinaldo en borrador' : ($planilla->esIndividual() ? 'Seguir a revisar el pago' : 'Seguir a revisar la planilla') }}
                     </button>
                 @elseif ($reparos === [])
                     <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
