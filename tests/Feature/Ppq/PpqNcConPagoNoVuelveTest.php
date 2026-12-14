@@ -63,10 +63,17 @@ class PpqNcConPagoNoVuelveTest extends TestCase
         }
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $this->cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
-        ClientePerfilDocumento::create(['cliente_id' => $this->cliente->id, 'activo' => true, 'codigo_proveedor' => '000123',
+        $this->cliente = $this->clienteDePrueba();
+    }
+
+    private function clienteDePrueba(): Cliente
+    {
+        $cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        ClientePerfilDocumento::create(['cliente_id' => $cliente->id, 'activo' => true, 'codigo_proveedor' => '000123',
             'formato_export' => 'carga_masiva_nc_v1', 'exige_albaran_en_nc' => false, 'tolerancia_albaran' => 0]);
         app(PerfilDocumentoResolver::class)->olvidar();
+
+        return $cliente;
     }
 
     private function dte(string $tipo, array $extra = []): Dte
@@ -267,6 +274,30 @@ class PpqNcConPagoNoVuelveTest extends TestCase
         ])->assertSessionHasErrors('items');
         $this->assertSame(1, $lote->items()->where('dte_id', $nc->id)->count(), 'La NC no sale del lote.');
         $this->assertFalse(CobroEvento::where('referencia_linea', 'like', 'txt-%-nc-%')->exists(), 'Sin «va en el siguiente PPQ».');
+    }
+
+    /** Con «Seleccionar todas las pendientes»: las lecturas del armado no crecen con los CCF. */
+    public function test_armar_con_mas_ccf_no_suma_lecturas_por_cada_ccf(): void
+    {
+        $lecturas = function (int $cuantos): int {
+            $this->cliente = $this->clienteDePrueba();
+            $ids = [];
+            for ($i = 0; $i < $cuantos; $i++) {
+                $ccf = $this->ccf();
+                $this->nc($ccf);
+                $ids[] = $ccf->id;
+            }
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $lote = app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, $ids);
+            DB::disableQueryLog();
+            $this->assertSame($cuantos * 2, $lote->items()->count(), 'Cada CCF con su NC.');
+
+            return collect(DB::getQueryLog())->filter(fn (array $q) => str_starts_with(strtolower(ltrim($q['query'])), 'select'))->count();
+        };
+
+        $lecturas(1);   // con otro PPQ ya armado antes, como en el uso real
+        $this->assertSame($lecturas(2), $lecturas(6));
     }
 
     /**
