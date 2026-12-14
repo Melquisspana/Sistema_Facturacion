@@ -1,0 +1,267 @@
+<?php
+
+namespace Tests\Feature\Ppq;
+
+use App\Enums\Cobros\EstadoPagoCobro;
+use App\Enums\Cobros\EstadoVinculacionAlbaran;
+use App\Enums\Cobros\OrigenCobroDocumento;
+use App\Enums\EstadoPpq;
+use App\Enums\PermisoSistema;
+use App\Enums\RolSistema;
+use App\Enums\TipoNotaCredito;
+use App\Models\Cliente;
+use App\Models\ClientePerfilDocumento;
+use App\Models\Cobros\CobroDocumento;
+use App\Models\Cobros\CobroEvento;
+use App\Models\Dte;
+use App\Models\PpqAlbaran;
+use App\Models\PpqLote;
+use App\Models\User;
+use App\Services\Cobros\CrearPpqDesdeSeguimiento;
+use App\Services\Dte\PerfilDocumentoResolver;
+use App\Services\Ppq\NcPosterioresLotePpq;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\Concerns\PreparaEmisorDte;
+use Tests\Concerns\RevisaYAplicaTxt;
+use Tests\TestCase;
+
+/**
+ * Una NC que el cliente ya descontó no vuelve sola a un PPQ (Melqui, 14/12/2026). El caso
+ * real: dos NC pagadas por el TXT volvieron a entrar en un PPQ nuevo al elegir otra vez su
+ * CCF, después de borrar el lote donde estaban; el portal las rechazó porque ya estaban en un
+ * quedan, y si no las frenaba se descontaban dos veces. Datos inventados.
+ */
+class PpqNcConPagoNoVuelveTest extends TestCase
+{
+    use PreparaEmisorDte;
+    use RefreshDatabase;
+    use RevisaYAplicaTxt;
+
+    private Cliente $cliente;
+
+    private $estab = null;
+
+    private int $n = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+
+        foreach (PermisoSistema::todos() as $permiso) {
+            Permission::findOrCreate($permiso, 'web');
+        }
+        foreach (RolSistema::cases() as $rol) {
+            Role::findOrCreate($rol->value, 'web')->syncPermissions(PermisoSistema::paraRol($rol));
+        }
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->cliente = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba']);
+        ClientePerfilDocumento::create(['cliente_id' => $this->cliente->id, 'activo' => true, 'codigo_proveedor' => '000123',
+            'formato_export' => 'carga_masiva_nc_v1', 'exige_albaran_en_nc' => false, 'tolerancia_albaran' => 0]);
+        app(PerfilDocumentoResolver::class)->olvidar();
+    }
+
+    private function dte(string $tipo, array $extra = []): Dte
+    {
+        $this->estab ??= $this->crearEmisorDte()['estab'];
+        $this->n++;
+
+        return Dte::create($extra + [
+            'establecimiento_id' => $this->estab->id, 'tipo_dte' => $tipo, 'estado' => 'aceptado', 'ambiente' => '01',
+            'cliente_id' => $this->cliente->id,
+            'numero_control' => 'DTE-'.$tipo.'-M001P002-'.str_pad((string) (700 + $this->n), 15, '0', STR_PAD_LEFT),
+            'codigo_generacion' => strtoupper(Str::uuid()->toString()),
+            'sello_recepcion' => '2026SELLOPRUEBA'.Str::random(8), 'fecha_procesamiento_mh' => now(),
+            'fecha_emision' => '2026-09-10', 'hora_emision' => '08:00:00', 'total_pagar' => '100.00',
+            'numero_orden_compra' => '2609001700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
+        ]);
+    }
+
+    private function ccf(): CobroDocumento
+    {
+        $dte = $this->dte('03');
+        $doc = CobroDocumento::create([
+            'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
+            'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => '100.00',
+        ]);
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/'.(6000 + $doc->id), 'tipo_codigo' => 'AC01',
+            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0017',
+            'numero_orden_compra' => $dte->numero_orden_compra]);
+        $doc->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
+
+        return $doc;
+    }
+
+    /** La NC del CCF con su documento en Cobros, todavía sin pago. */
+    private function nc(CobroDocumento $ccf, string $monto = '11.27', array $extra = []): array
+    {
+        $nc = $this->dte('05', $extra + ['dte_relacionado_id' => $ccf->dte_id, 'total_pagar' => $monto]);
+        $doc = CobroDocumento::create([
+            'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $nc->id,
+            'tipo_dte' => '05', 'numero_control' => $nc->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => $monto,
+        ]);
+
+        return [$nc, $doc];
+    }
+
+    /** Como en producción: el TXT descontó la NC en su propia línea y Cobros la deja pagada. */
+    private function pagarPorTxt(CobroDocumento $doc): void
+    {
+        CobroEvento::create(['cobro_documento_id' => $doc->id, 'tipo' => 'pago', 'origen' => 'txt',
+            'monto' => $doc->monto, 'fecha' => '2026-12-04', 'evidencia_nombre' => 'pagos-de-prueba.txt']);
+        $doc->recalcularPago();
+        $this->assertSame(EstadoPagoCobro::Pagado, $doc->refresh()->pago_estado);
+    }
+
+    private function usuario(): User
+    {
+        return User::factory()->create()->assignRole(RolSistema::Administrador->value);
+    }
+
+    private function crearPpq(User $usuario, CobroDocumento ...$docs): PpqLote
+    {
+        $this->actingAs($usuario)->from(route('cobros.index', ['cliente_id' => $this->cliente->id]))
+            ->post(route('cobros.ppq.crear', $this->cliente), ['documentos' => array_map(fn ($d) => $d->id, $docs)])
+            ->assertSessionHasNoErrors();
+
+        return PpqLote::latest('id')->firstOrFail();
+    }
+
+    public function test_al_armar_desde_seguimiento_la_nc_con_pago_registrado_no_entra(): void
+    {
+        $ccf = $this->ccf();
+        [$nc, $ncDoc] = $this->nc($ccf);
+        $this->pagarPorTxt($ncDoc);
+        // Otra, con su documento en Cobros sin el DTE vinculado: se reconoce por número y ejercicio.
+        $porNumero = $this->dte('05', ['dte_relacionado_id' => $ccf->dte_id, 'total_pagar' => '6.76']);
+        $porNumeroDoc = CobroDocumento::create([
+            'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Gmail->value, 'dte_id' => null, 'tipo_dte' => '05',
+            'numero_control' => str_replace('-', '', $porNumero->numero_control), 'fecha_emision' => '2026-09-10', 'monto' => '6.76',
+        ]);
+        $this->pagarPorTxt($porNumeroDoc);
+
+        $lote = $this->crearPpq($this->usuario(), $ccf);
+
+        $this->assertSame([$ccf->dte_id], $lote->items()->pluck('dte_id')->all(), 'Solo el CCF: las NC ya se descontaron.');
+        $this->assertSame(0, $lote->items()->whereIn('dte_id', [$nc->id, $porNumero->id])->count());
+    }
+
+    public function test_al_armar_desde_seguimiento_la_nc_con_pago_pendiente_o_sin_documento_entra_como_hoy(): void
+    {
+        $ccf = $this->ccf();
+        [$pendiente] = $this->nc($ccf);
+        $sinDocumento = $this->dte('05', ['dte_relacionado_id' => $ccf->dte_id, 'total_pagar' => '2.00']);
+
+        $lote = $this->crearPpq($this->usuario(), $ccf);
+
+        $this->assertEqualsCanonicalizing([$ccf->dte_id, $pendiente->id, $sinDocumento->id], $lote->items()->pluck('dte_id')->all());
+    }
+
+    public function test_la_nc_suelta_del_cliente_ya_pagada_no_entra(): void
+    {
+        // Los dos CCF viajaron en un PPQ que el cliente ya recibió; después se aceptaron sus NC.
+        $a = $this->ccf();
+        $b = $this->ccf();
+        app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, [$a->id, $b->id]);
+        $a->refresh()->update(['presentacion_estado' => 'recibida']);
+        $b->refresh()->update(['presentacion_estado' => 'recibida']);
+        $this->travel(1)->minutes();
+        [$pagada, $pagadaDoc] = $this->nc($a);
+        $this->pagarPorTxt($pagadaDoc);
+        [$pendiente] = $this->nc($b, '6.76');
+        $usuario = $this->usuario();
+
+        $this->assertSame([$pendiente->id], app(NcPosterioresLotePpq::class)->sueltasDelCliente($this->cliente)->pluck('id')->all());
+        $this->actingAs($usuario)->get(route('cobros.index', ['cliente_id' => $this->cliente->id]))->assertOk()
+            ->assertSee('ncPosteriores: 1', false)->assertDontSee($pagada->numero_control);
+        $nuevo = $this->crearPpq($usuario, $this->ccf());
+        $this->assertSame(0, $nuevo->items()->where('dte_id', $pagada->id)->count());
+        $this->assertSame(1, $nuevo->items()->where('dte_id', $pendiente->id)->count());
+    }
+
+    public function test_la_nc_que_el_txt_devolvio_por_no_descontada_sigue_entrando(): void
+    {
+        $usuario = $this->usuario();
+        $ccf = $this->ccf();
+        [$nc, $ncDoc] = $this->nc($ccf, '3.39', ['tipo_nota_credito' => TipoNotaCredito::DevolucionProducto->value]);
+        $lote = $this->crearPpq($usuario, $ccf);
+        $ccf->refresh()->update(['presentacion_estado' => 'recibida']);
+        $lote->update(['estado' => EstadoPpq::Enviado->value]);
+        // El TXT paga el CCF completo: la NC no se descontó.
+        $txt = "CODIGO_PROVEEDOR;NOMBRE;TIPO_DOCUMENTO;NUMERO_DOCUMENTO;FECHA_DOCUMENTO;VALOR\n"
+            .'000123;TITULAR DE EJEMPLO;CF;'.str_replace('-', '', $ccf->numero_control).";10-SEP-26;100.00\n";
+        $archivo = $this->actingAs($usuario)->revisarYAplicarTxt($this->cliente, [
+            'archivo' => UploadedFile::fake()->createWithContent('pagos.txt', $txt),
+        ])->assertOk()->viewData('archivos')[0];
+        $this->actingAs($usuario)->post(route('cobros.pagos.reenviar', $this->cliente), [
+            'hash' => $archivo['informe']['hash'], 'items' => [$lote->items()->where('dte_id', $nc->id)->sole()->id],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(EstadoPagoCobro::Pendiente, $ncDoc->refresh()->pago_estado);
+
+        $nuevo = $this->crearPpq($usuario, $this->ccf());
+
+        $this->assertSame(1, $nuevo->items()->where('dte_id', $nc->id)->count(), 'No se descontó: va en el próximo PPQ.');
+    }
+
+    public function test_completar_un_lote_editable_no_agrega_nc_posteriores_ya_pagadas(): void
+    {
+        $usuario = $this->usuario();
+        $ccf = $this->ccf();
+        $lote = $this->crearPpq($usuario, $ccf);
+        [$pagada, $pagadaDoc] = $this->nc($ccf);
+        $this->pagarPorTxt($pagadaDoc);
+
+        $servicio = app(NcPosterioresLotePpq::class);
+        $this->assertCount(0, $servicio->notas($lote));
+        $this->actingAs($usuario)->get(route('ppq.lotes.show', $lote))->assertOk()->assertDontSeeText('Agregar NC nuevas');
+        $this->post(route('ppq.lotes.agregar-nc', $lote))->assertSessionHas('status', 'Se agregaron 0 NC al PPQ.');
+
+        // Ni al aceptarse en Hacienda con el pago ya registrado.
+        $nueva = $this->dte('05', ['estado' => 'borrador', 'dte_relacionado_id' => $ccf->dte_id, 'total_pagar' => '6.76']);
+        $nuevaDoc = CobroDocumento::create([
+            'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $nueva->id,
+            'tipo_dte' => '05', 'numero_control' => $nueva->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => '6.76',
+        ]);
+        $this->pagarPorTxt($nuevaDoc);
+        DB::transaction(fn () => $nueva->update(['estado' => 'aceptado']));
+
+        $this->assertSame(0, $lote->items()->whereIn('dte_id', [$pagada->id, $nueva->id])->count());
+    }
+
+    /**
+     * Formato NETO: el TXT pagó el CCF menos su NC en una sola línea. Aunque ese lote se borre
+     * después, la NC ya se descontó y no vuelve con su CCF en otro lote.
+     */
+    public function test_la_nc_que_el_txt_neto_ya_desconto_no_vuelve_aunque_se_borre_el_lote(): void
+    {
+        $usuario = $this->usuario();
+        $ccf = $this->ccf();
+        $nc = $this->dte('05', ['dte_relacionado_id' => $ccf->dte_id, 'total_pagar' => '3.39',
+            'tipo_nota_credito' => TipoNotaCredito::DevolucionProducto->value]);
+        $lote = $this->crearPpq($usuario, $ccf);
+        $ccf->refresh()->update(['presentacion_estado' => 'recibida']);
+        $lote->update(['estado' => EstadoPpq::Enviado->value]);
+        $txt = "CODIGO_PROVEEDOR;NOMBRE;TIPO_DOCUMENTO;NUMERO_DOCUMENTO;FECHA_DOCUMENTO;VALOR\n"
+            .'000123;TITULAR DE EJEMPLO;CF;'.str_replace('-', '', $ccf->numero_control).";10-SEP-26;96.61\n";
+        $this->actingAs($usuario)->revisarYAplicarTxt($this->cliente, [
+            'archivo' => UploadedFile::fake()->createWithContent('pagos.txt', $txt),
+        ])->assertOk();
+        $this->assertSame(EstadoPagoCobro::Pagado, $ccf->refresh()->pago_estado);
+        $lote->delete();   // como un lote viejo borrado: sus renglones quedan
+        $otro = PpqLote::create(['referencia' => 'Otro de prueba', 'fecha' => today(), 'estado' => 'borrador', 'cliente_id' => $this->cliente->id]);
+        $otro->items()->create(['dte_id' => $ccf->dte_id, 'origen' => 'local', 'numero_control' => $ccf->numero_control,
+            'tipo_dte' => '03', 'fecha_documento' => '2026-09-10', 'sin_albaran' => true, 'monto_dte' => '100.00']);
+
+        $this->assertCount(0, app(NcPosterioresLotePpq::class)->notas($otro));
+        $this->assertSame(0, app(NcPosterioresLotePpq::class)->agregar($otro));
+        $this->assertSame(0, $otro->items()->where('dte_id', $nc->id)->count());
+    }
+}
