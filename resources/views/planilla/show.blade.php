@@ -171,15 +171,21 @@
                 </section>
             @endif
 
-            {{-- ══ Un borrador de antes ══
-                 Ya no se crean borradores: se genera de una vez. Los que quedaron se
-                 terminan en su formulario o se borran. --}}
+            {{-- ══ Un borrador ══
+                 Queda cuando había algo que decidir antes de generar (un anticipo por
+                 descontar) y siempre en el aguinaldo, que se imprime para revisarlo y se le
+                 cambian montos antes de generarlo. Se termina en su formulario o se borra. --}}
             @if ($planilla->borrador())
                 @can('planilla.gestionar')
                     <section class="rounded-lg border border-indigo-200 bg-indigo-50 p-4">
                         <h2 class="text-sm font-semibold text-indigo-900">{{ $planilla->esIndividual() ? 'Este pago' : 'Esta planilla' }} quedó como borrador</h2>
                         <p class="mt-1 text-sm text-indigo-900">
-                            Todavía no debe nada. Terminala para generarla, o borrala abajo.
+                            @if ($planilla->clase === 'aguinaldo')
+                                Todavía no se debe nada. Imprimilo para revisarlo, cambiá los montos que haga falta y
+                                generalo cuando esté listo. Al generar queda fijo. Si no lo querés, borralo abajo.
+                            @else
+                                Todavía no debe nada. Terminala para generarla, o borrala abajo.
+                            @endif
                         </p>
 
                         @if ($reparos !== [])
@@ -189,9 +195,19 @@
                             </div>
                         @endif
 
-                        <a href="{{ route('planilla.preparar', $planilla) }}" class="mt-3 inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
-                            Terminar y generar
-                        </a>
+                        @if ($planilla->clase === 'aguinaldo')
+                            {{-- Primero se imprime para revisarlo; la única acción principal es la de cambiar o generar. --}}
+                            <div class="mt-3 flex flex-col gap-3 sm:flex-row">
+                                <a href="{{ route('planilla.impresos', $planilla) }}" class="{{ $boton }}">Imprimir el borrador</a>
+                                <a href="{{ route('planilla.preparar', $planilla) }}" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
+                                    Cambiar montos o generar
+                                </a>
+                            </div>
+                        @else
+                            <a href="{{ route('planilla.preparar', $planilla) }}" class="mt-3 inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
+                                Terminar y generar
+                            </a>
+                        @endif
                     </section>
                 @endcan
             @endif

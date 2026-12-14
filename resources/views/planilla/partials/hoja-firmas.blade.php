@@ -17,6 +17,10 @@
 {{-- Vacaciones e indemnización: de una persona, sin quincena ni mes. --}}
 @php($deVacaciones = isset($planilla) && $planilla->esVacaciones())
 @php($deIndemnizacion = isset($planilla) && $planilla->esIndemnizacion())
+{{-- Aguinaldo: no paga tiempo. Se nombra con su año, el de la fecha de pago, como el concepto
+     del recibo («Aguinaldo 2026»), y en vez del período dice el año. La columna se deja: la
+     tabla tiene anchos fijos en milímetros. --}}
+@php($aguinaldoDe = isset($planilla) && $planilla->clase === 'aguinaldo' ? ($planilla->fecha_pago ?? $planilla->hasta)->year : null)
 
 <div class="hoja-impresa">
     @if ($esBorrador)
@@ -25,11 +29,17 @@
 
     {{-- Hecha de nuevo después de anularla, dice su versión: la hoja de la anulada, quizá ya firmada, no se confunde con esta. --}}
     @include('planilla.partials.membrete', [
-        'documento' => $deVacaciones ? 'Vacaciones para firma' : ($deIndemnizacion ? \App\Models\Planilla\Planilla::CLASES[$planilla->clase].' para firma' : 'Planilla para firma'),
-        'folio' => e($cabecera['periodo_largo']).(($cabecera['vez'] ?? 1) > 1 ? ' · versión '.e($cabecera['vez']) : '')
-            .'<br>'.($esBorrador
+        'documento' => $deVacaciones ? 'Vacaciones para firma' : ($deIndemnizacion ? \App\Models\Planilla\Planilla::CLASES[$planilla->clase].' para firma'
+            : ($aguinaldoDe ? 'Aguinaldo '.$aguinaldoDe.' para firma' : 'Planilla para firma')),
+        'folio' => implode('<br>', array_filter([
+            implode(' · ', array_filter([
+                $aguinaldoDe ? null : e($cabecera['periodo_largo']),
+                ($cabecera['vez'] ?? 1) > 1 ? 'versión '.e($cabecera['vez']) : null,
+            ])),
+            $esBorrador
                 ? 'Sin pagar · impresa el '.e($cabecera['hoy'])
-                : 'Pagada el '.e($cabecera['fecha_pago'] ?? '—')),
+                : 'Pagada el '.e($cabecera['fecha_pago'] ?? '—'),
+        ])),
         'leyenda' => ($deVacaciones || $deIndemnizacion) && ! $esBorrador ? '' : 'Documento interno',
     ])
 
@@ -38,7 +48,7 @@
             <tr>
                 <th class="izq" style="width:6mm">N.º</th>
                 <th class="izq" style="width:46mm">Trabajador</th>
-                <th class="izq" style="width:16mm">{{ $deVacaciones ? 'Año de servicio' : ($deIndemnizacion ? 'Tiempo de servicio' : 'Período') }}</th>
+                <th class="izq" style="width:16mm">{{ $deVacaciones ? 'Año de servicio' : ($deIndemnizacion ? 'Tiempo de servicio' : ($aguinaldoDe ? 'Año' : 'Período')) }}</th>
                 <th style="width:18mm">Importe</th>
                 <th style="width:18mm">Descuento</th>
                 <th style="width:26mm">{{ $esBorrador ? 'A pagar' : 'Total recibido' }}</th>
@@ -57,7 +67,7 @@
                             <div class="duig mono">{{ \App\Models\Planilla\PlanillaEmpleado::DOCUMENTO_TIPOS[$l['documento_tipo'] ?? 'dui'] }} {{ $l['dui'] }}</div>
                         @endif
                     </td>
-                    <td class="perg mono">{{ $l['periodo'] }}</td>
+                    <td class="perg mono">{{ $aguinaldoDe ?? $l['periodo'] }}</td>
                     <td class="imp mono">{{ $l['t']['total_ingresos_txt'] }}</td>
                     <td class="imp mono">{{ $l['t']['descuentos'] > 0 ? $l['t']['descuentos_txt'] : '—' }}</td>
                     <td class="imp mono">
@@ -104,7 +114,7 @@
                 <div class="txt">
                     @if ($entregaron !== '')
                         Entregó el pago · <strong>{{ $entregaron }}</strong>
-                        <br><em>según los pagos registrados {{ $deVacaciones || $deIndemnizacion ? 'de este pago' : 'de esta quincena' }}</em>
+                        <br><em>según los pagos registrados {{ $deVacaciones || $deIndemnizacion ? 'de este pago' : ($aguinaldoDe ? 'de este aguinaldo' : 'de esta quincena') }}</em>
                     @else
                         Entregó el pago · nombre y firma
                     @endif
@@ -121,6 +131,10 @@
         @if ($deIndemnizacion)
             Control interno de remuneraciones con importes revisados. Este documento no sustituye
             la Planilla Única. No incluye aguinaldo ni vacaciones proporcionales.
+        @elseif ($aguinaldoDe)
+            Control interno de remuneraciones con importes revisados.
+            En el aguinaldo el sistema no descuenta ISSS, AFP ni renta.
+            Este documento no sustituye la Planilla Única.
         @else
             Control interno de remuneraciones con importes revisados. ISSS, AFP y renta son una
             propuesta del sistema revisada por una persona, y este documento no sustituye la Planilla

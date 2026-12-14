@@ -117,6 +117,13 @@ class PlanillaController extends Controller
     {
         $planilla = $generar->generar($request->user(), $request->only(self::DATOS_DEL_PERIODO));
 
+        // El aguinaldo se arma siempre en borrador: a la ficha, que es donde se imprime.
+        if ($planilla->borrador() && $planilla->clase === 'aguinaldo') {
+            return redirect()->route('planilla.show', $planilla)->with('planilla.aviso',
+                'El aguinaldo quedó armado en borrador: todavía no se debe nada. Imprimilo para revisarlo.'
+                .' Para cambiar montos, descontar un anticipo o generarlo: «Cambiar montos o generar».');
+        }
+
         // Con algo que revisar no se confirmó: se termina en «Preparar».
         if ($planilla->borrador()) {
             return redirect()->route('planilla.preparar', $planilla)->with('planilla.aviso',
@@ -149,6 +156,7 @@ class PlanillaController extends Controller
         abort_unless($request->user()->can('planilla.salarios'), 403);
 
         $planilla->load('detalles.conceptos', 'detalles.empleado');
+        $aguinaldo = $planilla->clase === 'aguinaldo';
 
         $disponibles = PlanillaEmpleado::query()
             ->whereNotIn('id', $planilla->detalles->pluck('planilla_empleado_id'))
@@ -181,6 +189,14 @@ class PlanillaController extends Controller
             // Los anticipos con saldo de cada persona. Un descuento de anticipo tiene
             // que apuntar a UNO de estos: escribir la referencia no controla nada.
             'anticipos' => $this->anticiposDisponibles($anticipos, $preparar, $planilla, $disponibles),
+            // Solo en el aguinaldo: lo de ley de quien está y de quien se puede agregar, para
+            // mostrarlo bajo su monto y proponerlo al agregar (null si falta un dato), y el
+            // nombre del concepto, que en el recibo dice «Aguinaldo 2026».
+            'deLey' => $aguinaldo ? array_map(
+                fn (?int $centavos) => $centavos === null ? null : Dinero::decimal($centavos),
+                $preparar->aguinaldosDeLey($planilla, $planilla->detalles->pluck('empleado')->filter()->merge($disponibles)),
+            ) : [],
+            'conceptoAguinaldo' => $aguinaldo ? $preparar->conceptoDelAguinaldo($planilla) : null,
         ]);
     }
 
@@ -252,12 +268,21 @@ class PlanillaController extends Controller
      * que calcula el servidor. No confirma: el total que se pregunta no puede salir de una
      * suma del navegador. Lo escrito queda guardado aunque algo frene la confirmación,
      * para no perderlo al corregir.
+     *
+     * «Guardar sin generar» (`accion=guardar`, el botón del aguinaldo): guarda y vuelve a la
+     * ficha, sin mirar reparos; la ficha los muestra. No da ningún poder nuevo: esto ya
+     * guardaba sin confirmar.
      */
     public function guardar(Request $request, Planilla $planilla, PrepararPlanilla $preparar)
     {
         abort_unless($request->user()->can('planilla.salarios'), 403);
 
         $planilla = $preparar->guardarLineas($request->user(), $planilla, $request->input('lineas', []));
+
+        if ($request->input('accion') === 'guardar') {
+            return redirect()->route('planilla.show', $planilla)
+                ->with('planilla.aviso', 'Cambios guardados. Sigue en borrador: todavía no se debe nada.');
+        }
 
         // Lo que frena la confirmación se corrige acá mismo, como antes.
         if ($reparos = $preparar->reparosParaConfirmar($planilla->load('detalles.conceptos', 'detalles.empleado'))) {
