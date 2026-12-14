@@ -3,6 +3,7 @@
 namespace App\Services\Cobros;
 
 use App\Console\Commands\PpqLiberarLotesBorradosCommand;
+use App\Enums\Cobros\EstadoEventoCobro;
 use App\Enums\Cobros\EstadoPresentacionCobro;
 use App\Enums\Cobros\TipoEventoCobro;
 use App\Models\Cobros\CobroDocumento;
@@ -25,22 +26,29 @@ use Illuminate\Support\Facades\DB;
  *    próximo PPQ;
  *  · lo que va en una solicitud de cobro (su estado viene de la solicitud);
  *  · lo que sigue en otro lote vigente (p. ej. el duplicado de un doble clic);
- *  · lo que Calleja registró en un caso: es una presentación real, con evidencia.
+ *  · lo que Calleja registró en un caso: es una presentación real, con evidencia. Cuenta
+ *    solo el «recibido» vigente (aplicado).
+ *
+ * Desde el 14/12/2026 el lote se elimina también ya presentado (el cliente lo rechazó): la
+ * ficha primero descarta la presentación de ESE lote ({@see descartarPresentacion()}) y
+ * después libera sus CCF y sus NC (`$conNc`), con el motivo en la nota.
  *
  * Lo usan el borrado desde la ficha del lote y el comando de reparación de lotes ya
- * borrados ({@see PpqLiberarLotesBorradosCommand}). Es idempotente:
- * lo que ya está por presentar queda en `sin_cambio`.
+ * borrados ({@see PpqLiberarLotesBorradosCommand}), que sigue solo con los CCF. Es
+ * idempotente: lo que ya está por presentar queda en `sin_cambio`.
  */
 class LiberarCcfDeLoteBorrado
 {
     /**
      * @return array{liberados: Collection<int, CobroDocumento>, conservados: Collection<int, array{documento: CobroDocumento, motivo: string}>, sin_cambio: Collection<int, CobroDocumento>}
      */
-    public function liberar(PpqLote $lote, ?User $usuario = null, bool $aplicar = true): array
+    public function liberar(PpqLote $lote, ?User $usuario = null, bool $aplicar = true, bool $conNc = false, ?string $motivo = null, array $casos = []): array
     {
-        return DB::transaction(function () use ($lote, $usuario, $aplicar) {
-            $items = $lote->items()->where('tipo_dte', '03')->get(['dte_id', 'numero_control', 'ejercicio_control']);
-            $documentos = $this->documentosDe($lote, $items, $aplicar);
+        return DB::transaction(function () use ($lote, $usuario, $aplicar, $conNc, $motivo, $casos) {
+            $tipos = $conNc ? ['03', '05'] : ['03'];
+            $items = $lote->items()->whereIn('tipo_dte', $tipos)->get(['dte_id', 'numero_control', 'ejercicio_control']);
+            $documentos = $this->documentosDe($lote, $items, $aplicar, $tipos);
+            $caso = $casos === [] ? '' : ' (caso '.implode(', ', $casos).')';
 
             $ocupadas = app(ElegibilidadPpqSeguimiento::class)->claves($lote->id);
             $resultado = ['liberados' => collect(), 'conservados' => collect(), 'sin_cambio' => collect()];
@@ -52,9 +60,9 @@ class LiberarCcfDeLoteBorrado
                     continue;
                 }
 
-                $motivo = $this->motivoParaConservar($doc, $ocupadas);
-                if ($motivo !== null) {
-                    $resultado['conservados']->push(['documento' => $doc, 'motivo' => $motivo]);
+                $porQueNo = $this->motivoParaConservar($doc, $ocupadas);
+                if ($porQueNo !== null) {
+                    $resultado['conservados']->push(['documento' => $doc, 'motivo' => $porQueNo]);
 
                     continue;
                 }
@@ -63,8 +71,11 @@ class LiberarCcfDeLoteBorrado
                     $doc->forceFill(['presentacion_estado' => EstadoPresentacionCobro::SinPresentar->value])->save();
                     CobroEvento::firstOrCreate(
                         ['cobro_documento_id' => $doc->id, 'tipo' => TipoEventoCobro::Nota->value, 'referencia_linea' => "ppq-{$lote->id}-borrado"],
-                        ['origen' => 'manual', 'fecha' => today()->toDateString(), 'user_id' => $usuario?->id,
-                            'detalle' => "Se borró el PPQ {$lote->referencia}: vuelve a por presentar."],
+                        ['origen' => 'manual', 'fecha' => today()->toDateString(), 'user_id' => $usuario?->id]
+                        + ($motivo === null ? ['detalle' => "Se borró el PPQ {$lote->referencia}: vuelve a por presentar."] : [
+                            'detalle' => mb_substr("Se borró el PPQ {$lote->referencia}{$caso}: {$motivo}. Vuelve a por presentar.", 0, 1000),
+                            'datos' => ['caso' => $casos === [] ? null : implode(', ', $casos), 'ppq_lote_id' => $lote->id, 'motivo' => $motivo],
+                        ]),
                     );
                 }
                 $resultado['liberados']->push($doc);
@@ -75,17 +86,52 @@ class LiberarCcfDeLoteBorrado
     }
 
     /**
-     * Los CCF del Seguimiento que corresponden a estos items del lote (por dte_id o por número
-     * y ejercicio), con lo que necesita {@see motivoParaConservar()}.
+     * Antes de liberar un lote ya presentado: la presentación de ESTE lote deja de contar en
+     * sus documentos actuales (CCF y NC). El «recibido» de sus casos y el «presentado»
+     * `ppq-{id}-presentado` pasan a Descartado, con quién, cuándo y por qué; no se borran. Lo
+     * que ya salió del lote (devuelto por un caso o un TXT) no es renglón y no se toca. No usa
+     * {@see CobroEvento::resolver()}, porque su bitácora habla de pagos.
      *
-     * @param  Collection<int, PpqItem>  $items  items CCF del lote
+     * @param  list<string>  $casos  los de {@see PpqLote::casos()}
+     * @return Collection<int, CobroEvento> los descartados
+     */
+    public function descartarPresentacion(PpqLote $lote, User $usuario, ?string $motivo, array $casos): Collection
+    {
+        $documentos = $this->documentosDe($lote, PpqItem::where('ppq_lote_id', $lote->id)->get(), tipos: ['03', '05']);
+        $eventos = CobroEvento::whereIn('cobro_documento_id', $documentos->pluck('id'))
+            ->where('estado', EstadoEventoCobro::Aplicado->value)
+            ->where(fn ($q) => $q->where(fn ($r) => $r->where('tipo', TipoEventoCobro::Recibido->value)
+                ->whereIn('referencia_linea', array_map(fn (string $caso) => "caso-{$caso}", $casos)))
+                ->orWhere(fn ($r) => $r->where('tipo', TipoEventoCobro::Presentacion->value)->where('referencia_linea', "ppq-{$lote->id}-presentado")))
+            ->orderBy('id')->lockForUpdate()->get();
+        $texto = "Se eliminó el PPQ {$lote->referencia}".($casos === [] ? '' : ' (caso '.implode(', ', $casos).')')
+            .($motivo === null ? '' : ": {$motivo}").' — '.$usuario->name.', '.now()->format('d/m/Y H:i');
+        foreach ($eventos as $evento) {
+            $evento->forceFill([
+                'estado' => EstadoEventoCobro::Descartado->value,
+                'estado_motivo' => mb_substr($texto, 0, 255),
+                'resuelto_en' => now(),
+                'resuelto_por' => $usuario->id,
+            ])->save();
+        }
+
+        return $eventos;
+    }
+
+    /**
+     * Los documentos del Seguimiento que corresponden a estos items del lote (por dte_id o por
+     * número y ejercicio), con lo que necesita {@see motivoParaConservar()}. CCF, salvo que se
+     * pidan también las NC (`$tipos`).
+     *
+     * @param  Collection<int, PpqItem>  $items  items del lote
+     * @param  list<string>  $tipos
      * @return Collection<int, CobroDocumento>
      */
-    public function documentosDe(PpqLote $lote, Collection $items, bool $bloquear = true): Collection
+    public function documentosDe(PpqLote $lote, Collection $items, bool $bloquear = true, array $tipos = ['03']): Collection
     {
         $claves = $items->pluck('numero_control')->map(fn ($n) => IdentidadPpq::normalizar($n))->filter()->values();
 
-        $documentos = CobroDocumento::where('tipo_dte', '03')
+        $documentos = CobroDocumento::whereIn('tipo_dte', $tipos)
             ->when($lote->cliente_id !== null, fn ($q) => $q->deCliente($lote->cliente_id))
             ->where(fn ($q) => $q->whereIn('dte_id', $items->pluck('dte_id')->filter()->values())
                 ->orWhereIn('numero_control_norm', $claves))
@@ -94,9 +140,10 @@ class LiberarCcfDeLoteBorrado
             ->get()->filter(fn ($d) => $items->contains(fn ($i) => ($i->dte_id !== null && $i->dte_id === $d->dte_id)
                 || EjercicioControl::llave($i->numero_control, $i->ejercicio_control) === EjercicioControl::llave($d->numero_control, $d->ejercicio_control)));
 
+        // Solo el «recibido» vigente: el de un PPQ eliminado queda descartado como constancia.
         return $documentos->load([
             'solicitud:id,referencia,estado',
-            'eventos' => fn ($q) => $q->where('tipo', TipoEventoCobro::Recibido->value),
+            'eventos' => fn ($q) => $q->where('tipo', TipoEventoCobro::Recibido->value)->where('estado', EstadoEventoCobro::Aplicado->value),
         ]);
     }
 

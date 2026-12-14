@@ -238,9 +238,10 @@ class PpqQuitarItemDelLoteTest extends TestCase
 
     /**
      * Al renglón se le quitó el cobro: ya no tiene cobro, pero sí historia con el archivo de
-     * pagos, que no se borra. El aviso dice cómo sacarlo del PPQ, y ese camino funciona.
+     * pagos, que no se borra. No sale del PPQ, y desde el 14/12/2026 el lote tampoco se elimina:
+     * con el TXT de pagos subido ya no (Melqui). Antes el aviso mandaba a eliminar el lote.
      */
-    public function test_un_renglon_al_que_se_le_quito_el_cobro_no_se_quita_y_el_aviso_dice_que_hacer(): void
+    public function test_un_renglon_al_que_se_le_quito_el_cobro_no_se_quita_ni_se_elimina_el_lote(): void
     {
         $doc = $this->ccf();
         $otro = $this->ccf();
@@ -253,12 +254,13 @@ class PpqQuitarItemDelLoteTest extends TestCase
         $this->assertTrue($lote->refresh()->esEditable());
 
         $this->quitar($user, $lote, $item->refresh())->assertSessionHas('error', 'No se quitó el CCF '.$doc->correlativoCorto()
-            .': ya pasó por el archivo de pagos y eso queda guardado. Si no va en este PPQ, eliminá el lote y armalo de nuevo desde Cobros.');
+            .': ya pasó por el archivo de pagos y eso queda guardado.');
         $this->assertTrue($lote->items()->whereKey($item->id)->exists());
 
         $this->actingAs($user)->delete(route('ppq.lotes.destroy', $lote))
-            ->assertSessionHas('status', fn ($mensaje) => str_contains($mensaje, '2 CCF volvieron a por presentar'));
-        $this->assertSame(EstadoPresentacionCobro::SinPresentar, $doc->refresh()->presentacion_estado);
+            ->assertSessionHas('error', 'Este PPQ ya no se elimina: ya se le subió un TXT de pagos.');
+        $this->assertNotSoftDeleted($lote);
+        $this->assertSame(EstadoPresentacionCobro::Preparada, $doc->refresh()->presentacion_estado);
     }
 
     /**

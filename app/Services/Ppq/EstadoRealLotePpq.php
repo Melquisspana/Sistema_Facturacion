@@ -2,6 +2,7 @@
 
 namespace App\Services\Ppq;
 
+use App\Enums\Cobros\EstadoEventoCobro;
 use App\Enums\Cobros\EstadoPagoCobro;
 use App\Enums\Cobros\EstadoPresentacionCobro;
 use App\Enums\Cobros\TipoEventoCobro;
@@ -40,9 +41,12 @@ class EstadoRealLotePpq
         $items = $lotes->flatMap->items;
         $ids = $items->pluck('dte_id')->filter()->unique();
         $controles = $items->map(fn ($i) => IdentidadPpq::normalizar($i->numero_control))->filter()->unique();
+        // Solo los eventos vigentes: la presentación de un PPQ eliminado queda descartada y no
+        // le pone su fecha al lote siguiente.
         $documentos = CobroDocumento::query()->where(function ($q) use ($ids, $controles) {
             $q->whereIn('dte_id', $ids)->orWhereIn('numero_control_norm', $controles);
-        })->with(['cliente', 'eventos' => fn ($q) => $q->whereIn('tipo', ['recibido', 'presentacion', 'nota'])])->get();
+        })->with(['cliente', 'eventos' => fn ($q) => $q->whereIn('tipo', ['recibido', 'presentacion', 'nota'])
+            ->where('estado', EstadoEventoCobro::Aplicado->value)])->get();
         $porDte = $documentos->filter(fn ($d) => $d->dte_id !== null)->groupBy('dte_id');
         $porControl = $documentos->groupBy(fn ($d) => EjercicioControl::llave($d->numero_control_norm, $d->ejercicio_control));
 

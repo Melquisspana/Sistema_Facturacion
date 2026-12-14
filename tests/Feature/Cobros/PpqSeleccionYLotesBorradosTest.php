@@ -164,10 +164,11 @@ class PpqSeleccionYLotesBorradosTest extends TestCase
             'numero_control' => $conSolicitud->numero_control, 'estado' => 'preparada', 'motivo' => 'va en la solicitud SOL-FICTICIA',
         ]], $p['no_se_tocaron']);
 
-        // Y un lote que ya no se elimina no deja una baja que no ocurrió.
-        $presentado = $this->crear([$this->ccf()]);
-        PpqLote::whereKey($presentado->id)->update(['estado' => 'enviado']);
-        $this->actingAs($user)->delete(route('ppq.lotes.destroy', $presentado))->assertSessionHas('error');
+        // Y un lote que ya no se elimina no deja una baja que no ocurrió. Desde el 14/12/2026
+        // un presentado sí se elimina (con motivo); uno pagado, no.
+        $pagado = $this->crear([$this->ccf()]);
+        PpqLote::whereKey($pagado->id)->update(['estado' => 'pagado']);
+        $this->actingAs($user)->delete(route('ppq.lotes.destroy', $pagado))->assertSessionHas('error');
         $this->assertSame(1, Activity::where('description', 'ppq.lote_eliminado')->count());
     }
 
@@ -343,18 +344,25 @@ class PpqSeleccionYLotesBorradosTest extends TestCase
     }
 
     /**
-     * Lo que se arma se elimina desde la ficha; un lote con CCF presentados o pagados ya no
-     * ({@see PpqLote::seEditaSegun()}). La regla de qué vuelve es la misma para los dos, y la
-     * usa también el comando de reparación de lotes ya borrados.
+     * Lo que se arma se elimina desde la ficha; desde el 14/12/2026 un lote con pagos ya no
+     * ({@see PpqLote::motivoParaNoEliminar()}): un CCF con diferencia frena todo el lote, en vez
+     * de eliminarlo dejando ese CCF afuera. La regla de qué vuelve la usa también el comando de
+     * reparación de lotes ya borrados, que no pasa por ese freno.
      */
     public function test_borrar_libera_solo_lo_que_estaba_por_ese_lote(): void
     {
+        $conDiferencia = $this->ccf();
+        $conPago = $this->crear([$conDiferencia]);
+        $conDiferencia->refresh()->forceFill(['pago_estado' => 'diferencia'])->save();
+        $this->actingAs($this->usuario())->delete(route('ppq.lotes.destroy', $conPago))
+            ->assertSessionHas('error', 'Este PPQ ya no se elimina: ya tiene pagos registrados (el CCF '.$conDiferencia->correlativoCorto().').');
+        $this->assertNotSoftDeleted($conPago);
+        $this->assertSame(EstadoPresentacionCobro::Preparada, $conDiferencia->refresh()->presentacion_estado);
+
         $libre = $this->ccf();
         $duplicado = $this->ccf();
         $conSolicitud = $this->ccf();
-        $conDiferencia = $this->ccf();
-        $lote = $this->crear([$libre, $duplicado, $conSolicitud, $conDiferencia]);
-        $conDiferencia->refresh()->forceFill(['pago_estado' => 'diferencia'])->save();
+        $lote = $this->crear([$libre, $duplicado, $conSolicitud]);
         $solicitud = CobroSolicitud::create([
             'cliente_id' => $this->cliente->id, 'referencia' => 'SOL-FICTICIA',
             'formato' => 'carga_masiva_nc_v1', 'archivo_nombre' => 'ficticio.xlsx',
@@ -366,17 +374,18 @@ class PpqSeleccionYLotesBorradosTest extends TestCase
         $user = $this->usuario();
         $this->actingAs($user)->delete(route('ppq.lotes.destroy', $lote))->assertRedirect(route('ppq.lotes.index'))
             ->assertSessionHas('status', fn ($mensaje) => str_contains($mensaje, '1 CCF volvieron a por presentar')
-                && str_contains($mensaje, 'No se tocaron 3') && str_contains($mensaje, 'pagado o con pago registrado')
+                && str_contains($mensaje, 'No se tocaron 2')
                 && str_contains($mensaje, "PPQ #{$otro->id}") && str_contains($mensaje, 'SOL-FICTICIA'));
 
         $this->assertSoftDeleted($lote);
         $this->assertSame(EstadoPresentacionCobro::SinPresentar, $libre->refresh()->presentacion_estado);
         $this->assertSame(EstadoPresentacionCobro::Preparada, $duplicado->refresh()->presentacion_estado);
         $this->assertSame(EstadoPresentacionCobro::Preparada, $conSolicitud->refresh()->presentacion_estado);
-        $this->assertSame(EstadoPresentacionCobro::Preparada, $conDiferencia->refresh()->presentacion_estado);
         $this->assertDatabaseHas('cobro_eventos', ['cobro_documento_id' => $libre->id, 'tipo' => 'nota', 'referencia_linea' => "ppq-{$lote->id}-borrado", 'user_id' => $user->id]);
 
-        // Con CCF presentados o pagados, la ficha ya no lo elimina; la regla sigue igual.
+        // Con un CCF pagado, la ficha ya no lo elimina. El liberador, solo (como lo usa el
+        // comando), conserva lo pagado y lo que Calleja registró con un «recibido» vigente: el
+        // descartado al eliminar un PPQ presentado ya no lo retiene (al final).
         $presentadoSinEvidencia = $this->ccf();
         $pagado = $this->ccf();
         $registradoPorCalleja = $this->ccf();
@@ -400,6 +409,11 @@ class PpqSeleccionYLotesBorradosTest extends TestCase
         $this->assertSame(EstadoPresentacionCobro::SinPresentar, $presentadoSinEvidencia->refresh()->presentacion_estado);
         $this->assertSame(EstadoPresentacionCobro::Preparada, $pagado->refresh()->presentacion_estado);
         $this->assertSame(EstadoPresentacionCobro::Recibida, $registradoPorCalleja->refresh()->presentacion_estado);
+
+        CobroEvento::where('referencia_linea', 'caso-12027')->update(['estado' => 'descartado']);
+        $otraVez = app(LiberarCcfDeLoteBorrado::class)->liberar($presentado, $user);
+        $this->assertSame([$registradoPorCalleja->id], $otraVez['liberados']->pluck('id')->all());
+        $this->assertSame(EstadoPresentacionCobro::SinPresentar, $registradoPorCalleja->refresh()->presentacion_estado);
     }
 
     public function test_comando_simula_libera_y_es_idempotente(): void
