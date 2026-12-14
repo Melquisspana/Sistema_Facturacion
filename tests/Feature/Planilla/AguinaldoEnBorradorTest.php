@@ -142,6 +142,137 @@ class AguinaldoEnBorradorTest extends TestCase
         $this->assertSame('borrador', $planilla->fresh()->estado);
         $this->assertSame('400.00', $this->aPagarDe($planilla, $this->ana));
         $this->assertSame(0, Gasto::count());
+
+        // La hoja que se imprime para revisarlo ya trae el monto nuevo.
+        $this->actingAs($this->actor)->get(route('planilla.impresos', $planilla))
+            ->assertOk()->assertSee('Aguinaldo 2026 para firma', false)->assertSee('400.00')->assertDontSee('258.91');
+    }
+
+    public function test_la_revision_dice_que_se_arma_en_borrador_y_no_ofrece_generar(): void
+    {
+        $this->actingAs($this->actor)->get(route('planilla.revisar', $this->aguinaldo()))
+            ->assertOk()
+            ->assertSee('Se va a armar en borrador')
+            ->assertSee('El aguinaldo queda en borrador.')
+            ->assertSee('Mientras tanto no se debe nada.')
+            ->assertSee('Armar el aguinaldo en borrador')
+            ->assertSee('258.91')
+            ->assertDontSee('Sí, generar la planilla')
+            ->assertDontSee('Seguir a revisar la planilla')
+            ->assertDontSee('Queda lo que se le debe');
+
+        $this->assertSame(0, Planilla::count());
+    }
+
+    public function test_la_ficha_del_borrador_ofrece_imprimirlo_y_cambiar_montos_o_generar(): void
+    {
+        $planilla = $this->armar();
+
+        $this->actingAs($this->actor)->get(route('planilla.show', $planilla))
+            ->assertOk()
+            ->assertSee('Todavía no se debe nada.')
+            ->assertSeeInOrder(['Imprimir el borrador', 'href="'.route('planilla.preparar', $planilla).'"', 'Cambiar montos o generar'], false)
+            ->assertDontSee('Terminar y generar');
+    }
+
+    public function test_los_impresos_del_borrador_dicen_aguinaldo_y_no_quincena(): void
+    {
+        $planilla = $this->armar();
+
+        $this->actingAs($this->actor)->get(route('planilla.impresos', $planilla))
+            ->assertOk()
+            ->assertSee('Aguinaldo 2026 para firma', false)
+            ->assertSee('Borrador')->assertSee('A pagar')->assertSee('258.91')
+            // El folio no dice un período: el aguinaldo no paga tiempo.
+            ->assertSee('Sin pagar · impresa el', false)->assertDontSee('31/12/2026<br>', false)
+            ->assertSee('En el aguinaldo el sistema no descuenta ISSS, AFP ni renta.')
+            ->assertDontSee('Planilla para firma', false)
+            ->assertDontSee('Entregó el pago')
+            ->assertDontSee('01–31');
+
+        $this->actingAs($this->actor)->get(route('planilla.impresos', ['planilla' => $planilla, 'formato' => 'recibo']))
+            ->assertOk()
+            ->assertSee('Detalle del aguinaldo', false)
+            ->assertSee('del año 2026')
+            ->assertSeeInOrder(['Aguinaldo 2026', '258.91'])
+            ->assertSee('En el aguinaldo el sistema no descuenta ISSS, AFP ni renta.')
+            ->assertDontSee('Detalle de la quincena', false)
+            ->assertDontSee('Período pagado');
+    }
+
+    public function test_preparar_un_aguinaldo_tiene_un_solo_monto_con_lo_de_ley_y_guardar_sin_generar(): void
+    {
+        $planilla = $this->armar();
+
+        $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
+            ->assertOk()
+            ->assertSee('Esto es un borrador y no debe nada', false)
+            ->assertSee('al generar queda fijo')
+            // «Guardar sin generar» envía el formulario: lo que después se imprime ya está guardado.
+            ->assertSeeInOrder(['type="submit" name="accion" value="guardar"', 'Guardar sin generar', 'Generar el aguinaldo'], false)
+            ->assertSee('de ley')
+            ->assertDontSee('Pago del período')
+            ->assertDontSee('Período trabajado')
+            ->assertDontSee('Agregar extra')
+            ->assertDontSee('Generar la planilla')
+            ->assertDontSee('de esta quincena');
+    }
+
+    public function test_recorrido_completo_armar_cambiar_el_monto_y_generar(): void
+    {
+        $planilla = $this->armar();
+
+        // «Guardar sin generar» con 400.00: sigue en borrador y se puede imprimir.
+        $this->actingAs($this->actor)->put(route('planilla.guardar', $planilla), ['accion' => 'guardar', 'lineas' => [$this->lineaDeAna('400.00')]])
+            ->assertSessionHasNoErrors()->assertRedirect(route('planilla.show', $planilla));
+
+        // «Generar el aguinaldo»: guarda y lleva a la confirmación, que dice a quién se le cambió.
+        $this->actingAs($this->actor)->put(route('planilla.guardar', $planilla), ['lineas' => [$this->lineaDeAna('400.00')]])
+            ->assertSessionHasNoErrors()->assertRedirect(route('planilla.confirmar.revisar', $planilla));
+
+        $confirmacion = $this->actingAs($this->actor)->get(route('planilla.confirmar.revisar', $planilla))
+            ->assertOk()
+            ->assertSee('400.00')
+            ->assertSee('lo de ley son 258.91')
+            ->assertSee('Al generar, los importes ya no se cambian.')
+            ->assertSee('Sí, generar la planilla');
+
+        $this->actingAs($this->actor)->post(route('planilla.confirmar', $planilla), ['huella' => $confirmacion->viewData('huella')])
+            ->assertSessionHasNoErrors()->assertRedirect(route('planilla.impresos', $planilla));
+
+        $this->assertSame('confirmada', $planilla->fresh()->estado);
+        $this->assertSame('400.00', $this->aPagarDe($planilla, $this->ana));
+        $detalle = PlanillaDetalle::where('planilla_id', $planilla->id)->sole();
+        $this->assertSame('400.00', (string) $detalle->gasto->importe, 'Se le debe lo que se le cambió, no lo de ley.');
+        $this->assertSame(1, Gasto::count());
+
+        $this->actingAs($this->actor)->get(route('planilla.impresos', ['planilla' => $planilla, 'formato' => 'recibo']))
+            ->assertOk()
+            ->assertSee('Recibo de pago')
+            ->assertSeeInOrder(['del año 2026', 'Aguinaldo 2026', '400.00'])
+            ->assertDontSee('Período pagado');
+        $this->actingAs($this->actor)->get(route('planilla.impresos', $planilla))
+            ->assertOk()->assertSee('Aguinaldo 2026 para firma', false)->assertSee('Pagada el 18/12/2026', false);
+    }
+
+    public function test_una_linea_sin_monto_se_guarda_y_la_ficha_lo_dice_pero_no_se_genera(): void
+    {
+        $planilla = $this->armar();
+
+        $this->actingAs($this->actor)->put(route('planilla.guardar', $planilla), ['accion' => 'guardar', 'lineas' => [$this->lineaDeAna('')]])
+            ->assertSessionHasNoErrors()->assertRedirect(route('planilla.show', $planilla));
+        $this->assertSame('0.00', $this->aPagarDe($planilla, $this->ana));
+
+        $this->actingAs($this->actor)->get(route('planilla.show', $planilla))
+            ->assertOk()->assertSee('el total de ingresos es cero');
+
+        // Sin «Guardar sin generar», el reparo frena y no se llega a la confirmación.
+        $respuesta = $this->actingAs($this->actor)->put(route('planilla.guardar', $planilla), ['lineas' => [$this->lineaDeAna('')]])
+            ->assertSessionHasErrors('reparos');
+        $this->assertNotSame(route('planilla.confirmar.revisar', $planilla), $respuesta->headers->get('Location'));
+        $this->assertStringContainsString('el total de ingresos es cero', implode(' ', session('errors')->get('reparos')));
+        $this->assertSame('borrador', $planilla->fresh()->estado);
+        $this->assertSame(0, Gasto::count());
     }
 
     public function test_en_un_aguinaldo_el_servidor_guarda_el_salario_en_cero_y_sin_periodo(): void

@@ -29,9 +29,17 @@
 
     // Vacaciones o indemnización: un pago de una persona, no una quincena.
     $vacaciones = $planilla->esIndividual();
-    $deEsto = $vacaciones ? 'de este pago' : 'de esta quincena';
+    // El aguinaldo es distinto de una quincena (Melqui, 11/12/2026): no paga tiempo y lleva UN
+    // solo monto por persona, que la empresa puede subir sobre lo de ley. Por eso no hay «Pago
+    // del período» ni período trabajado ni extras: en su lugar va el campo «Aguinaldo» con lo de
+    // ley debajo, y se puede guardar sin generar para imprimirlo y revisarlo antes.
+    $aguinaldo = $planilla->clase === 'aguinaldo';
+    // Sin salario a la vista: el monto es un ingreso y el salario viaja oculto en cero.
+    $sinSalario = $vacaciones || $aguinaldo;
+    $deEsto = $vacaciones ? 'de este pago' : ($aguinaldo ? 'de este aguinaldo' : 'de esta quincena');
     // En un pago individual el monto es su ingreso («Vacaciones», «Indemnización»): esa columna lo dice.
-    $extras = $vacaciones ? Planilla::CLASES[$planilla->clase] : 'Extras';
+    // En el aguinaldo el monto va en su propio campo: la columna de extras queda vacía.
+    $extras = $vacaciones ? Planilla::CLASES[$planilla->clase] : ($aguinaldo ? '' : 'Extras');
 
     $disponiblesJs = $disponibles->map(fn ($e) => [
         'id' => $e->id, 'nombre' => $e->nombre, 'cargo' => $e->cargo,
@@ -73,18 +81,28 @@
             @endif
 
             <p class="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
-                <strong>Esto es un borrador y no debe nada.</strong> Revisalo y generalo.
-                Al generar queda lo que se le debe a cada persona, y sale la hoja para firmar.
+                <strong>Esto es un borrador y no debe nada.</strong>
+                @if ($aguinaldo)
+                    Cambiá el monto de quien haga falta en «Aguinaldo». Podés guardarlo e imprimirlo las
+                    veces que quieras; al generar queda fijo.
+                @else
+                    Revisalo y generalo.
+                    Al generar queda lo que se le debe a cada persona, y sale la hoja para firmar.
+                @endif
             </p>
 
             {{-- Generar es la única salida: guarda lo escrito y lleva a la confirmación, con las
                  personas y el total que calcula el servidor. Ese total es el que se confirma: la
-                 suma de esta pantalla no recalcula ISSS, AFP ni renta. --}}
+                 suma de esta pantalla no recalcula ISSS, AFP ni renta. En el aguinaldo hay otra,
+                 «Guardar sin generar», que guarda y vuelve a la ficha para imprimirlo. --}}
             <form method="POST" action="{{ route('planilla.guardar', $planilla) }}"
                   x-data="{
                       lineas: @js($lineasIniciales),
                       disponibles: @js($disponiblesJs),
                       anticipos: @js($anticipos),
+                      aguinaldo: @js($aguinaldo),
+                      // Lo de ley de cada persona, ya formateado (solo en el aguinaldo; null si falta un dato).
+                      deLey: @js($deLey),
                       nuevo: '',
                       // Qué filas tienen el detalle abierto. Arranca vacío: la quincena
                       // normal no necesita abrir ninguna.
@@ -116,11 +134,15 @@
                       agregar() {
                           const p = this.disponibles.find(d => String(d.id) === String(this.nuevo));
                           if (!p) return;
+                          // En el aguinaldo nadie entra con sueldo ni período: entra con su ingreso
+                          // y lo de ley propuesto (vacío si falta un dato).
+                          const ag = this.aguinaldo;
                           this.lineas.push({ planilla_empleado_id: p.id, nombre: p.nombre, cargo: p.cargo,
-                              salario: p.salario, habitual: p.habitual || '', periodo_desde: p.periodo_desde || '', periodo_hasta: p.periodo_hasta || '',
+                              salario: ag ? '0.00' : p.salario, habitual: p.habitual || '',
+                              periodo_desde: ag ? '' : (p.periodo_desde || ''), periodo_hasta: ag ? '' : (p.periodo_hasta || ''),
                               // La propuesta viaja con la línea: si se vuelve a quitar, no se pierde.
                               propuesto: { salario: p.salario, periodo_desde: p.periodo_desde, periodo_hasta: p.periodo_hasta },
-                              observaciones: '', conceptos: [] });
+                              observaciones: '', conceptos: ag ? [this.ingresoAguinaldo(this.deLey[p.id] || '')] : [] });
                           this.disponibles = this.disponibles.filter(d => String(d.id) !== String(this.nuevo));
                           this.nuevo = '';
                       },
@@ -162,9 +184,27 @@
                           const h = (l.periodo_hasta || '').slice(8) || '??';
                           return d + '–' + h;
                       },
-                      // ¿Hay algo en esta fila que merezca abrir el detalle?
+                      // ── Aguinaldo: el monto de cada persona es el importe de su ingreso
+                      //    «Aguinaldo 2026», que es el ÚNICO que se envía (va escondido en el
+                      //    detalle). El campo «Aguinaldo» de la fila no tiene name: lee y escribe
+                      //    ese mismo dato, así el monto viaja una sola vez.
+                      aguinaldoDe(l) { return l.conceptos.findIndex(x => x.tipo === 'ingreso'); },
+                      montoAguinaldo(l) { const k = this.aguinaldoDe(l); return k === -1 ? '' : l.conceptos[k].importe; },
+                      ponerAguinaldo(l, v) {
+                          const k = this.aguinaldoDe(l);
+                          if (k !== -1) { l.conceptos[k].importe = v; return; }
+                          // Se guardó sin monto y quedó sin ingreso: escribir en el campo lo crea.
+                          if (String(v).trim() !== '') { l.conceptos.push(this.ingresoAguinaldo(v)); }
+                      },
+                      // El nombre lo vuelve a poner el servidor; acá es para que se vea igual.
+                      ingresoAguinaldo(importe) {
+                          return { tipo: 'ingreso', concepto: @js($conceptoAguinaldo ?? ''), importe: importe, ley: '', calculado: '',
+                              destino: '', tercero: '', referencia: '', planilla_anticipo_id: '' };
+                      },
+                      // ¿Hay algo en esta fila que merezca abrir el detalle? (El ingreso del aguinaldo no cuenta: ya se ve en la fila.)
                       pendientesDe(l) {
-                          return l.conceptos.length > 0 || !!l.periodo_desde || !!l.periodo_hasta
+                          return l.conceptos.length > (this.aguinaldo && this.aguinaldoDe(l) !== -1 ? 1 : 0)
+                              || !!l.periodo_desde || !!l.periodo_hasta
                               || (l.observaciones || '') !== '';
                       },
                       addConcepto(i, tipo) { this.lineas[i].conceptos.push({ tipo: tipo, concepto: '', importe: '', destino: '', tercero: '', referencia: '', planilla_anticipo_id: '' }); },
@@ -228,8 +268,11 @@
 
                     <p class="mt-2 text-xs text-gray-500">
                         El <strong>total de ingresos</strong> es lo que cuesta la planilla; lo que se entrega a
-                        terceros ya está dentro de los descuentos. Mientras escribís, ISSS, AFP y renta quedan
-                        como estaban: se recalculan al generar, y antes de confirmar ves el total que queda.
+                        terceros ya está dentro de los descuentos.
+                        @unless ($aguinaldo)
+                            Mientras escribís, ISSS, AFP y renta quedan
+                            como estaban: se recalculan al generar, y antes de confirmar ves el total que queda.
+                        @endunless
                     </p>
                 </section>
 
@@ -259,7 +302,7 @@
                      dos maquetaciones, y enviaría cada dato dos veces—. --}}
                 <div class="hidden rounded-t-lg border border-b-0 border-gray-200 bg-gray-50 px-4 py-2 lg:grid lg:grid-cols-12 lg:gap-3">
                     <p class="col-span-3 text-xs font-medium uppercase tracking-wide text-gray-500">Persona</p>
-                    <p class="col-span-2 text-xs font-medium uppercase tracking-wide text-gray-500">{{ $vacaciones ? '' : 'Pago del período' }}</p>
+                    <p class="col-span-2 text-xs font-medium uppercase tracking-wide text-gray-500">{{ $vacaciones ? '' : ($aguinaldo ? 'Aguinaldo' : 'Pago del período') }}</p>
                     <p class="col-span-2 text-right text-xs font-medium uppercase tracking-wide text-gray-500">{{ $extras }}</p>
                     <p class="col-span-2 text-right text-xs font-medium uppercase tracking-wide text-gray-500">Descuentos</p>
                     <p class="col-span-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500">Total a pagar</p>
@@ -300,6 +343,25 @@
                                 <div class="lg:col-span-2">
                                     <input type="hidden" :name="'lineas['+i+'][salario]'" :value="l.salario">
                                 </div>
+                            @elseif ($aguinaldo)
+                                {{-- Aguinaldo: un solo campo, SIN name. Escribe en el importe del ingreso
+                                     «Aguinaldo 2026» (escondido en el detalle), que es lo que se envía:
+                                     un solo juego de campos. El salario viaja en cero (el servidor lo
+                                     fuerza igual): sumarlo pagaría sueldo más aguinaldo. --}}
+                                <div class="mt-3 lg:col-span-2 lg:mt-0">
+                                    <input type="hidden" :name="'lineas['+i+'][salario]'" value="0.00">
+                                    <label :for="'aguinaldo-'+i" class="block text-sm font-medium text-gray-700 lg:sr-only">Aguinaldo</label>
+                                    <input :id="'aguinaldo-'+i" type="text" inputmode="decimal"
+                                           :value="montoAguinaldo(l)"
+                                           @input="ponerAguinaldo(l, $event.target.value)"
+                                           @blur="ponerAguinaldo(l, fmt($event.target.value))"
+                                           placeholder="0.00" class="{{ $importe }} min-h-11">
+                                    <p class="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500" x-show="deLey[l.planilla_empleado_id]" x-cloak>
+                                        <span x-text="'de ley ' + deLey[l.planilla_empleado_id]"></span>
+                                        <span x-show="fmt(montoAguinaldo(l)) !== deLey[l.planilla_empleado_id]"
+                                              class="rounded-full border border-amber-300 px-2 py-0.5 text-[0.65rem] font-medium text-amber-800">cambiado</span>
+                                    </p>
+                                </div>
                             @else
                             <div class="mt-3 lg:col-span-2 lg:mt-0">
                                 <label :for="'salario-'+i" class="block text-sm font-medium text-gray-700 lg:sr-only">Pago del período</label>
@@ -312,13 +374,17 @@
                             </div>
                             @endif
 
-                            {{-- ── Extras ── --}}
+                            {{-- ── Extras ── (en el aguinaldo, vacía: su monto ya está en su campo) --}}
+                            @if ($aguinaldo)
+                                <div class="lg:col-span-2"></div>
+                            @else
                             <div class="mt-3 flex items-baseline justify-between gap-2 lg:col-span-2 lg:mt-0 lg:block lg:text-right">
                                 <span class="text-sm font-medium text-gray-700 lg:hidden">{{ $extras }}</span>
                                 <span class="text-sm tabular-nums"
                                       :class="otrosIngresos(l) > 0 ? 'text-gray-900' : 'text-gray-300'"
                                       x-text="otrosIngresos(l) > 0 ? m(otrosIngresos(l)) : '—'"></span>
                             </div>
+                            @endif
 
                             {{-- ── Descuentos ── --}}
                             <div class="mt-1 flex items-baseline justify-between gap-2 lg:col-span-2 lg:mt-0 lg:block lg:text-right">
@@ -369,8 +435,8 @@
                             <div x-show="abierto(i)" x-cloak :id="'detalle-'+i"
                                  class="mt-3 rounded-md border border-gray-200 bg-gray-50 p-3 lg:col-span-12">
 
-                                {{-- ── Período particular ── (vacaciones no pagan tiempo: no lo llevan) --}}
-                                @unless ($vacaciones)
+                                {{-- ── Período particular ── (vacaciones y aguinaldo no pagan tiempo: no lo llevan) --}}
+                                @unless ($sinSalario)
                                 <fieldset>
                                     <legend class="text-xs font-semibold uppercase tracking-wide text-gray-500">
                                         Período trabajado
@@ -412,16 +478,21 @@
                                 {{-- ── Extras y descuentos ── --}}
                                 <div class="mt-4">
                                     <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                                        Extras y descuentos {{ $deEsto }}
+                                        {{ $aguinaldo ? 'Descuentos' : 'Extras y descuentos' }} {{ $deEsto }}
                                     </p>
-                                    <p class="mt-1 text-xs text-gray-500">
-                                        Los extras empiezan vacíos cada vez, a propósito: uno que se copiara solo
-                                        terminaría pagándose dos veces. ISSS, AFP y renta los propone el sistema:
-                                        al cambiar el salario, se actualizan al guardar.
-                                    </p>
+                                    @unless ($aguinaldo)
+                                        <p class="mt-1 text-xs text-gray-500">
+                                            Los extras empiezan vacíos cada vez, a propósito: uno que se copiara solo
+                                            terminaría pagándose dos veces. ISSS, AFP y renta los propone el sistema:
+                                            al cambiar el salario, se actualizan al guardar.
+                                        </p>
+                                    @endunless
 
                                     <template x-for="(x, j) in l.conceptos" :key="j">
+                                        {{-- En el aguinaldo su ingreso va escondido, pero se envía: es el monto
+                                             del campo «Aguinaldo» de la fila. Un segundo ingreso sí se ve, para quitarlo. --}}
                                         <div class="mt-2 rounded-md border bg-white p-2"
+                                             @if ($aguinaldo) x-show="j !== aguinaldoDe(l)" @endif
                                              :class="x.tipo === 'ingreso' ? 'border-emerald-200' : 'border-rose-200'">
                                             <p class="text-xs font-semibold"
                                                :class="x.tipo === 'ingreso' ? 'text-emerald-800' : 'text-rose-800'"
@@ -530,9 +601,12 @@
                                     </template>
 
                                     <div class="mt-2 flex flex-wrap gap-2">
-                                        <button type="button" @click="addConcepto(i, 'ingreso')" class="{{ $boton }} border-emerald-300 text-emerald-800 hover:bg-emerald-50">
-                                            Agregar extra
-                                        </button>
+                                        {{-- En el aguinaldo va un solo monto: si la empresa da más, se sube ese. --}}
+                                        @unless ($aguinaldo)
+                                            <button type="button" @click="addConcepto(i, 'ingreso')" class="{{ $boton }} border-emerald-300 text-emerald-800 hover:bg-emerald-50">
+                                                Agregar extra
+                                            </button>
+                                        @endunless
                                         <button type="button" @click="addConcepto(i, 'descuento')" class="{{ $boton }} border-rose-300 text-rose-800 hover:bg-rose-50">
                                             Agregar descuento
                                         </button>
@@ -599,6 +673,19 @@
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-3">
+                    @if ($aguinaldo)
+                        <p class="text-xs text-gray-500">En el aguinaldo el sistema no descuenta ISSS, AFP ni renta.</p>
+                        {{-- «Guardar sin generar» envía el formulario (no es un enlace): lo que después se
+                             imprime ya está guardado. Va primero, así Enter en un campo guarda y no genera. --}}
+                        <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+                            <button type="submit" name="accion" value="guardar" class="{{ $boton }} w-full sm:w-auto">
+                                Guardar sin generar
+                            </button>
+                            <button type="submit" class="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700 sm:w-auto">
+                                Generar el aguinaldo
+                            </button>
+                        </div>
+                    @else
                     <p class="text-xs text-gray-500">
                         ISSS, AFP y renta son una propuesta que se puede corregir; no calcula aporte patronal
                         ni horas extra.
@@ -606,6 +693,7 @@
                     <button type="submit" class="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700 sm:w-auto">
                         {{ $vacaciones ? 'Generar el pago' : 'Generar la planilla' }}
                     </button>
+                    @endif
                 </div>
             </form>
 
