@@ -17,9 +17,9 @@ use Tests\TestCase;
 
 /**
  * Archivado de Listas de empaque de PRUEBA (no real): oculta del listado normal
- * sin borrar nada ni tocar la FEX vinculada. Caso real que motivó esto: la
- * Lista #8 es una copia de prueba APITEST vinculada a la FEX #143 (evidencia
- * real, aceptada por Hacienda) que debe permanecer intacta.
+ * sin borrar nada ni tocar la FEX vinculada. Caso real que motivó esto: una
+ * lista copiada para probar en APITEST, vinculada a una FEX de evidencia (real,
+ * aceptada por Hacienda) que debe permanecer intacta.
  */
 class ExportacionArchivadaTest extends TestCase
 {
@@ -49,7 +49,7 @@ class ExportacionArchivadaTest extends TestCase
         ], $override));
     }
 
-    /** DTE mínimo tipo FEX ya aceptado, como la #143 real. */
+    /** DTE mínimo tipo FEX ya aceptado, como la FEX de evidencia del caso real. */
     private function fexAceptada(): Dte
     {
         $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);

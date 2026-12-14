@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * HOTFIX CAT-013 — Ciudad Delgado y Cuscatancingo son SAN SALVADOR CENTRO, no ESTE.
  *
- * Hallazgo de producción (auditoría del DTE técnico 353, Súper Selectos Ciudad Delgado):
+ * Hallazgo de producción (auditoría de un DTE técnico a una sala de Ciudad Delgado):
  * Hacienda rechazó el CCF con «[receptor.direccion.distrito] VALOR NO ES PERMITIDO»
  * porque salió con el trío 06/22/19. Los catálogos oficiales dicen:
  *
@@ -35,13 +35,12 @@ use Illuminate\Support\Facades\DB;
  *   - Las otras agrupaciones de San Salvador (Norte 20, Oeste 21, Este 22, Sur 24) y sus
  *     distritos: la corrección está acotada por departamento Y por nombre de distrito.
  *   - `clientes` y `cliente_sucursales`: NINGUNA fila se reasigna, ni por nombre ni por
- *     ningún otro criterio. La sala productiva 173 («Súper Selectos Ciudad Delgado») ya
- *     apunta a las entidades correctas —`municipios` 23 y `distritos` 158, ambas de
- *     Ciudad Delgado—, así que corregir el CÓDIGO del catálogo referenciado la deja
- *     emitiendo 06/23/19 sin cambiar su identidad. Reasignar salas por LIKE de nombre
- *     sería adivinar.
+ *     ningún otro criterio. Una sala de Ciudad Delgado ya apunta a las entidades
+ *     correctas —el municipio y el distrito de Ciudad Delgado—, así que corregir el
+ *     CÓDIGO del catálogo referenciado la deja emitiendo 06/23/19 sin cambiar su
+ *     identidad. Reasignar salas por LIKE de nombre sería adivinar.
  *   - DTE históricos, su JSON, JWS, sellos, correlativos y estados: intactos. En
- *     particular el DTE 353 rechazado NO se modifica ni se retransmite; un documento ya
+ *     particular el DTE rechazado NO se modifica ni se retransmite; un documento ya
  *     sellado conserva el código con el que se selló y esta corrección aplica a lo que se
  *     emita de acá en adelante.
  *

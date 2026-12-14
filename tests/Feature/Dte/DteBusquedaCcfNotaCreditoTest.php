@@ -196,26 +196,26 @@ class DteBusquedaCcfNotaCreditoTest extends TestCase
     {
         $cliente = Cliente::factory()->contribuyente()->create([
             'nombre' => 'Súper Selectos, S.A. de C.V.',
-            'nombre_comercial' => 'Multiplaza',
+            'nombre_comercial' => 'Plaza Ejemplo',
         ]);
         $ccf = $this->ccf(1120, ['cliente_id' => $cliente->id]);
         $this->ccf(999);
 
         $this->assertSame([$ccf->id], $this->buscar('Selectos'));
-        $this->assertSame([$ccf->id], $this->buscar('Multiplaza'));
+        $this->assertSame([$ccf->id], $this->buscar('Plaza Ejemplo'));
     }
 
     public function test_busca_por_sala(): void
     {
         $cliente = Cliente::factory()->contribuyente()->create();
         $sala = ClienteSucursal::factory()->create([
-            'cliente_id' => $cliente->id, 'nombre' => 'Sala Metrocentro', 'codigo' => 'SM07',
+            'cliente_id' => $cliente->id, 'nombre' => 'Sala Paseo Ejemplo', 'codigo' => 'SP07',
         ]);
         $ccf = $this->ccf(1120, ['cliente_id' => $cliente->id, 'cliente_sucursal_id' => $sala->id]);
         $this->ccf(999);
 
-        $this->assertSame([$ccf->id], $this->buscar('Metrocentro'));
-        $this->assertSame([$ccf->id], $this->buscar('SM07'));
+        $this->assertSame([$ccf->id], $this->buscar('Paseo Ejemplo'));
+        $this->assertSame([$ccf->id], $this->buscar('SP07'));
     }
 
     public function test_busca_por_codigo_de_generacion_y_sello(): void

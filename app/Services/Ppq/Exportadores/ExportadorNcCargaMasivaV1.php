@@ -63,8 +63,8 @@ class ExportadorNcCargaMasivaV1 implements ExportadorNc
     ];
 
     /**
-     * Columnas que la plantilla trae formateadas como TEXTO (`@`). Sin eso, `0033` se
-     * guarda como 33 y el portal no encuentra la sala.
+     * Columnas que la plantilla trae formateadas como TEXTO (`@`). Sin eso, `0933` se
+     * guarda como 933 y el portal no encuentra la sala.
      */
     private const COLUMNAS_TEXTO = ['A', 'B', 'E', 'F'];
 
@@ -186,7 +186,7 @@ class ExportadorNcCargaMasivaV1 implements ExportadorNc
         /** @var DteAlbaran|null $albaran */
         $albaran = $nc->albaran;
 
-        // A–B · identidad del albarán. Texto, para no perder los ceros de `0033`.
+        // A–B · identidad del albarán. Texto, para no perder los ceros de `0933`.
         $this->texto($hoja, 'A', $fila, (string) $albaran?->sala_codigo);
         $this->texto($hoja, 'B', $fila, (string) $albaran?->numero);
 

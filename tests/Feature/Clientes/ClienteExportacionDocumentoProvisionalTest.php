@@ -30,10 +30,11 @@ use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 /**
- * Creación de los 4 Clientes DTE de exportación (Carolinas, Diamond Rocks, Solfi,
- * Distribuidora Ejemplo) y el bloqueo por documento provisional de Diamond
- * Rocks. Reproduce en la BD aislada de tests los mismos datos reales creados en
- * producción, para verificar el comportamiento sin tocar la BD real.
+ * Creación de 4 Clientes DTE de exportación (CLIENTE ALFA, CLIENTE BETA, CLIENTE
+ * GAMA y DISTRIBUIDORA DELTA) y el bloqueo por documento provisional de CLIENTE
+ * BETA. Usa datos de ejemplo con la misma forma que los de un cliente de
+ * exportación (ceros iniciales, guion, documento provisional), en la BD aislada
+ * de tests y sin tocar la BD real.
  */
 class ClienteExportacionDocumentoProvisionalTest extends TestCase
 {
@@ -88,69 +89,69 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
 
     public function test_crea_los_cuatro_clientes_sin_convertir_documentos_a_numeros(): void
     {
-        $carolinas = $this->crearCliente(['nombre' => 'IMPORTADOR NORTE LLC', 'num_documento' => '17169433']);
-        $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
-        $solfi = $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
-        $cuscatlan = $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);
+        $clienteAlfa = $this->crearCliente(['nombre' => 'IMPORTADOR NORTE LLC', 'num_documento' => '55524680']);
+        $clienteBeta = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
+        $clienteGama = $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
+        $distribuidoraDelta = $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);
 
-        $this->assertSame('17169433', $carolinas->fresh()->num_documento);
-        $this->assertSame('00000000000000', $diamond->fresh()->num_documento);
-        $this->assertSame('06145555552027', $solfi->fresh()->num_documento);
-        $this->assertSame('00000001-8', $cuscatlan->fresh()->num_documento);
-        $this->assertIsString($diamond->fresh()->num_documento);
+        $this->assertSame('55524680', $clienteAlfa->fresh()->num_documento);
+        $this->assertSame('00000000000000', $clienteBeta->fresh()->num_documento);
+        $this->assertSame('06145555552027', $clienteGama->fresh()->num_documento);
+        $this->assertSame('00000001-8', $distribuidoraDelta->fresh()->num_documento);
+        $this->assertIsString($clienteBeta->fresh()->num_documento);
     }
 
-    public function test_preserva_cero_inicial_de_solfi(): void
+    public function test_preserva_cero_inicial_de_cliente_gama(): void
     {
-        $solfi = $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
+        $clienteGama = $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
 
-        $this->assertSame('06145555552027', $solfi->fresh()->num_documento);
-        $this->assertStringStartsWith('0', $solfi->fresh()->num_documento);
-        $this->assertSame(14, strlen($solfi->fresh()->num_documento));
+        $this->assertSame('06145555552027', $clienteGama->fresh()->num_documento);
+        $this->assertStringStartsWith('0', $clienteGama->fresh()->num_documento);
+        $this->assertSame(14, strlen($clienteGama->fresh()->num_documento));
     }
 
-    public function test_preserva_cero_inicial_y_guion_de_cuscatlan(): void
+    public function test_preserva_cero_inicial_y_guion_de_distribuidora_delta(): void
     {
-        $cuscatlan = $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);
+        $distribuidoraDelta = $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);
 
-        $this->assertSame('00000001-8', $cuscatlan->fresh()->num_documento);
-        $this->assertStringStartsWith('0', $cuscatlan->fresh()->num_documento);
-        $this->assertStringContainsString('-', $cuscatlan->fresh()->num_documento);
+        $this->assertSame('00000001-8', $distribuidoraDelta->fresh()->num_documento);
+        $this->assertStringStartsWith('0', $distribuidoraDelta->fresh()->num_documento);
+        $this->assertStringContainsString('-', $distribuidoraDelta->fresh()->num_documento);
     }
 
     // ---------- 4-5: documento provisional ----------
 
-    public function test_diamond_queda_con_documento_provisional_exacto(): void
+    public function test_cliente_beta_queda_con_documento_provisional_exacto(): void
     {
-        $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => Cliente::DOCUMENTO_PROVISIONAL]);
+        $clienteBeta = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => Cliente::DOCUMENTO_PROVISIONAL]);
 
-        $this->assertSame('00000000000000', $diamond->num_documento);
-        $this->assertSame(Cliente::DOCUMENTO_PROVISIONAL, $diamond->num_documento);
+        $this->assertSame('00000000000000', $clienteBeta->num_documento);
+        $this->assertSame(Cliente::DOCUMENTO_PROVISIONAL, $clienteBeta->num_documento);
     }
 
-    public function test_tiene_documento_provisional_detecta_solo_diamond(): void
+    public function test_tiene_documento_provisional_detecta_solo_cliente_beta(): void
     {
-        $carolinas = $this->crearCliente(['nombre' => 'IMPORTADOR NORTE LLC', 'num_documento' => '17169433']);
-        $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
-        $solfi = $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
-        $cuscatlan = $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);
+        $clienteAlfa = $this->crearCliente(['nombre' => 'IMPORTADOR NORTE LLC', 'num_documento' => '55524680']);
+        $clienteBeta = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
+        $clienteGama = $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
+        $distribuidoraDelta = $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);
         // Un contribuyente nacional con NIT casualmente todo ceros no debe marcarse
         // (el chequeo exige tipo_cliente = exportación, no solo el valor).
         $contribuyenteCeros = Cliente::factory()->contribuyente()->create(['num_documento' => '00000000000000']);
 
-        $this->assertFalse($carolinas->tieneDocumentoProvisional());
-        $this->assertTrue($diamond->tieneDocumentoProvisional());
-        $this->assertFalse($solfi->tieneDocumentoProvisional());
-        $this->assertFalse($cuscatlan->tieneDocumentoProvisional());
+        $this->assertFalse($clienteAlfa->tieneDocumentoProvisional());
+        $this->assertTrue($clienteBeta->tieneDocumentoProvisional());
+        $this->assertFalse($clienteGama->tieneDocumentoProvisional());
+        $this->assertFalse($distribuidoraDelta->tieneDocumentoProvisional());
         $this->assertFalse($contribuyenteCeros->tieneDocumentoProvisional());
     }
 
     // ---------- 6-7: bloqueo de creación FEX y preflight ----------
 
-    public function test_crear_fex_para_diamond_queda_bloqueado(): void
+    public function test_crear_fex_para_cliente_beta_queda_bloqueado(): void
     {
-        $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
-        $expo = ExportacionCliente::create(['nombre' => 'IMPORTADOR ESTE INC.', 'cliente_id' => $diamond->id, 'activo' => true]);
+        $clienteBeta = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
+        $expo = ExportacionCliente::create(['nombre' => 'IMPORTADOR ESTE INC.', 'cliente_id' => $clienteBeta->id, 'activo' => true]);
         $lista = Exportacion::create([
             'exportacion_cliente_id' => $expo->id, 'cliente_nombre' => $expo->nombre,
             'exportador_nombre' => 'Dulces La Negrita', 'fecha' => '2026-07-17', 'estado' => 'aprobada',
@@ -166,16 +167,16 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
         app(CrearFexDesdeExportacionService::class)->crear($lista);
     }
 
-    public function test_preflight_fex_para_diamond_queda_bloqueado(): void
+    public function test_preflight_fex_para_cliente_beta_queda_bloqueado(): void
     {
         $empresa = Empresa::create(['razon_social' => 'Dulces La Negrita', 'ambiente' => '00', 'activo' => true]);
         $estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Casa Matriz', 'activo' => true]);
         $pv = PuntoVenta::create(['establecimiento_id' => $estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
-        $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
+        $clienteBeta = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
 
         $dte = app(DteBorradorService::class)->crearBorrador([
             'tipo_dte' => TipoDte::FacturaExportacion,
-            'cliente_id' => $diamond->id,
+            'cliente_id' => $clienteBeta->id,
             'establecimiento_id' => $estab->id,
             'punto_venta_id' => $pv->id,
             'tipo_item_expor' => 1, 'recinto_fiscal' => '01', 'tipo_regimen' => 'EX-1', 'regimen' => '1000.000', 'cod_incoterms' => '09',
@@ -196,8 +197,8 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
         $pv = PuntoVenta::create(['establecimiento_id' => $estab->id, 'codigo' => 'P001', 'nombre' => 'Caja 1', 'activo' => true]);
         Correlativo::create(['tipo_dte' => '11', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);
 
-        $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
-        $expo = ExportacionCliente::create(['nombre' => 'IMPORTADOR ESTE INC.', 'cliente_id' => $diamond->id, 'activo' => true]);
+        $clienteBeta = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
+        $expo = ExportacionCliente::create(['nombre' => 'IMPORTADOR ESTE INC.', 'cliente_id' => $clienteBeta->id, 'activo' => true]);
         $lista = Exportacion::create([
             'exportacion_cliente_id' => $expo->id, 'cliente_nombre' => $expo->nombre,
             'exportador_nombre' => 'Dulces La Negrita', 'fecha' => '2026-07-17', 'estado' => 'aprobada',
@@ -209,28 +210,28 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
             'peso_neto_caja_kg' => 12, 'peso_bruto_caja_kg' => 13, 'peso_neto_caja_lb' => 26, 'peso_bruto_caja_lb' => 28,
         ]);
 
-        $diamond->update(['num_documento' => '99887766']);
+        $clienteBeta->update(['num_documento' => '99887766']);
 
-        $this->assertFalse($diamond->fresh()->tieneDocumentoProvisional());
+        $this->assertFalse($clienteBeta->fresh()->tieneDocumentoProvisional());
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista->fresh());
         $this->assertNotNull($dte->id);
     }
 
     // ---------- 9-11: validación de cliente para los otros tres ----------
 
-    public function test_carolinas_pasa_la_validacion_de_cliente(): void
+    public function test_cliente_alfa_pasa_la_validacion_de_cliente(): void
     {
-        $this->validaClienteHttp('IMPORTADOR NORTE LLC', '17169433', 'cliente.exportacion1@ejemplo.test', '100 Main St. Springfield, MD 20000 EEUU');
+        $this->validaClienteHttp('IMPORTADOR NORTE LLC', '55524680', 'cliente.exportacion1@ejemplo.test', '100 Main St. Springfield, MD 20000 EEUU');
     }
 
-    public function test_solfi_pasa_la_validacion_de_cliente(): void
+    public function test_cliente_gama_pasa_la_validacion_de_cliente(): void
     {
-        $this->validaClienteHttp('PROVEEDOR ALFA INC.', '06145555552027', 'facturacion@proveedor-ejemplo.test', '2121 YATES AVE. COMMERCE, CA 90040');
+        $this->validaClienteHttp('PROVEEDOR ALFA INC.', '06145555552027', 'facturacion@proveedor-ejemplo.test', '2100 Sample Ave. Springfield, CA 90000');
     }
 
-    public function test_distribuidora_cuscatlan_pasa_la_validacion_de_cliente(): void
+    public function test_distribuidora_delta_pasa_la_validacion_de_cliente(): void
     {
-        $this->validaClienteHttp('Distribuidora Ejemplo Inc.', '00000001-8', 'importador2@ejemplo.test', '6403 - C Ammendale Rd, Beltsville MD 20705');
+        $this->validaClienteHttp('Distribuidora Ejemplo Inc.', '00000001-8', 'importador2@ejemplo.test', '500 - C Test Rd, Springfield MD 20000');
     }
 
     private function validaClienteHttp(string $nombre, string $numDocumento, string $correo, string $direccion): void
@@ -260,25 +261,25 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
 
     public function test_los_cuatro_quedan_vinculados_correctamente(): void
     {
-        $carolinas = $this->crearCliente(['nombre' => 'IMPORTADOR NORTE LLC', 'num_documento' => '17169433']);
-        $diamond = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
-        $solfi = $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
-        $cuscatlan = $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);
+        $clienteAlfa = $this->crearCliente(['nombre' => 'IMPORTADOR NORTE LLC', 'num_documento' => '55524680']);
+        $clienteBeta = $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
+        $clienteGama = $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
+        $distribuidoraDelta = $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);
 
-        $expoCarolinas = ExportacionCliente::create(['nombre' => 'IMPORTADOR NORTE LLC', 'activo' => true]);
-        $expoDiamond = ExportacionCliente::create(['nombre' => 'IMPORTADOR ESTE INC.', 'activo' => true]);
-        $expoSolfi = ExportacionCliente::create(['nombre' => 'PROVEEDOR ALFA INC', 'activo' => true]);
-        $expoCuscatlan = ExportacionCliente::create(['nombre' => 'Distribuidora Ejemplo Inc.', 'activo' => true]);
+        $expoClienteAlfa = ExportacionCliente::create(['nombre' => 'IMPORTADOR NORTE LLC', 'activo' => true]);
+        $expoClienteBeta = ExportacionCliente::create(['nombre' => 'IMPORTADOR ESTE INC.', 'activo' => true]);
+        $expoClienteGama = ExportacionCliente::create(['nombre' => 'PROVEEDOR ALFA INC', 'activo' => true]);
+        $expoDistribuidoraDelta = ExportacionCliente::create(['nombre' => 'Distribuidora Ejemplo Inc.', 'activo' => true]);
 
-        $expoCarolinas->update(['cliente_id' => $carolinas->id]);
-        $expoDiamond->update(['cliente_id' => $diamond->id]);
-        $expoSolfi->update(['cliente_id' => $solfi->id]);
-        $expoCuscatlan->update(['cliente_id' => $cuscatlan->id]);
+        $expoClienteAlfa->update(['cliente_id' => $clienteAlfa->id]);
+        $expoClienteBeta->update(['cliente_id' => $clienteBeta->id]);
+        $expoClienteGama->update(['cliente_id' => $clienteGama->id]);
+        $expoDistribuidoraDelta->update(['cliente_id' => $distribuidoraDelta->id]);
 
-        $this->assertTrue($expoCarolinas->fresh()->cliente->is($carolinas));
-        $this->assertTrue($expoDiamond->fresh()->cliente->is($diamond));
-        $this->assertTrue($expoSolfi->fresh()->cliente->is($solfi));
-        $this->assertTrue($expoCuscatlan->fresh()->cliente->is($cuscatlan));
+        $this->assertTrue($expoClienteAlfa->fresh()->cliente->is($clienteAlfa));
+        $this->assertTrue($expoClienteBeta->fresh()->cliente->is($clienteBeta));
+        $this->assertTrue($expoClienteGama->fresh()->cliente->is($clienteGama));
+        $this->assertTrue($expoDistribuidoraDelta->fresh()->cliente->is($distribuidoraDelta));
     }
 
     // ---------- 13: sin duplicados (unicidad por documento+tipo) ----------
@@ -312,7 +313,7 @@ class ClienteExportacionDocumentoProvisionalTest extends TestCase
         $antesCorrelativos = Correlativo::count();
         $antesEnvios = DteEnvio::count();
 
-        $this->crearCliente(['nombre' => 'IMPORTADOR NORTE LLC', 'num_documento' => '17169433']);
+        $this->crearCliente(['nombre' => 'IMPORTADOR NORTE LLC', 'num_documento' => '55524680']);
         $this->crearCliente(['nombre' => 'IMPORTADOR ESTE INC.', 'num_documento' => '00000000000000']);
         $this->crearCliente(['nombre' => 'PROVEEDOR ALFA INC.', 'num_documento' => '06145555552027']);
         $this->crearCliente(['nombre' => 'Distribuidora Ejemplo Inc.', 'num_documento' => '00000001-8']);

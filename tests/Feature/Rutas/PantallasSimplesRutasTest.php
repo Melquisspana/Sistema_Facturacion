@@ -174,7 +174,7 @@ class PantallasSimplesRutasTest extends TestCase
         $ruta = Ruta::create(['nombre' => 'Puerto', 'frecuencia_objetivo_dias' => 12]);
         $ruta->coberturas()->create(['distrito_id' => $distrito->id]);
         Cliente::factory()->create()->sucursales()->create([
-            'nombre' => 'Súper Selectos Puerto', 'departamento_id' => $departamento->id, 'distrito_id' => $distrito->id,
+            'nombre' => 'Sala de prueba Puerto', 'departamento_id' => $departamento->id, 'distrito_id' => $distrito->id,
         ]);
         $this->actingAs($this->usuario('facturacion'))
             ->get(route('rutas.rutas.index'))

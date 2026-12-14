@@ -83,7 +83,7 @@ class PorEntregarTest extends TestCase
             'sello_recepcion' => '2026'.strtoupper(Str::random(36)), 'fecha_procesamiento_mh' => now(),
             'cliente_id' => $sala->cliente_id, 'cliente_sucursal_id' => $sala->id,
             'numero_control' => 'DTE-03-M001P002-'.str_pad((string) $n, 15, '0', STR_PAD_LEFT),
-            'numero_orden_compra' => '26060232'.str_pad((string) $n, 5, '0', STR_PAD_LEFT),
+            'numero_orden_compra' => '26060932'.str_pad((string) $n, 5, '0', STR_PAD_LEFT),
             'fecha_emision' => $fecha, 'hora_emision' => '07:00:00', 'total_pagar' => 100.25,
         ]);
     }
@@ -134,7 +134,7 @@ class PorEntregarTest extends TestCase
         $invalidado = $this->ccf('Antiguo', extra: ['estado' => 'invalidado']);
         $viejo = $this->ccf('Antiguo', '2026-09-21');
         $conAlbaran = $this->ccf('Antiguo');
-        PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/6715', 'numero_orden_compra' => $conAlbaran->numero_orden_compra,
+        PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9715', 'numero_orden_compra' => $conAlbaran->numero_orden_compra,
             'monto_albaran' => 100.25, 'fecha_albaran' => '2026-11-06', 'origen' => 'gmail']);
         $entregado = $this->ccf('Antiguo');
         $vieja = $this->salidaFormal('Antiguo', PersonalRuta::create(['nombre' => 'Ana Inventada']), fecha: '2026-11-05');
@@ -157,13 +157,13 @@ class PorEntregarTest extends TestCase
         // La devolución (AC04) queda vinculada al CCF por `dte_id`; la entrega (AC01) llega
         // por la orden de compra. El AC01 prueba la entrega: el CCF ya no está por entregar.
         $conDevolucion = $this->ccf('Antiguo');
-        PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/6715', 'numero_orden_compra' => $conDevolucion->numero_orden_compra,
+        PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9715', 'numero_orden_compra' => $conDevolucion->numero_orden_compra,
             'monto_albaran' => 100.25, 'fecha_albaran' => '2026-11-04', 'origen' => 'gmail']);
-        PpqAlbaran::create(['numero_albaran' => 'AC04/0232/00/3209', 'numero_orden_compra' => $conDevolucion->numero_orden_compra,
+        PpqAlbaran::create(['numero_albaran' => 'AC04/0932/00/9209', 'numero_orden_compra' => $conDevolucion->numero_orden_compra,
             'dte_id' => $conDevolucion->id, 'monto_albaran' => 6.24, 'fecha_albaran' => '2026-11-05', 'origen' => 'gmail']);
         // Solo la devolución, sin AC01: un albarán de crédito no prueba ninguna entrega.
         $soloDevolucion = $this->ccf('Antiguo');
-        PpqAlbaran::create(['numero_albaran' => 'AC04/0232/00/3210', 'numero_orden_compra' => $soloDevolucion->numero_orden_compra,
+        PpqAlbaran::create(['numero_albaran' => 'AC04/0932/00/9210', 'numero_orden_compra' => $soloDevolucion->numero_orden_compra,
             'dte_id' => $soloDevolucion->id, 'monto_albaran' => 6.24, 'fecha_albaran' => '2026-11-05', 'origen' => 'gmail']);
         $sinAlbaran = $this->ccf('Antiguo');
 
@@ -177,7 +177,7 @@ class PorEntregarTest extends TestCase
     {
         // El AC01 llegó sin orden de compra y Seguimiento (Cobros) lo vinculó al CCF.
         $vinculado = $this->ccf('Antiguo');
-        $entrega = PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/6716', 'monto_albaran' => 100.25,
+        $entrega = PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9716', 'monto_albaran' => 100.25,
             'fecha_albaran' => '2026-11-04', 'origen' => 'gmail']);
         $sinAlbaran = $this->ccf('Antiguo');
         foreach ([$vinculado, $sinAlbaran] as $ccf) {
@@ -198,8 +198,8 @@ class PorEntregarTest extends TestCase
         $enLoteBorrado = $this->ccf('Antiguo');
         $lote = PpqLote::create(['referencia' => 'PPQ-PRUEBA', 'fecha' => '2026-11-06', 'estado' => 'listo']);
         $borrado = PpqLote::create(['referencia' => 'PPQ-BORRADO', 'fecha' => '2026-11-06', 'estado' => 'listo']);
-        foreach ([[$lote, $enPpq, '6717'], [$borrado, $enLoteBorrado, '6718']] as [$delLote, $ccf, $numero]) {
-            $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/'.$numero, 'monto_albaran' => 100.25,
+        foreach ([[$lote, $enPpq, '9717'], [$borrado, $enLoteBorrado, '9718']] as [$delLote, $ccf, $numero]) {
+            $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/'.$numero, 'monto_albaran' => 100.25,
                 'fecha_albaran' => '2026-11-04', 'origen' => 'gmail']);
             $delLote->items()->create(['dte_id' => $ccf->id, 'origen' => 'local', 'numero_control' => $ccf->numero_control,
                 'tipo_dte' => '03', 'ppq_albaran_id' => $albaran->id, 'sin_albaran' => false,
@@ -214,7 +214,7 @@ class PorEntregarTest extends TestCase
     public function test_el_mismo_albaran_por_varios_caminos_cuenta_una_sola_vez(): void
     {
         $ccf = $this->ccf('Antiguo');
-        $entrega = PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/6719', 'numero_orden_compra' => $ccf->numero_orden_compra,
+        $entrega = PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9719', 'numero_orden_compra' => $ccf->numero_orden_compra,
             'dte_id' => $ccf->id, 'monto_albaran' => 100.25, 'fecha_albaran' => '2026-11-04', 'origen' => 'gmail']);
         CobroDocumento::create(['cliente_id' => $ccf->cliente_id, 'dte_id' => $ccf->id, 'tipo_dte' => '03',
             'numero_control' => $ccf->numero_control, 'fecha_emision' => '2026-11-06', 'monto' => '100.25', 'ppq_albaran_id' => $entrega->id]);
@@ -239,7 +239,7 @@ class PorEntregarTest extends TestCase
         // El AC01 está vinculado al CCF A y, por error, alguien lo eligió en el renglón PPQ del B.
         $a = $this->ccf('Antiguo');
         $b = $this->ccf('Antiguo');
-        $entrega = PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/6720', 'numero_orden_compra' => $a->numero_orden_compra,
+        $entrega = PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9720', 'numero_orden_compra' => $a->numero_orden_compra,
             'dte_id' => $a->id, 'monto_albaran' => 100.25, 'fecha_albaran' => '2026-11-04', 'origen' => 'gmail']);
         PpqLote::create(['referencia' => 'PPQ-PRUEBA', 'fecha' => '2026-11-06', 'estado' => 'listo'])->items()->create([
             'dte_id' => $b->id, 'origen' => 'local', 'numero_control' => $b->numero_control, 'tipo_dte' => '03',

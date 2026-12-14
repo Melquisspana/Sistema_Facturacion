@@ -283,7 +283,7 @@ class CoherenciaMunicipioDistritoTest extends TestCase
 
         $this->actingAs($this->admin())
             ->post(route('clientes.sucursales.store', $cliente), [
-                'nombre' => 'Súper Selectos Ilobasco',
+                'nombre' => 'Sala de prueba Ilobasco',
                 'departamento_id' => $ilobasco->departamento_id,
                 'municipio_id' => $cabanasOeste->id,
                 'distrito_id' => $ilobasco->id,
@@ -293,7 +293,7 @@ class CoherenciaMunicipioDistritoTest extends TestCase
             ->assertRedirect(route('clientes.show', $cliente));
 
         $this->assertDatabaseHas('cliente_sucursales', [
-            'nombre' => 'Súper Selectos Ilobasco',
+            'nombre' => 'Sala de prueba Ilobasco',
             'municipio_id' => $cabanasOeste->id,
             'distrito_id' => $ilobasco->id,
         ]);

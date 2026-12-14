@@ -124,15 +124,15 @@ class ClienteSucursalEliminarTest extends TestCase
                 return fn () => $entrega->fresh()->sala;
             case 'albaran':
                 $albaran = PpqAlbaran::create([
-                    'numero_albaran' => 'AC01/0017/00/7001', 'tipo_codigo' => 'AC01', 'fecha_albaran' => '2026-11-08',
-                    'monto_albaran' => '25.00', 'numero_orden_compra' => '26110017000001', 'sala_codigo' => '0017',
+                    'numero_albaran' => 'AC01/0917/00/9001', 'tipo_codigo' => 'AC01', 'fecha_albaran' => '2026-11-08',
+                    'monto_albaran' => '25.00', 'numero_orden_compra' => '26110917000001', 'sala_codigo' => '0917',
                     'cliente_sucursal_id' => $sala,
                 ]);
 
                 return fn () => $albaran->fresh()->clienteSucursal;
             case 'orden':
                 $orden = OrdenCompraRecibida::create([
-                    'numero' => '26110017000002', 'sala_codigo' => '0017', 'cliente_sucursal_id' => $sala,
+                    'numero' => '26110917000002', 'sala_codigo' => '0917', 'cliente_sucursal_id' => $sala,
                     'pdf_path' => 'ordenes/prueba.pdf', 'pdf_hash' => str_repeat('a', 64),
                     'gmail_message_id' => 'mensaje-de-prueba', 'estado' => 'recibida',
                 ]);

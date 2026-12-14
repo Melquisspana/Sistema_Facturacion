@@ -110,7 +110,7 @@ class PorEntregarViajeTest extends TestCase
             'sello_recepcion' => '2026'.strtoupper(Str::random(36)), 'fecha_procesamiento_mh' => now(),
             'cliente_id' => ($cliente ?? $this->cliente)->id, 'cliente_sucursal_id' => $sala->id,
             'numero_control' => 'DTE-03-M001P002-'.str_pad((string) $n, 15, '0', STR_PAD_LEFT),
-            'numero_orden_compra' => '26110232'.str_pad((string) $n, 5, '0', STR_PAD_LEFT),
+            'numero_orden_compra' => '26110932'.str_pad((string) $n, 5, '0', STR_PAD_LEFT),
             'fecha_emision' => now()->toDateString(), 'hora_emision' => '07:00:00', 'total_pagar' => $total,
         ]);
     }
@@ -710,7 +710,7 @@ class PorEntregarViajeTest extends TestCase
         $this->assertSame(EstadoSalidaRuta::EnCurso, $viaje->refresh()->estado, 'Sin entregar ni albarán: abierto.');
 
         // Nadie la marcó, pero llegó el albarán de entrega del supermercado.
-        PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/6715', 'numero_orden_compra' => $dte->numero_orden_compra,
+        PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9715', 'numero_orden_compra' => $dte->numero_orden_compra,
             'monto_albaran' => 100.25, 'fecha_albaran' => '2026-11-11', 'origen' => 'gmail']);
         $this->travelTo('2026-11-12 04:00:00');
         $this->artisan('rutas:finalizar-automaticas')->assertSuccessful();

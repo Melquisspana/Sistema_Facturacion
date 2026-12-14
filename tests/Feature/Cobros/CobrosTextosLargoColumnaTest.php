@@ -80,11 +80,11 @@ class CobrosTextosLargoColumnaTest extends TestCase
     {
         $documento = $this->documento(Cliente::factory()->create());
         $albaran = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0099/00/7131',
+            'numero_albaran' => 'AC01/0989/00/9131',
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-08-26',
             'monto_albaran' => '130.00',
-            'sala_codigo' => '0099',
+            'sala_codigo' => '0989',
         ]);
 
         app(VinculadorAlbaranes::class)->vincularAMano(

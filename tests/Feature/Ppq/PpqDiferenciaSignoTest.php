@@ -29,7 +29,7 @@ class PpqDiferenciaSignoTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const OC = '26050230002658';
+    private const OC = '26050930902658';
 
     protected function setUp(): void
     {
@@ -74,8 +74,8 @@ class PpqDiferenciaSignoTest extends TestCase
     private function loteMixto(): PpqLote
     {
         $lote = $this->lote();
-        $this->item($lote, '03', 1, 100.00, 90.00, 'AC01/0230/00/1');
-        $this->item($lote, '05', 2, 20.00, 18.50, 'AC04/0230/00/2');
+        $this->item($lote, '03', 1, 100.00, 90.00, 'AC01/0930/00/1');
+        $this->item($lote, '05', 2, 20.00, 18.50, 'AC04/0930/00/2');
 
         return $lote->fresh();
     }

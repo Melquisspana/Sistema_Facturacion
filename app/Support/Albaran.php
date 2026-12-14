@@ -69,13 +69,13 @@ class Albaran
     }
 
     /**
-     * Extrae SOLO el número de albarán en formato limpio (ej. "AC01/0236/00/6359").
+     * Extrae SOLO el número de albarán en formato limpio (ej. "AC01/0936/00/9359").
      *
      * Acepta VARIAS fuentes (asunto, número del PDF, snippet) y devuelve la primera
      * que contenga el código canónico de Calleja: prefijo + 3 grupos numéricos,
      * tolerando espacios alrededor de las barras y descartando un 4º grupo (el año):
-     *   "Albarán AC01/0236 /00 /6359 - TITULAR DE EJEMPLO…"  -> "AC01/0236/00/6359"
-     *   "AC01/0236/00/6359/26"                 -> "AC01/0236/00/6359"
+     *   "Albarán AC01/0936 /00 /9359 - TITULAR DE EJEMPLO…"  -> "AC01/0936/00/9359"
+     *   "AC01/0936/00/9359/26"                 -> "AC01/0936/00/9359"
      * Si ninguna fuente trae el código, devuelve la primera no vacía recortada.
      */
     public static function numeroLimpio(?string ...$fuentes): ?string
@@ -102,7 +102,7 @@ class Albaran
 
     /**
      * Deriva el código de sala (4 dígitos) del 2º segmento del número de albarán de
-     * Calleja: "AC01/0236/00/6359" -> "0236". Null si no tiene ese formato. Sirve de
+     * Calleja: "AC01/0936/00/9359" -> "0936". Null si no tiene ese formato. Sirve de
      * respaldo cuando la OC no se pudo parsear del PDF.
      */
     public static function salaDesdeNumero(?string $numero): ?string

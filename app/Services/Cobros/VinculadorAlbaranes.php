@@ -248,7 +248,7 @@ class VinculadorAlbaranes
             ->where(fn ($q) => $q->whereNull('dte_id')->orWhere('dte_id', $documento->dte_id ?? 0))
             ->where(fn ($q) => $q->whereNull('cliente_sucursal_id')
                 ->orWhereHas('clienteSucursal', fn ($s) => $s->where('cliente_id', $documento->cliente_id)))
-            // La sala puede venir en su columna o solo en el número (AC01/0218/00/5633).
+            // La sala puede venir en su columna o solo en el número (AC01/0918/00/9633).
             ->where(fn ($q) => $q->whereIn('sala_codigo', array_unique([$sala, ltrim($sala, '0')]))
                 ->orWhereNull('sala_codigo')->orWhere('sala_codigo', ''))
             ->whereRaw("LENGTH(REPLACE(REPLACE(numero_orden_compra, '-', ''), ' ', '')) = ?", [strlen($oc)])

@@ -298,7 +298,7 @@ class ClientesRutasTest extends TestCase
         $antesDelControl = $this->ccf($this->salaNorte, '2026-09-20');
         $viejo = $this->ccf($this->salaSur, '2026-10-10');
         $reciente = $this->ccf($this->salaSur, '2026-11-20', extra: ['numero_orden_compra' => '43010000123456']);
-        PpqAlbaran::create(['numero_albaran' => 'AC01/0232/00/6716', 'monto_albaran' => 123.45, 'fecha_albaran' => '2026-11-22',
+        PpqAlbaran::create(['numero_albaran' => 'AC01/0932/00/9716', 'monto_albaran' => 123.45, 'fecha_albaran' => '2026-11-22',
             'origen' => 'gmail', 'numero_orden_compra' => '43010000123456']);
         $porEntregar = $this->ccf($this->salaNorte, '2026-11-25', extra: ['numero_orden_compra' => '43010000999999']);
         $this->assertSame([$porEntregar->id], app(EntregasCcf::class)->porEntregar()->pluck('id')->all());

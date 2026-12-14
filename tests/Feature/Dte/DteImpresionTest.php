@@ -168,7 +168,7 @@ class DteImpresionTest extends TestCase
         $olocuilta = Distrito::where('nombre', 'Olocuilta')->firstOrFail();
         $sucursal = ClienteSucursal::create([
             'cliente_id' => $cliente->id,
-            'nombre' => 'Súper Selectos Olocuilta',
+            'nombre' => 'Sala de prueba Centro',
             'departamento_id' => $olocuilta->departamento_id,
             // El receptor del CCF toma el municipio (CAT-013) de la sala: sin él, el
             // JSON saldría con el campo vacío. La etiqueta impresa sigue viniendo del
@@ -177,7 +177,7 @@ class DteImpresionTest extends TestCase
                 ->where('nombre', 'Olocuilta')->firstOrFail()->id,
             'distrito_id' => $olocuilta->id,
             // El receptor del JSON usa la sala: el schema exige complemento no vacío.
-            'direccion' => 'Km 30 Carretera a Olocuilta',
+            'direccion' => 'Km 1 Calle de prueba',
             'activo' => true,
         ]);
 

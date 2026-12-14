@@ -36,7 +36,7 @@ final class EmpaqueExportacion
         if ($clave !== null) {
             $nombre = self::PREDEFINIDOS[$clave]['etiqueta'];
         } elseif (preg_match('/polipropileno\s+(\d+)\s*x\s*(\d+)/i', (string) $unidad, $m) === 1) {
-            // Otra bolsa AxB (p. ej. la 12x10 de Diamond) se lee igual que las de siempre.
+            // Otra bolsa AxB (p. ej. la 12x10 de un cliente) se lee igual que las de siempre.
             $nombre = "Caja {$m[1]}×{$m[2]}";
         } else {
             $nombre = trim((string) $unidad) ?: 'Caja';

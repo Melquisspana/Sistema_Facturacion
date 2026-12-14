@@ -31,7 +31,7 @@ class CobrosCcfInvalidadoTest extends TestCase
     use PreparaEmisorDte;
     use RefreshDatabase;
 
-    private const OC = '26090017003927';
+    private const OC = '26090917003927';
 
     private Cliente $cliente;
 
@@ -64,22 +64,22 @@ class CobrosCcfInvalidadoTest extends TestCase
             'codigo_generacion' => strtoupper((string) Str::uuid()),
             'sello_recepcion' => '2026SELLOREAL'.Str::random(8),
             'fecha_procesamiento_mh' => now(), 'numero_orden_compra' => $oc,
-            'fecha_emision' => '2026-09-18', 'hora_emision' => '08:00:00', 'total_pagar' => '123.74',
+            'fecha_emision' => '2026-09-18', 'hora_emision' => '08:00:00', 'total_pagar' => '118.46',
         ]);
 
         return CobroDocumento::create([
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value,
             'dte_id' => $dte->id, 'tipo_dte' => '03', 'numero_control' => $dte->numero_control,
-            'fecha_emision' => '2026-09-18', 'monto' => '123.74',
+            'fecha_emision' => '2026-09-18', 'monto' => '118.46',
         ]);
     }
 
-    private function albaran(int $numero = 5131, string $oc = self::OC): PpqAlbaran
+    private function albaran(int $numero = 9131, string $oc = self::OC): PpqAlbaran
     {
         return PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0017/00/'.$numero, 'tipo_codigo' => 'AC01',
-            'fecha_albaran' => '2026-09-17', 'monto_albaran' => '123.74',
-            'numero_orden_compra' => $oc, 'sala_codigo' => '0017',
+            'numero_albaran' => 'AC01/0917/00/'.$numero, 'tipo_codigo' => 'AC01',
+            'fecha_albaran' => '2026-09-17', 'monto_albaran' => '118.46',
+            'numero_orden_compra' => $oc, 'sala_codigo' => '0917',
         ]);
     }
 
@@ -162,13 +162,13 @@ class CobrosCcfInvalidadoTest extends TestCase
         $this->asignar($invalidado, $albaran);
         $protegidos = [];
         foreach ([EstadoPresentacionCobro::Preparada, EstadoPresentacionCobro::Presentada, EstadoPresentacionCobro::Recibida] as $i => $estado) {
-            $doc = $this->documento(300 + $i, true, '2609001700400'.$i);
-            $this->asignar($doc, $this->albaran(6000 + $i, '2609001700400'.$i));
+            $doc = $this->documento(300 + $i, true, '2609091700400'.$i);
+            $this->asignar($doc, $this->albaran(6000 + $i, '2609091700400'.$i));
             $doc->update(['presentacion_estado' => $estado]);
             $protegidos[] = $doc;
         }
-        $pagado = $this->documento(400, true, '26090017005000');
-        $this->asignar($pagado, $this->albaran(7000, '26090017005000'));
+        $pagado = $this->documento(400, true, '26090917005000');
+        $this->asignar($pagado, $this->albaran(7000, '26090917005000'));
         $pagado->forceFill(['pago_estado' => EstadoPagoCobro::Parcial, 'monto_pagado' => '10.00'])->save();
         $protegidos[] = $pagado;
         $antes = array_map(fn ($doc) => $doc->refresh()->getRawOriginal(), $protegidos);
@@ -267,7 +267,7 @@ class CobrosCcfInvalidadoTest extends TestCase
     {
         $doc = CobroDocumento::create([
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Externo->value,
-            'tipo_dte' => '03', 'numero_control' => 'CCF-MANUAL-1', 'monto' => '123.74',
+            'tipo_dte' => '03', 'numero_control' => 'CCF-MANUAL-1', 'monto' => '118.46',
         ]);
         $this->assertFalse($doc->estaInvalidado());
         $this->assertFalse(CobroDocumento::invalidados()->whereKey($doc->id)->exists());

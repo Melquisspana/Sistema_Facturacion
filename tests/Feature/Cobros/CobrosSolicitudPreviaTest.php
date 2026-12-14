@@ -74,7 +74,7 @@ class CobrosSolicitudPreviaTest extends TestCase
     }
 
     /** CCF listo con su albarán; `$emision` fija el orden por antigüedad. */
-    private function listo(Cliente $cliente, string $emision, string $sala = '0017', string $fechaAlbaran = '2026-08-17', string $monto = '123.74'): CobroDocumento
+    private function listo(Cliente $cliente, string $emision, string $sala = '0917', string $fechaAlbaran = '2026-08-17', string $monto = '118.46'): CobroDocumento
     {
         $this->n++;
         $numero = 'DTE-03-M001P002-'.str_pad((string) $this->n, 15, '0', STR_PAD_LEFT);
@@ -93,7 +93,7 @@ class CobrosSolicitudPreviaTest extends TestCase
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => $fechaAlbaran,
             'monto_albaran' => $monto,
-            'numero_orden_compra' => '2609001700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
+            'numero_orden_compra' => '2609091700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
             'sala_codigo' => $sala,
         ]);
         $documento->forceFill([
@@ -152,9 +152,9 @@ class CobrosSolicitudPreviaTest extends TestCase
         $cliente = $this->cliente();
         $usuario = $this->usuario();
         // Se crean desordenados: el archivo va de la más antigua a la más reciente.
-        $reciente = $this->listo($cliente, '2026-09-10', '0207', '2026-09-09', '10.10');
-        $antigua = $this->listo($cliente, '2026-08-01', '0017', '2026-07-31', '20.25');
-        $media = $this->listo($cliente, '2026-08-20', '0104', '2026-08-19', '30.00');
+        $reciente = $this->listo($cliente, '2026-09-10', '0907', '2026-09-09', '10.10');
+        $antigua = $this->listo($cliente, '2026-08-01', '0917', '2026-07-31', '20.25');
+        $media = $this->listo($cliente, '2026-08-20', '0904', '2026-08-19', '30.00');
 
         $previa = $this->previa($cliente, [$reciente->id, $antigua->id, $media->id], $usuario)->assertOk();
 
@@ -171,7 +171,7 @@ class CobrosSolicitudPreviaTest extends TestCase
 
         $filas = $previa->viewData('filas');
         $this->assertSame([$antigua->id, $media->id, $reciente->id], array_map(fn ($f) => $f['documento']->id, $filas));
-        $this->assertSame(['0017', '5002', 26, 7, 'AC01'], ExportadorSolicitudCargaMasivaV1::celdas($filas[0]['datos']));
+        $this->assertSame(['0917', '5002', 26, 7, 'AC01'], ExportadorSolicitudCargaMasivaV1::celdas($filas[0]['datos']));
 
         $html = $previa->getContent();
         $this->assertLessThan(strpos($html, $media->numero_control), strpos($html, $antigua->numero_control));
@@ -267,7 +267,7 @@ class CobrosSolicitudPreviaTest extends TestCase
     {
         $cliente = $this->cliente();
         $usuario = $this->usuario();
-        $documento = $this->listo($cliente, '2026-08-01', '0017');
+        $documento = $this->listo($cliente, '2026-08-01', '0917');
 
         $token = $this->previa($cliente, [$documento->id], $usuario)->assertOk()->viewData('token');
         // Sigue elegible, pero su renglón ya no sería el que se mostró.

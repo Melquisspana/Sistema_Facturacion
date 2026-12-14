@@ -12,7 +12,7 @@ use Illuminate\Support\Collection;
 
 /**
  * Albaranes de entrega SUGERIDOS para vincular a mano un CCF cuyo vínculo salió mal (por
- * ejemplo, una OC mal tecleada que dedujo la sala 0620 en vez de la 0062).
+ * ejemplo, una OC mal tecleada que dedujo la sala 9620 en vez de la 0962).
  *
  * Solo ordena y explica: no vincula nada. La decisión es de una persona y pasa por
  * {@see VinculadorAlbaranes::vincularAMano()}, que comprueba otra vez todo bajo bloqueo.
@@ -178,7 +178,7 @@ class SugerenciasAlbaran
 
     /**
      * Dos salas que se confunden al teclear la OC: iguales sin ceros a la izquierda, o con un
-     * dígito de más, de menos o cambiado (0620 ↔ 0062, 0062 ↔ 0063).
+     * dígito de más, de menos o cambiado (9620 ↔ 0962, 0962 ↔ 0963).
      */
     public static function salasParecidas(string $a, string $b): bool
     {

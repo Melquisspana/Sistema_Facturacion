@@ -239,7 +239,7 @@ class PpqElegibilidadItemTest extends TestCase
             ->from(route('ppq.index'))
             ->post(route('ppq.lotes.items.store', $lote), [
                 'dte_id' => $pruebas->id,
-                'numero_albaran' => 'AC01/0232/00/6666',
+                'numero_albaran' => 'AC01/0932/00/6666',
                 'monto_albaran' => '113.58',
                 'fecha_albaran' => '2026-07-07',
             ]);
@@ -249,7 +249,7 @@ class PpqElegibilidadItemTest extends TestCase
         $this->assertSame(0, PpqItem::count());
         // El candado corre ANTES de tocar `ppq_albaranes`: un intento rechazado no
         // puede dejar sembrado un albarán que después aparezca solo en otra ficha.
-        $this->assertDatabaseMissing('ppq_albaranes', ['numero_albaran' => 'AC01/0232/00/6666']);
+        $this->assertDatabaseMissing('ppq_albaranes', ['numero_albaran' => 'AC01/0932/00/6666']);
     }
 
     // ------------------------------------------------------------------ sí elegibles

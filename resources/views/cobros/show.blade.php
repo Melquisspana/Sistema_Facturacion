@@ -268,7 +268,7 @@
                         <div>
                             <x-input-label for="buscar_albaran" value="¿No está? Buscar por número de albarán" />
                             <x-text-input id="buscar_albaran" type="search" autocomplete="off" class="mt-1 block w-full font-mono"
-                                          placeholder="Por ejemplo 0062/00/1234" x-model="q" x-on:input.debounce.400ms="buscar()"
+                                          placeholder="Por ejemplo 0962/00/1234" x-model="q" x-on:input.debounce.400ms="buscar()"
                                           x-on:keydown.enter.prevent="buscar()" />
                             <p x-show="buscando" class="mt-1 text-xs text-gray-500 dark:text-paper-300">Buscando…</p>
                         </div>

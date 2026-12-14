@@ -23,8 +23,8 @@ use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
 /**
- * Reproduce EXACTAMENTE el 500 real al generar la FEX #131 (creada desde la
- * Lista de Empaque #7): numero_interno se arma sin el ambiente
+ * Reproduce EXACTAMENTE el 500 real al generar una FEX (creada desde una
+ * Lista de Empaque): numero_interno se arma sin el ambiente
  * ("INT-{tipo}-{serie}-{correlativo}"), y como los correlativos de ambiente 00
  * (pruebas) y 01 (producción) cuentan CADA UNO desde 0 de forma independiente,
  * el primer documento real de un tipo puede terminar generando el MISMO
@@ -49,8 +49,8 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
         return $this->crearEmisorDte();
     }
 
-    /** Lista de Empaque equivalente a la #7 real: 4 líneas, 16 cajas, $2,160.00. */
-    private function listaEquivalenteALista7(): Exportacion
+    /** Lista de Empaque equivalente a la del caso real: 4 líneas, 16 cajas, $2,160.00. */
+    private function listaEquivalenteAlCasoReal(): Exportacion
     {
         $clienteDte = Cliente::factory()->exportacion()->create();
         $clienteExpo = ExportacionCliente::create(['nombre' => 'IMPORTADOR NORTE LLC', 'cliente_id' => $clienteDte->id, 'activo' => true]);
@@ -71,7 +71,7 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
      * Reproduce el escenario real: un documento de PRUEBA (ambiente 00) ya
      * generado en la posición 1 de su correlativo, y una FEX de PRODUCCIÓN
      * (ambiente 01) recién creada desde una Lista de Empaque con líneas libres
-     * (mismos datos de la Lista #7: 4 líneas, 16 cajas, $2,160.00), también en
+     * (mismos datos de la lista del caso real: 4 líneas, 16 cajas, $2,160.00), también en
      * la posición 1 de SU PROPIO correlativo (independiente del de pruebas).
      */
     public function test_generar_fex_produccion_no_colisiona_con_documento_de_prueba_en_la_misma_posicion(): void
@@ -99,7 +99,7 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
         // --- FEX de PRODUCCIÓN (ambiente 01) creada desde una Lista de Empaque, ---
         // --- también en la posición 1 de SU correlativo (independiente) ---
         Correlativo::create(['tipo_dte' => '11', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '01', 'ultimo_numero' => 0, 'activo' => true]);
-        $lista = $this->listaEquivalenteALista7();
+        $lista = $this->listaEquivalenteAlCasoReal();
 
         // CrearFexDesdeExportacionService no pasa 'ambiente' explícito: hereda
         // config('dte.ambiente'), que en producción real es '01' (en phpunit.xml
@@ -125,7 +125,7 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
     }
 
     /**
-     * Genera el JSON oficial completo desde la misma Lista equivalente a la #7
+     * Genera el JSON oficial completo desde la misma Lista equivalente a la del caso real
      * y confirma que el esquema FEX v3 valida: distrito presente, actividad y
      * país del receptor correctos, tributo C3 correcto, sin IVA.
      */
@@ -134,7 +134,7 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
         ['estab' => $estab, 'pv' => $pv] = $this->emisor();
         Correlativo::create(['tipo_dte' => '11', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);
 
-        $lista = $this->listaEquivalenteALista7();
+        $lista = $this->listaEquivalenteAlCasoReal();
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista);
 
         app(DteGeneracionService::class)->generar($dte);
@@ -169,7 +169,7 @@ class DteGeneracionNumeroInternoAmbienteTest extends TestCase
         ['estab' => $estab, 'pv' => $pv] = $this->emisor();
         $correlativo = Correlativo::create(['tipo_dte' => '11', 'establecimiento_id' => $estab->id, 'punto_venta_id' => $pv->id, 'ambiente' => '00', 'ultimo_numero' => 0, 'activo' => true]);
 
-        $lista = $this->listaEquivalenteALista7();
+        $lista = $this->listaEquivalenteAlCasoReal();
         $dte = app(CrearFexDesdeExportacionService::class)->crear($lista);
 
         // Simula un fallo real DESPUÉS de que generar() ya incrementó el

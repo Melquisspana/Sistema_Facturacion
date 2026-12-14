@@ -95,9 +95,9 @@ class CobrosNcDescontadaEnPagoNetoTest extends TestCase
             'cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
             'tipo_dte' => '03', 'numero_control' => $dte->numero_control, 'fecha_emision' => '2026-09-10', 'monto' => '100.00',
         ]);
-        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0017/00/5001', 'tipo_codigo' => 'AC01',
-            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0017',
-            'numero_orden_compra' => '26090017000001']);
+        $albaran = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/9001', 'tipo_codigo' => 'AC01',
+            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '100.00', 'sala_codigo' => '0917',
+            'numero_orden_compra' => '26090917000001']);
         $ccf->forceFill(['ppq_albaran_id' => $albaran->id, 'vinculacion_estado' => EstadoVinculacionAlbaran::Vinculado->value])->save();
         $nc = $this->dte('05', ['dte_relacionado_id' => $dte->id, 'total_pagar' => '3.39',
             'tipo_nota_credito' => TipoNotaCredito::DevolucionProducto->value]);

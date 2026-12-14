@@ -21,25 +21,25 @@ class AlbaranFechaCreacionTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const PEDIDO = "Albarán de Compras\nPedido de Compras 00/6492/26 de Fecha 23/09/2026 Ref. \n26090046008352\n";
+    private const PEDIDO = "Albarán de Compras\nPedido de Compras 00/6492/26 de Fecha 23/09/2026 Ref. \n26090946008352\n";
 
     public function test_toma_la_fecha_del_albaran_y_no_la_del_pedido(): void
     {
-        $texto = self::PEDIDO."AC01/0046/00/7047/26\n01/10/2026\nTOTAL ALBARAN 10.00";
+        $texto = self::PEDIDO."AC01/0946/00/9047/26\n01/10/2026\nTOTAL ALBARAN 10.00";
 
         $this->assertSame('01/10/2026', (new AlbaranParser)->desdeTexto($texto)['fecha']);
     }
 
     public function test_prefiere_la_fecha_rotulada_de_creacion(): void
     {
-        $texto = "Impreso 05/10/2026\n".self::PEDIDO."Fecha Creación: 01/10/2026\nAC01/0046/00/7047/26";
+        $texto = "Impreso 05/10/2026\n".self::PEDIDO."Fecha Creación: 01/10/2026\nAC01/0946/00/9047/26";
 
         $this->assertSame('01/10/2026', (new AlbaranParser)->desdeTexto($texto)['fecha']);
     }
 
     public function test_sin_otra_fecha_queda_la_del_pedido(): void
     {
-        $texto = self::PEDIDO.'AC01/0046/00/7047/26';
+        $texto = self::PEDIDO.'AC01/0946/00/9047/26';
 
         $this->assertSame('23/09/2026', (new AlbaranParser)->desdeTexto($texto)['fecha']);
     }
@@ -48,12 +48,12 @@ class AlbaranFechaCreacionTest extends TestCase
     {
         $disco = Storage::fake((string) config('dte.storage.disk', 'local'));
         $disco->put('ppq/albaranes/octubre.pdf', $this->pdf(
-            ['Albarán de Compras', 'Pedido de Compras 00/6492/26 de Fecha 23/09/2026 Ref.', '26090046008352',
-                'AC01/0046/00/7047/26', '01/10/2026', 'TOTAL ALBARAN 10.00']
+            ['Albarán de Compras', 'Pedido de Compras 00/6492/26 de Fecha 23/09/2026 Ref.', '26090946008352',
+                'AC01/0946/00/9047/26', '01/10/2026', 'TOTAL ALBARAN 10.00']
         ));
-        $octubre = PpqAlbaran::create(['numero_albaran' => 'AC01/0046/00/7047', 'numero_orden_compra' => '26090046008352',
+        $octubre = PpqAlbaran::create(['numero_albaran' => 'AC01/0946/00/9047', 'numero_orden_compra' => '26090946008352',
             'monto_albaran' => 10, 'fecha_albaran' => '2026-09-23', 'origen' => 'gmail', 'archivo_path' => 'ppq/albaranes/octubre.pdf']);
-        $septiembre = PpqAlbaran::create(['numero_albaran' => 'AC01/0046/00/6990', 'numero_orden_compra' => '26090046008294',
+        $septiembre = PpqAlbaran::create(['numero_albaran' => 'AC01/0946/00/9990', 'numero_orden_compra' => '26090946008294',
             'monto_albaran' => 10, 'fecha_albaran' => '2026-09-28', 'origen' => 'gmail']);
 
         $this->artisan('ppq:recalcular-fecha-albaranes', ['--dry-run' => true])
@@ -79,7 +79,7 @@ class AlbaranFechaCreacionTest extends TestCase
         foreach ([2, 3] as $fila) {
             $meses[(string) $hoja->getCell('B'.$fila)->getValue()] = [$hoja->getCell('C'.$fila)->getValue(), $hoja->getCell('D'.$fila)->getValue()];
         }
-        $this->assertSame(['6990' => [26, 9], '7047' => [26, 10]], $meses);
+        $this->assertSame(['9990' => [26, 9], '9047' => [26, 10]], $meses);
     }
 
     /** @param  array<int, string>  $lineas */

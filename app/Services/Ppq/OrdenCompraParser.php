@@ -134,7 +134,7 @@ class OrdenCompraParser
     }
 
     /**
-     * «Orden de Compra # 261102320017265». El encabezado de la página también dice
+     * «Orden de Compra # 261109320017265». El encabezado de la página también dice
      * «Orden de Compra # 4», por eso se exigen de 13 a 15 dígitos.
      *
      * Sin la etiqueta pegada al número, el del EDI real va solo en su línea al pie: se
@@ -190,7 +190,7 @@ class OrdenCompraParser
     }
 
     /**
-     * «Entrega en: 0232 - NOMBRE DE LA SALA» → «0232». En el EDI real: «0240 NOMBRE…» en
+     * «Entrega en: 0932 - SALA DE PRUEBA NORTE» → «0932». En el PDF del EDI: «0940 NOMBRE…» en
      * una de las dos líneas que siguen a «Número:» (el nombre puede seguir en la otra),
      * antes del número partido «00 / 26 / …» o de «Despacho:». Una descripción o una nota
      * que empiece con cuatro dígitos más abajo no cuenta.

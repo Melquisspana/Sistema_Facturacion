@@ -294,7 +294,7 @@ class LlegoDeFabricaTest extends TestCase
 
     public function test_la_oc_del_pedido_de_otra_sala_o_ya_facturada_no_sale_lista(): void
     {
-        $otraSala = $this->pedido($this->sala('Sala de prueba Norte', '9001', exigeOc: true), [$this->galleta->id => '1'], '2611 0232 0017265');
+        $otraSala = $this->pedido($this->sala('Sala de prueba Norte', '9001', exigeOc: true), [$this->galleta->id => '1'], '2611 0932 0017265');
         $usada = $this->pedido($this->sala('Sala de prueba Sur', '9002', exigeOc: true), [$this->galleta->id => '1'], '26119002000317');
         foreach ([$otraSala, $usada] as $pedido) {
             $this->envio($pedido, [$this->galleta->id => '1']);
@@ -310,7 +310,7 @@ class LlegoDeFabricaTest extends TestCase
         ])->save();
 
         $respuesta = $this->get(route('facturacion.llego-de-fabrica'))->assertOk()
-            ->assertSeeInOrder(['Sala de prueba Norte', 'Revisar OC', 'La OC es de la sala 0232 y el pedido es de la 9001.'])
+            ->assertSeeInOrder(['Sala de prueba Norte', 'Revisar OC', 'La OC es de la sala 0932 y el pedido es de la 9001.'])
             ->assertSeeInOrder(['Sala de prueba Sur', 'Revisar OC', 'Esa OC ya tiene un CCF.']);
         $this->assertStringNotContainsString('>Lista<', preg_replace('/\s+/', '', $respuesta->getContent()));
     }

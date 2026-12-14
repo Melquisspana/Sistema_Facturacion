@@ -61,9 +61,9 @@ class ExportadorSolicitudCargaMasivaV1 implements ExportadorSolicitud
     ];
 
     /**
-     * Columnas que van como TEXTO: la sala conserva su cero inicial (`0017`) y el número y
+     * Columnas que van como TEXTO: la sala conserva su cero inicial (`0917`) y el número y
      * el tipo son códigos, no cantidades. La plantilla no fuerza formato en ninguna
-     * columna, así que acá manda la fidelidad del dato: `0017` convertido a 17 es una sala
+     * columna, así que acá manda la fidelidad del dato: `0917` convertido a 917 es una sala
      * que el portal no encuentra.
      */
     private const COLUMNAS_TEXTO = ['A', 'B', 'E'];
@@ -313,8 +313,8 @@ class ExportadorSolicitudCargaMasivaV1 implements ExportadorSolicitud
      * Los cinco datos que irían en la fila de este documento, para congelarlos en el
      * renglón de la solicitud.
      *
-     * El «# ALBARAN» es SOLO el número (`5131`), no el canónico completo
-     * (`AC01/0017/00/5131`): la sala y el tipo ya tienen su propia columna, y repetirlos
+     * El «# ALBARAN» es SOLO el número (`9131`), no el canónico completo
+     * (`AC01/0917/00/9131`): la sala y el tipo ya tienen su propia columna, y repetirlos
      * dentro del número sería mandar el mismo dato tres veces escrito de dos formas.
      *
      * @return array<string, mixed>

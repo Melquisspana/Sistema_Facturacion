@@ -90,7 +90,7 @@ class CobrosBandejaPaginacionTest extends TestCase
             'tipo_dte' => '03',
             'numero_control' => 'DTE-03-M001P002-'.str_pad((string) $this->n, 15, '0', STR_PAD_LEFT),
             'fecha_emision' => Carbon::parse('2026-01-01')->addDays($this->n)->toDateString(),
-            'monto' => '123.74',
+            'monto' => '118.46',
         ], $datos));
     }
 
@@ -106,12 +106,12 @@ class CobrosBandejaPaginacionTest extends TestCase
         );
         $documento->forceFill(['origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id])->save();
         $albaran = PpqAlbaran::create([
-            'numero_albaran' => 'AC01/0017/00/'.(5000 + $this->n),
+            'numero_albaran' => 'AC01/0917/00/'.(5000 + $this->n),
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
-            'numero_orden_compra' => '2609001700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
-            'sala_codigo' => '0017',
+            'monto_albaran' => '118.46',
+            'numero_orden_compra' => '2609091700'.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
+            'sala_codigo' => '0917',
         ]);
         $documento->forceFill([
             'ppq_albaran_id' => $albaran->id,
@@ -165,7 +165,7 @@ class CobrosBandejaPaginacionTest extends TestCase
         // pruebas de Cobros, se fija con forceFill después de crear.
         $pagados = collect(range(1, 27))->map(function () use ($cliente) {
             $doc = $this->documento($cliente);
-            $doc->forceFill(['pago_estado' => EstadoPagoCobro::Pagado->value, 'monto_pagado' => '123.74'])->save();
+            $doc->forceFill(['pago_estado' => EstadoPagoCobro::Pagado->value, 'monto_pagado' => '118.46'])->save();
 
             return $doc;
         });
@@ -219,7 +219,7 @@ class CobrosBandejaPaginacionTest extends TestCase
             'numero_albaran' => 'AC01/'.$codigo.'/00/'.(7000 + $this->n),
             'tipo_codigo' => 'AC01',
             'fecha_albaran' => '2026-09-17',
-            'monto_albaran' => '123.74',
+            'monto_albaran' => '118.46',
             'numero_orden_compra' => '2609'.$codigo.str_pad((string) $this->n, 4, '0', STR_PAD_LEFT),
             'sala_codigo' => $codigo,
         ]);
@@ -271,13 +271,13 @@ class CobrosBandejaPaginacionTest extends TestCase
         $cliente = $this->cliente();
         config(['ppq.cliente_default_id' => $cliente->id]);
         $usuario = $this->usuario();
-        $cliente->sucursales()->create(['nombre' => 'Sala Fiscal de prueba Uno', 'codigo' => '410']);
-        PpqSala::create(['codigo' => '0420', 'nombre' => 'Sala del mapa de prueba Dos', 'fuente' => 'manual']);
-        $this->deSala($cliente, '0410');
-        $this->deSala($cliente, '0420');
+        $cliente->sucursales()->create(['nombre' => 'Sala Fiscal de prueba Uno', 'codigo' => '971']);
+        PpqSala::create(['codigo' => '0972', 'nombre' => 'Sala del mapa de prueba Dos', 'fuente' => 'manual']);
+        $this->deSala($cliente, '0971');
+        $this->deSala($cliente, '0972');
         // Sin albarán todavía: la sala sale de la orden de compra del CCF.
-        PpqSala::create(['codigo' => '0520', 'nombre' => 'Sala del mapa por la orden', 'fuente' => 'manual']);
-        $this->porOrden($cliente, '26100520000001');
+        PpqSala::create(['codigo' => '0973', 'nombre' => 'Sala del mapa por la orden', 'fuente' => 'manual']);
+        $this->porOrden($cliente, '26100973000001');
         $this->bandeja($cliente, [], $usuario)->assertOk(); // lo que solo se lee la primera vez no cuenta
         $pocas = $this->consultasDeLaBandeja($cliente, $usuario);
 
@@ -289,17 +289,17 @@ class CobrosBandejaPaginacionTest extends TestCase
             $this->deSala($cliente, $codigo);
         }
         // La misma sala con nombre fiscal y en el mapa: manda la sucursal.
-        $cliente->sucursales()->create(['nombre' => 'Sala Fiscal que manda', 'codigo' => '0490']);
-        PpqSala::create(['codigo' => '0490', 'nombre' => 'Nombre del mapa que no se usa', 'fuente' => 'manual']);
-        $this->deSala($cliente, '0490');
+        $cliente->sucursales()->create(['nombre' => 'Sala Fiscal que manda', 'codigo' => '0974']);
+        PpqSala::create(['codigo' => '0974', 'nombre' => 'Nombre del mapa que no se usa', 'fuente' => 'manual']);
+        $this->deSala($cliente, '0974');
         // El código de otro cliente no vale para el cliente de PPQ.
-        Cliente::factory()->create()->sucursales()->create(['nombre' => 'Sala de otro cliente', 'codigo' => '0510']);
-        $conDevolucion = $this->deSala($cliente, '0510');
+        Cliente::factory()->create()->sucursales()->create(['nombre' => 'Sala de otro cliente', 'codigo' => '0975']);
+        $conDevolucion = $this->deSala($cliente, '0975');
         // Una devolución AC04 de esa entrega, ya enlazada a su CCF.
-        PpqAlbaran::create(['numero_albaran' => 'AC04/0510/00/9001', 'tipo_codigo' => 'AC04', 'fecha_albaran' => '2026-09-18', 'dte_id' => $conDevolucion->dte_id,
-            'monto_albaran' => '10.00', 'numero_orden_compra' => $conDevolucion->albaran->numero_orden_compra, 'sala_codigo' => '0510']);
-        PpqSala::create(['codigo' => '0530', 'nombre' => 'Sala del mapa por otra orden', 'fuente' => 'manual']);
-        $this->porOrden($cliente, '26100530000002');
+        PpqAlbaran::create(['numero_albaran' => 'AC04/0975/00/9001', 'tipo_codigo' => 'AC04', 'fecha_albaran' => '2026-09-18', 'dte_id' => $conDevolucion->dte_id,
+            'monto_albaran' => '10.00', 'numero_orden_compra' => $conDevolucion->albaran->numero_orden_compra, 'sala_codigo' => '0975']);
+        PpqSala::create(['codigo' => '0976', 'nombre' => 'Sala del mapa por otra orden', 'fuente' => 'manual']);
+        $this->porOrden($cliente, '26100976000002');
 
         $muchas = $this->consultasDeLaBandeja($cliente, $usuario);
 
@@ -310,7 +310,7 @@ class CobrosBandejaPaginacionTest extends TestCase
             ->assertSeeText('Sala Fiscal de prueba 3')->assertSeeText('Sala del mapa de prueba 4')
             ->assertSeeText('Sala Fiscal de prueba 7')->assertSeeText('Sala del mapa de prueba 8')
             ->assertSeeText('Sala Fiscal que manda')->assertDontSeeText('Nombre del mapa que no se usa')
-            ->assertSeeText('Sala 0510 sin nombre registrado')->assertDontSeeText('Sala de otro cliente')
+            ->assertSeeText('Sala 0975 sin nombre registrado')->assertDontSeeText('Sala de otro cliente')
             ->assertSeeText('Sala del mapa por la orden')->assertSeeText('Sala del mapa por otra orden');
     }
 

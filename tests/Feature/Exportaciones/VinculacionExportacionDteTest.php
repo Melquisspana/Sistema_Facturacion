@@ -56,7 +56,7 @@ class VinculacionExportacionDteTest extends TestCase
     {
         return ExportacionCliente::create($extra + [
             'nombre' => 'IMPORTADOR NORTE LLC',
-            'direccion' => '11235 SOMERSET, BELTSVILLE, MD 20705 EEUU',
+            'direccion' => '100 SAMPLE AVE, SPRINGFIELD, MD 20000 EEUU',
             'activo' => true,
         ]);
     }

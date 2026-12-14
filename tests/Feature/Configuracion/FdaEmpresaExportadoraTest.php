@@ -164,7 +164,7 @@ class FdaEmpresaExportadoraTest extends TestCase
         config(['exportaciones.fda_reg_number' => '00000000001']);
 
         $perfil = ExportacionCliente::create([
-            'nombre' => 'CAROLINAS',
+            'nombre' => 'CLIENTE ALFA',
             'fda_reg_number' => '99887766',
             'fda_requiere_revision' => false,
             'activo' => true,

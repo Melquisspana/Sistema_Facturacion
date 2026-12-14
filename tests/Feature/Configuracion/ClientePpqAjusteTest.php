@@ -121,15 +121,15 @@ class ClientePpqAjusteTest extends TestCase
     {
         $delEnv = Cliente::factory()->create(['nombre' => 'Cliente Ficticio Env']);
         $guardado = Cliente::factory()->create(['nombre' => 'Cliente Ficticio Guardado']);
-        $salaEnv = ClienteSucursal::factory()->create(['cliente_id' => $delEnv->id, 'codigo' => '0260', 'nombre' => 'Sala Env']);
-        $salaGuardada = ClienteSucursal::factory()->create(['cliente_id' => $guardado->id, 'codigo' => '0260', 'nombre' => 'Sala Guardada']);
+        $salaEnv = ClienteSucursal::factory()->create(['cliente_id' => $delEnv->id, 'codigo' => '0960', 'nombre' => 'Sala Env']);
+        $salaGuardada = ClienteSucursal::factory()->create(['cliente_id' => $guardado->id, 'codigo' => '0960', 'nombre' => 'Sala Guardada']);
         config(['ppq.cliente_default_id' => (string) $delEnv->id]);
         $admin = $this->admin();
 
         // .env
         $this->assertSame($delEnv->id, Ajustes::cliente('ppq.cliente_default_id'));
-        $this->assertSame('Sala Env', Sala::nombre('0260'));
-        $this->assertSame($salaEnv->id, app(SalaSucursalResolver::class)->resolver('0260')['cliente_sucursal_id']);
+        $this->assertSame('Sala Env', Sala::nombre('0960'));
+        $this->assertSame($salaEnv->id, app(SalaSucursalResolver::class)->resolver('0960')['cliente_sucursal_id']);
         $this->actingAs($admin)->post(route('ppq.lotes.store'), ['referencia' => 'Lote env', 'fecha' => '2026-11-02'])->assertRedirect();
         $this->assertDatabaseHas('ppq_lotes', ['referencia' => 'Lote env', 'cliente_id' => $delEnv->id]);
 
@@ -137,14 +137,14 @@ class ClientePpqAjusteTest extends TestCase
         Ajustes::guardarComoSistema('ppq.cliente_default_id', $guardado->id);
         Sala::olvidarCache();
 
-        $this->assertSame('Sala Guardada', Sala::nombre('0260'));
-        $this->assertSame($salaGuardada->id, app(SalaSucursalResolver::class)->resolver('0260')['cliente_sucursal_id']);
+        $this->assertSame('Sala Guardada', Sala::nombre('0960'));
+        $this->assertSame($salaGuardada->id, app(SalaSucursalResolver::class)->resolver('0960')['cliente_sucursal_id']);
         $this->actingAs($admin)->post(route('ppq.lotes.store'), ['referencia' => 'Lote guardado', 'fecha' => '2026-11-02'])->assertRedirect();
         $this->assertDatabaseHas('ppq_lotes', ['referencia' => 'Lote guardado', 'cliente_id' => $guardado->id]);
 
-        $this->artisan('ppq:sala-codigo 0300 --buscar="Sala Guardada"')->assertSuccessful();
-        $this->assertSame('0300', $salaGuardada->refresh()->codigo);
-        $this->assertSame('0260', $salaEnv->refresh()->codigo);
+        $this->artisan('ppq:sala-codigo 0980 --buscar="Sala Guardada"')->assertSuccessful();
+        $this->assertSame('0980', $salaGuardada->refresh()->codigo);
+        $this->assertSame('0960', $salaEnv->refresh()->codigo);
     }
 
     /** Un .env con «0» o texto quedaba «sin cliente» (`if ($id = config(...))`): sigue así. */

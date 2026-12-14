@@ -97,7 +97,7 @@ class ListaEmpaqueExcelTest extends TestCase
     {
         $lista = Exportacion::create($extra + [
             'cliente_nombre' => 'IMPORTADOR NORTE LLC',
-            'cliente_direccion' => '11235 SOMERSET, BELTSVILLE, MD 20705 EEUU',
+            'cliente_direccion' => '100 SAMPLE AVE, SPRINGFIELD, MD 20000 EEUU',
             'exportador_nombre' => 'Titular de Ejemplo',
             'exportador_direccion' => 'Calle de Ejemplo 123, Localidad A',
             'fda_reg_number' => '00000000001',
@@ -203,7 +203,7 @@ class ListaEmpaqueExcelTest extends TestCase
         $this->assertSame('Cliente', $hoja->getCell('K2')->getValue());
         $this->assertSame('IMPORTADOR NORTE LLC', $hoja->getCell('L2')->getValue());
         $this->assertSame('Dirección', $hoja->getCell('K3')->getValue());
-        $this->assertSame('11235 SOMERSET, BELTSVILLE, MD 20705 EEUU', $hoja->getCell('L3')->getValue());
+        $this->assertSame('100 SAMPLE AVE, SPRINGFIELD, MD 20000 EEUU', $hoja->getCell('L3')->getValue());
 
         $this->assertSame('Facturas', $hoja->getCell('B4')->getValue());
         $this->assertSame('Fecha', $hoja->getCell('B5')->getValue());
@@ -540,7 +540,7 @@ class ListaEmpaqueExcelTest extends TestCase
     public function test_la_casilla_de_factura_trae_el_numero_del_dte(): void
     {
         $cliente = Cliente::factory()->exportacion()->create();
-        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $lista = $this->lista(['exportacion_cliente_id' => $perfil->id, 'factura' => 'TEXTO VIEJO']);
 
         $fex = Dte::create($this->emisor() + [
@@ -562,7 +562,7 @@ class ListaEmpaqueExcelTest extends TestCase
     public function test_con_varias_facturas_la_casilla_las_lista_todas_sin_mover_el_resto(): void
     {
         $cliente = Cliente::factory()->exportacion()->create();
-        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CAROLINAS', 'activo' => true]);
+        $perfil = ExportacionCliente::create(['cliente_id' => $cliente->id, 'nombre' => 'CLIENTE ALFA', 'activo' => true]);
         $lista = $this->lista(['exportacion_cliente_id' => $perfil->id]);
 
         foreach (['000000000000001', '000000000000002', '000000000000003'] as $i => $sufijo) {

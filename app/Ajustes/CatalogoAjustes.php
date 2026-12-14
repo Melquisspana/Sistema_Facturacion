@@ -959,7 +959,7 @@ class CatalogoAjustes
                 editabilidad: Editabilidad::Editable,
                 persistencia: Persistencia::Nueva,
                 etiqueta: 'Dígitos de la sala en la orden de compra',
-                descripcion: 'Cuántos dígitos forman la sala, con su cero inicial (por ejemplo 0260).',
+                descripcion: 'Cuántos dígitos forman la sala, con su cero inicial (por ejemplo 0960).',
                 claveConfig: 'ppq.sala_oc_length',
                 porDefecto: 4,
                 reglas: ['min:1', 'max:12'],

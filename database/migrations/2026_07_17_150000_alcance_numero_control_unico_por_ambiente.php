@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Schema;
  * a nivel GLOBAL en la tabla `dtes` (sin importar el ambiente). Eso hace que
  * el primer documento REAL de un tipo pueda coincidir exactamente con un
  * documento de PRUEBA ya generado en esa misma posición (visto realmente con
- * la FEX #131: DTE #100 en ambiente 00 ya tiene "DTE-11-M001P001-...001", el
+ * una FEX: un documento en ambiente 00 ya tenía "DTE-11-M001P001-...001", el
  * mismo valor que produciría la primera FEX de producción).
  *
  * Ambiente 00 (apitest) y ambiente 01 (producción) son sistemas de Hacienda
