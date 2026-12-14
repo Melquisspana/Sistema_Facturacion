@@ -9,6 +9,7 @@ use App\Models\Cobros\CobroDocumento;
 use App\Models\Dte;
 use App\Models\PpqAlbaran;
 use App\Models\PpqLote;
+use App\Services\Ppq\NcPosterioresLotePpq;
 use App\Support\Dinero;
 use App\Support\EjercicioControl;
 use App\Support\IdentidadPpq;
@@ -17,7 +18,9 @@ use Illuminate\Support\Collection;
 /**
  * Lo que el TXT del último PPQ NO pagó, de los lotes que ese TXT concilió: CCF que no
  * vinieron, CCF pagados de menos (posible devolución AC04) y NC que Calleja no descontó: ni
- * en su propia línea ni en la línea neta de su CCF ({@see NcDescontadaEnPagoNeto}).
+ * en su propia línea ni en la línea neta de su CCF ({@see NcDescontadaEnPagoNeto}). La NC
+ * que ya tiene pago registrado no es de esas: va en «no aplican», con la regla de
+ * {@see NcPosterioresLotePpq::sinPagoRegistrado()}, para que no vuelva a un PPQ.
  * Un TXT por PPQ (regla del usuario): lo que no vino en él, de ese lote, no se pagó.
  *
  * Un renglón sin `dte_id` se cruza por número de control + ejercicio (#121): desde 2027 el
@@ -35,6 +38,7 @@ class PendientesDelTxt
     public function analizar(Cliente $cliente, Collection $lotes): array
     {
         $resultado = ['no_pagados' => [], 'pagados_de_menos' => [], 'nc_no_descontadas' => [], 'no_aplican' => []];
+        $sinDescontar = [];
         $motivos = app(NoAplicaCobro::class)->motivosPorDte($cliente);
         $lotes = $lotes->unique('id')->filter(fn ($lote) => (int) $lote->cliente_id === (int) $cliente->id);
         $itemsPorLote = $lotes->mapWithKeys(fn ($lote) => [$lote->id => $lote->items()->with('dte')->orderBy('id')->get()]);
@@ -93,10 +97,19 @@ class PendientesDelTxt
                         $ccf = $nc->first()->dte_relacionado_id ? $documentos->firstWhere('dte_id', $nc->first()->dte_relacionado_id) : null;
                         if (! $ccf?->tienePagosEnRevision()) {
                             $item->setRelation('dte', $nc->first());
-                            $resultado['nc_no_descontadas'][] = $entrada;
+                            $sinDescontar[] = ['entrada' => $entrada, 'nc' => $nc->first()];
                         }
                     }
                 }
+            }
+        }
+        // Ya descontada antes (con pago registrado, o en el neto de su CCF en otro lote): no vuelve a un PPQ.
+        $sinPago = app(NcPosterioresLotePpq::class)->sinPagoRegistrado(collect($sinDescontar)->pluck('nc')->unique('id')->values())->keyBy('id');
+        foreach ($sinDescontar as ['entrada' => $entrada, 'nc' => $nota]) {
+            if ($sinPago->has($nota->id)) {
+                $resultado['nc_no_descontadas'][] = $entrada;
+            } else {
+                $resultado['no_aplican'][] = $entrada + ['motivo' => 'Calleja ya la descontó antes: no va en el siguiente PPQ.'];
             }
         }
 

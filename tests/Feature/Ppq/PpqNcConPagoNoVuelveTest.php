@@ -237,6 +237,39 @@ class PpqNcConPagoNoVuelveTest extends TestCase
     }
 
     /**
+     * El caso de las NC que entraron en un PPQ antes del arreglo: el portal las rechazó y el TXT
+     * de ese PPQ llega sin su línea. Ya están pagadas: la pantalla no dice que «no se
+     * descontaron» y «Dejar listos» no las manda al siguiente PPQ.
+     */
+    public function test_el_txt_no_ofrece_devolver_una_nc_que_ya_tiene_pago_registrado(): void
+    {
+        $usuario = $this->usuario();
+        $ccf = $this->ccf();
+        [$nc, $ncDoc] = $this->nc($ccf);
+        $lote = $this->crearPpq($usuario, $ccf);   // entró con el pago todavía pendiente
+        $this->pagarPorTxt($ncDoc);
+        $ccf->refresh()->update(['presentacion_estado' => 'recibida']);
+        $lote->update(['estado' => EstadoPpq::Enviado->value]);
+        $txt = "CODIGO_PROVEEDOR;NOMBRE;TIPO_DOCUMENTO;NUMERO_DOCUMENTO;FECHA_DOCUMENTO;VALOR\n"
+            .'000123;TITULAR DE EJEMPLO;CF;'.str_replace('-', '', $ccf->numero_control).";10-SEP-26;100.00\n";
+
+        $respuesta = $this->actingAs($usuario)->revisarYAplicarTxt($this->cliente, [
+            'archivo' => UploadedFile::fake()->createWithContent('pagos.txt', $txt),
+        ])->assertOk();
+
+        $archivo = $respuesta->viewData('archivos')[0];
+        $itemNc = $lote->items()->where('dte_id', $nc->id)->sole();
+        $this->assertSame([], $archivo['pendientes']['nc_no_descontadas']);
+        $this->assertSame([$itemNc->id], collect($archivo['pendientes']['no_aplican'])->pluck('item.id')->all());
+        $respuesta->assertSeeText('Calleja ya la descontó');
+        $this->actingAs($usuario)->post(route('cobros.pagos.reenviar', $this->cliente), [
+            'hash' => $archivo['informe']['hash'], 'items' => [$itemNc->id],
+        ])->assertSessionHasErrors('items');
+        $this->assertSame(1, $lote->items()->where('dte_id', $nc->id)->count(), 'La NC no sale del lote.');
+        $this->assertFalse(CobroEvento::where('referencia_linea', 'like', 'txt-%-nc-%')->exists(), 'Sin «va en el siguiente PPQ».');
+    }
+
+    /**
      * Formato NETO: el TXT pagó el CCF menos su NC en una sola línea. Aunque ese lote se borre
      * después, la NC ya se descontó y no vuelve con su CCF en otro lote.
      */
