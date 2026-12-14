@@ -735,6 +735,71 @@ final class PrepararPlanilla
     }
 
     /**
+     * Lo de ley del aguinaldo de cada persona, con lo de hoy: la misma cuenta con que se
+     * arma ({@see lineasDePrestacion()}). Null si le falta un dato o no le toca.
+     *
+     * @param  Collection<int, PlanillaEmpleado>  $empleados
+     * @return array<int, ?int> empleado_id => centavos
+     */
+    public function aguinaldosDeLey(Planilla $planilla, Collection $empleados): array
+    {
+        $pago = $this->fechaDePago($planilla);
+        $mensuales = $this->sueldos->mensualesEn($empleados, $pago->toDateString());
+        $deLey = [];
+
+        foreach ($empleados as $empleado) {
+            $calculo = $this->prestaciones->calcular('aguinaldo', $empleado, $mensuales[$empleado->id] ?? null, $pago, $planilla->id);
+            $deLey[$empleado->id] = $calculo['falta'] === null && $calculo['fuera'] === null ? $calculo['centavos'] : null;
+        }
+
+        return $deLey;
+    }
+
+    /** El nombre con que sale en el recibo, «Aguinaldo 2026»: lo pone el servidor, no la pantalla. */
+    public function conceptoDelAguinaldo(Planilla $planilla): string
+    {
+        return $this->prestaciones->concepto('aguinaldo', $this->fechaDePago($planilla));
+    }
+
+    /**
+     * Las líneas de un aguinaldo como las guarda el servidor, mande lo que mande la pantalla.
+     *
+     * Sin salario ni período: el aguinaldo no paga tiempo ({@see lineasDePrestacion()}) y el
+     * total es salario más ingresos. Quitar a alguien y volver a agregarlo ponía su sueldo de
+     * siempre en el campo escondido, y se pagaba sueldo más aguinaldo. Va un solo monto por
+     * persona, con el nombre del recibo: si la empresa le da más, se sube ese. Los
+     * descuentos no se tocan.
+     *
+     * @param  array<int, array<string, mixed>>  $lineas  ya validadas
+     * @return array<int, array<string, mixed>>
+     */
+    private function lineasDelAguinaldo(Planilla $planilla, array $lineas): array
+    {
+        $concepto = $this->conceptoDelAguinaldo($planilla);
+
+        foreach ($lineas as $i => $linea) {
+            $conceptos = $linea['conceptos'] ?? [];
+            // Un ingreso sin importe no se guarda ({@see guardarLineas()}): no es un monto.
+            $montos = array_filter($conceptos, fn (array $c) => $c['tipo'] === 'ingreso' && trim((string) ($c['importe'] ?? '')) !== '');
+
+            if (count($montos) > 1) {
+                throw ValidationException::withMessages([
+                    'lineas' => 'En un aguinaldo va un solo monto por persona. Si la empresa le da más, subí el monto del aguinaldo.',
+                ]);
+            }
+
+            $lineas[$i] = array_merge($linea, [
+                'salario' => '0.00',
+                'periodo_desde' => null,
+                'periodo_hasta' => null,
+                'conceptos' => array_map(fn (array $c) => $c['tipo'] === 'ingreso' ? array_merge($c, ['concepto' => $concepto]) : $c, $conceptos),
+            ]);
+        }
+
+        return $lineas;
+    }
+
+    /**
      * Guarda las líneas del borrador. Reemplaza lo que había: el formulario manda
      * SIEMPRE la planilla completa, así que quitar a alguien es no mandarlo.
      *
@@ -763,6 +828,10 @@ final class PrepararPlanilla
             // tiempo de servicio. Las escribe solo el sistema al confirmar
             // ({@see ConfirmarPlanilla}): nunca el formulario.
             $lineas = array_map(fn (array $l) => array_merge($l, ['periodo_desde' => null, 'periodo_hasta' => null]), $lineas);
+        }
+
+        if ($planilla->clase === 'aguinaldo') {
+            $lineas = $this->lineasDelAguinaldo($planilla, $lineas);
         }
 
         // Las personas que quedan y las que se van, leídas antes de la transacción (y otra vez
@@ -1303,13 +1372,33 @@ final class PrepararPlanilla
         $pago = $this->fechaDePago($planilla);
         $activos = PlanillaEmpleado::where('activo', true)->orderBy('nombre')->get();
         $mensuales = $this->sueldos->mensualesEn($activos, $pago->toDateString());
+        $aguinaldo = $planilla->clase === 'aguinaldo';
+        // Lo de ley de quien está, para decir a quién se le cambió el monto.
+        $deLey = $aguinaldo ? $this->aguinaldosDeLey($planilla, $planilla->detalles->pluck('empleado')->filter()) : [];
 
-        foreach ($planilla->detalles as $detalle) {
+        foreach ($planilla->detalles->keyBy('planilla_empleado_id') as $empleadoId => $detalle) {
+            $nombre = $detalle->nombre_snapshot;
             $ingresos = $detalle->conceptos->where('tipo', 'ingreso')->sum(fn ($c) => Dinero::centavos((string) $c->importe));
             $renta = $this->prestaciones->avisoDeRenta($planilla->clase, $ingresos, $pago);
 
             if ($renta !== null) {
-                $avisos[] = $detalle->nombre_snapshot.': '.$renta;
+                $avisos[] = $nombre.': '.$renta;
+            }
+
+            // Solo avisa, no frena: la empresa puede dar más que lo de ley, y la cuenta de ley
+            // todavía está por confirmar con la contadora. Menos suele ser un error al escribir
+            // o un sueldo que cambió después de armarlo. Sin monto de ley no se compara: lo que
+            // falta o quién ya cobró lo dicen los reparos.
+            $ley = $deLey[$empleadoId] ?? null;
+
+            if ($ley !== null && $ingresos > $ley) {
+                $avisos[] = $nombre.': '.($verImportes
+                    ? 'se le dan '.Dinero::mostrar($ingresos).' y lo de ley son '.Dinero::mostrar($ley).' ('.Dinero::mostrar($ingresos - $ley).' más).'
+                    : 'su aguinaldo no es el de ley.');
+            } elseif ($ley !== null && $ingresos < $ley) {
+                $avisos[] = $nombre.': '.($verImportes
+                    ? 'se le dan '.Dinero::mostrar($ingresos).', MENOS que lo de ley ('.Dinero::mostrar($ley).'). Revisalo antes de generar.'
+                    : 'se le da MENOS que lo de ley. Revisalo antes de generar.');
             }
         }
 
@@ -1324,6 +1413,9 @@ final class PrepararPlanilla
             if ($motivo !== null && ($calculo['avisar'] ?? true)) {
                 // El motivo puede decir cuánto gana: solo lo ve quien ve importes.
                 $avisos[] = $empleado->nombre.' queda fuera'.($verImportes ? ': '.$motivo : '').'.';
+            } elseif ($motivo === null && $aguinaldo) {
+                // Se quitó por error, o entró a Personal con el borrador ya armado: no se agrega sola.
+                $avisos[] = $empleado->nombre.': está activa y no está en este aguinaldo. Si le toca, agregala.';
             }
         }
 

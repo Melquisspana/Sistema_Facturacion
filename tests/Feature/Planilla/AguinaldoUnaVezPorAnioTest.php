@@ -195,7 +195,8 @@ class AguinaldoUnaVezPorAnioTest extends TestCase
         // Lo primero de la transacción: en MySQL, leer antes fija la foto y ya no se ve al otro.
         $this->assertTrue($this->nombra($primera, 'planilla_empleados') && str_contains($primera, 'for update'), $primera);
         $this->assertMatchesRegularExpression('/order by [`"]id[`"] asc/', $primera);
-        $this->assertSame('confirmada', Planilla::sole()->estado);
+        // El aguinaldo se arma en borrador; se genera después, desde «Preparar» (AguinaldoEnBorradorTest).
+        $this->assertSame('borrador', Planilla::sole()->estado);
     }
 
     public function test_si_otro_aguinaldo_se_confirma_mientras_este_esperaba_este_no_vuelve_a_pagar_a_la_misma_persona(): void
