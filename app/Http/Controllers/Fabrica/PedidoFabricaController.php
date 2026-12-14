@@ -10,6 +10,7 @@ use App\Http\Requests\Fabrica\BorradorPedidoRequest;
 use App\Http\Requests\Fabrica\MandarPedidoRequest;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
+use App\Models\PedidoSalaEnvioLinea;
 use App\Services\Dte\DtePdfService;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\ReglasPedidoSala;
@@ -115,7 +116,7 @@ class PedidoFabricaController extends Controller
     {
         abort_unless($pedido->origen !== OrigenPedidoSala::Web && $envio->estaVigente(), 404);
         $pedido->load($this->fabrica->relaciones(conSala: true));
-        $envio->load('lineas.linea.producto:id,nombre,codigo');
+        $envio->load(['lineas' => PedidoSalaEnvioLinea::enOrdenDeLaHoja(...), 'lineas.linea.producto:id,codigo_barra,nombre,codigo']);
         // Recién mandado, el aviso y el «Deshacer» siguen para cuando vuelva a la lista.
         $request->session()->reflash();
 

@@ -9,6 +9,7 @@ use App\Models\PedidoSalaEnvioLinea;
 use App\Models\PedidoSalaLinea;
 use App\Models\User;
 use App\Policies\PedidoSalaPolicy;
+use App\Support\Dte\OrdenProductosOc;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -107,7 +108,7 @@ class PedidosOficina
                 $pedido->update(['estado' => ReglasPedidoSala::estadoSinListo($pedido)]);
             }
 
-            $pedido->refresh()->load(['sala:id,nombre', 'lineas' => fn ($q) => $q->orderBy('id'), 'lineas.producto:id,nombre']);
+            $pedido->refresh()->load(['sala:id,nombre', 'lineas.producto:id,codigo_barra,nombre']);
             $despues = $this->foto($pedido);
             // Lo que se quitó también figura en el después, en 0.
             $despues['lineas'] = [...$despues['lineas'], ...$quitadas];
@@ -172,7 +173,8 @@ class PedidosOficina
     private function bloquear(PedidoSala $pedido, User $usuario, string $version): PedidoSala
     {
         $pedido = PedidoSala::whereKey($pedido->id)->lockForUpdate()->firstOrFail();
-        $pedido->setRelation('lineas', $pedido->lineas()->orderBy('id')->lockForUpdate()->with(['producto:id,nombre', 'envioLineasVigentes'])->get());
+        // Con el código de barras: la foto de la auditoría los ordena como la hoja del cliente.
+        $pedido->setRelation('lineas', $pedido->lineas()->orderBy('id')->lockForUpdate()->with(['producto:id,codigo_barra,nombre', 'envioLineasVigentes'])->get());
         $pedido->setRelation('envios', $pedido->envios()->orderBy('id')->lockForUpdate()->with('dte')->get());
         $pedido->load('sala:id,nombre');
 
@@ -289,7 +291,8 @@ class PedidosOficina
     }
 
     /**
-     * Lo que se audita: la sala y cada cantidad.
+     * Lo que se audita: la sala y cada cantidad, en el orden de la hoja del cliente (con
+     * `lineas.producto` cargado con su código de barras y su nombre).
      *
      * @return array{cliente_sucursal_id: ?int, sala: string, lineas: list<array{producto_id: int, producto: ?string, cantidad: string}>}
      */
@@ -298,7 +301,7 @@ class PedidosOficina
         return [
             'cliente_sucursal_id' => $pedido->cliente_sucursal_id,
             'sala' => $pedido->nombreSala(),
-            'lineas' => $pedido->lineas->sortBy('id')->map(fn (PedidoSalaLinea $l) => [
+            'lineas' => OrdenProductosOc::ordenar($pedido->lineas, fn (PedidoSalaLinea $l) => $l->producto)->map(fn (PedidoSalaLinea $l) => [
                 'producto_id' => $l->producto_id, 'producto' => $l->producto?->nombre, 'cantidad' => (string) $l->cantidad,
             ])->values()->all(),
         ];

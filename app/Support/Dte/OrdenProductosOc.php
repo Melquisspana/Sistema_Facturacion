@@ -4,11 +4,14 @@ namespace App\Support\Dte;
 
 use App\Models\Producto;
 use App\Support\MemoDePedido;
+use Closure;
+use Illuminate\Support\Collection;
 
 /**
  * Orden de los productos según la orden de compra del cliente. Lo usan el catálogo de
  * «productos disponibles» y los «productos agregados» del borrador, el CCF al generarse
- * (decide el numItem del JSON oficial y el orden del PDF) y Sacar pedido en Rutas.
+ * (decide el numItem del JSON oficial y el orden del PDF), Sacar pedido en Rutas y los
+ * productos de cada pedido de sala en todas sus pantallas ({@see ordenar()}).
  *
  * La posición se guarda en cada producto (`productos.posicion_oc`, de 1 a 999), desde su
  * ficha o con `productos:cargar-orden-oc`. Nada de la lista vive en el código.
@@ -40,6 +43,27 @@ final class OrdenProductosOc
     public static function rank(?string $codigoBarra, ?string $nombre): int
     {
         return self::rankEn(self::mapas(), $codigoBarra, $nombre);
+    }
+
+    /**
+     * Ordena lo que lleva un producto (`$producto` dice cuál, con su código de barras y su
+     * nombre) como el CCF y el catálogo de «Sacar pedido»: por {@see rank()} y, con el mismo,
+     * por nombre. Lo usan las líneas de los pedidos de sala y de sus envíos, en todas sus
+     * pantallas (Melqui, 06/12/2026: «en el orden de la hoja»).
+     *
+     * @template TValue
+     *
+     * @param  Collection<array-key, TValue>  $items
+     * @param  Closure(TValue): ?Producto  $producto
+     * @return Collection<int, TValue>
+     */
+    public static function ordenar(Collection $items, Closure $producto): Collection
+    {
+        return $items->sortBy(function ($item) use ($producto) {
+            $p = $producto($item);
+
+            return [self::rank($p?->codigo_barra, $p?->nombre), mb_strtoupper((string) $p?->nombre)];
+        })->values();
     }
 
     /**
