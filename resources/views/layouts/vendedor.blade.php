@@ -33,9 +33,10 @@
             @can('rutas.ver')
                 <a href="{{ route('rutas.dashboard') }}" class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium underline">Volver al tablero</a>
             @endcan
-            {{-- Un segundo toque mientras sale no manda otro cierre (con el token ya vencido). Anota la
-                 hora de salida para que «atrás» pida de nuevo las pantallas de antes (layouts/partials/salio-atras). --}}
-            <form method="POST" action="{{ route('logout') }}" onsubmit="if (this.dataset.saliendo) return false; this.dataset.saliendo = '1'; try { localStorage.setItem('dlg-salio', String(Date.now())); } catch (error) {}">
+            {{-- El cierre lo atiende layouts/partials/sw-contingencia, como en los otros layouts: un
+                 segundo toque no manda otro cierre, anota la hora de salida para «atrás»
+                 (layouts/partials/salio-atras) y borra el aviso sin internet antes de salir. --}}
+            <form method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button class="min-h-11 rounded-lg px-4 text-sm font-medium underline">Salir</button>
             </form>
@@ -66,6 +67,9 @@
         <x-rutas.avisos />
         @yield('content')
     </main>
+    {{-- Con la contingencia prendida, sin señal ve «No se pudo abrir el sistema» y se vuelve a
+         abrir solo (06/12/2026); apagada, lo borra. --}}
+    @include('layouts.partials.sw-contingencia')
     @include('layouts.partials.version-nueva')
 </body>
 </html>
