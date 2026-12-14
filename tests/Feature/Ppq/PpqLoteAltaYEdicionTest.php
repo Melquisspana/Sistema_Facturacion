@@ -259,18 +259,18 @@ class PpqLoteAltaYEdicionTest extends TestCase
     }
 
     /**
-     * La ficha esconde «Eliminar» en un lote presentado o pagado, pero el servidor lo borraba
-     * igual con un DELETE hecho a mano: sus CCF presentados volvían a «por presentar» y podían
-     * presentarse otra vez en otro PPQ.
+     * Un DELETE hecho a mano no se salta la regla. Desde el 14/12/2026 un lote presentado se
+     * elimina, pero solo con el motivo (el cliente lo rechazó); sin él no cambia nada. Uno
+     * pagado no se elimina.
      */
-    public function test_un_ppq_presentado_o_pagado_no_se_elimina_con_un_delete_hecho_a_mano(): void
+    public function test_un_ppq_presentado_sin_motivo_o_pagado_no_se_elimina_con_un_delete_hecho_a_mano(): void
     {
         $usuario = $this->usuario();
         [$lote, $doc] = $this->lotePresentado($usuario);
 
         $this->actingAs($usuario)->from(route('ppq.lotes.show', $lote))->delete(route('ppq.lotes.destroy', $lote))
             ->assertRedirect(route('ppq.lotes.show', $lote))
-            ->assertSessionHas('error', 'Este PPQ está Presentado y ya no se elimina.');
+            ->assertSessionHasErrors('motivo');
 
         $this->assertNotSoftDeleted($lote);
         $this->assertSame(1, $lote->items()->count());
@@ -278,8 +278,8 @@ class PpqLoteAltaYEdicionTest extends TestCase
         $this->assertSame(0, $doc->eventos()->where('referencia_linea', "ppq-{$lote->id}-borrado")->count());
 
         $lote->update(['estado' => EstadoPpq::Pagado]);
-        $this->actingAs($usuario)->from(route('ppq.lotes.show', $lote))->delete(route('ppq.lotes.destroy', $lote))
-            ->assertSessionHas('error', 'Este PPQ está Pagado y ya no se elimina.');
+        $this->actingAs($usuario)->from(route('ppq.lotes.show', $lote))->delete(route('ppq.lotes.destroy', $lote), ['motivo' => 'El cliente lo rechazó'])
+            ->assertSessionHas('error', 'Este PPQ ya no se elimina: ya tiene pagos registrados.');
         $this->assertNotSoftDeleted($lote);
         $this->assertSame(EstadoPresentacionCobro::Presentada, $doc->refresh()->presentacion_estado);
     }
@@ -287,7 +287,9 @@ class PpqLoteAltaYEdicionTest extends TestCase
     /**
      * Presentar el CCF con un quedan de Cobros deja la columna del lote en borrador. La ficha
      * seguía ofreciendo «Eliminar lote» y el servidor lo borraba, porque solo miraba la
-     * columna: se eliminaba un PPQ presentado. Ahora decide su estado real, como «Editar».
+     * columna: se eliminaba un PPQ presentado. Ahora decide su estado real, como «Editar». Desde
+     * el 14/12/2026 un presentado se elimina con motivo, pero no si se presentó con un quedan
+     * de Cobros: esa presentación es la del quedan y el CCF quedaría presentado sin su PPQ.
      */
     public function test_un_ppq_cuyo_ccf_se_presento_desde_cobros_no_se_elimina_aunque_siga_en_borrador(): void
     {
@@ -302,9 +304,9 @@ class PpqLoteAltaYEdicionTest extends TestCase
 
         $this->actingAs($usuario)->get(route('ppq.lotes.show', $lote))->assertOk()
             ->assertSee('Presentado')->assertDontSee('Eliminar lote');
-        $this->actingAs($usuario)->from(route('ppq.lotes.show', $lote))->delete(route('ppq.lotes.destroy', $lote))
+        $this->actingAs($usuario)->from(route('ppq.lotes.show', $lote))->delete(route('ppq.lotes.destroy', $lote), ['motivo' => 'El cliente lo rechazó'])
             ->assertRedirect(route('ppq.lotes.show', $lote))
-            ->assertSessionHas('error', 'Este PPQ está Presentado y ya no se elimina.');
+            ->assertSessionHas('error', "Este PPQ ya no se elimina: sus CCF van en el quedan {$quedan->referencia}, que se armó en Cobros.");
 
         $this->assertNotSoftDeleted($lote);
         $this->assertSame(1, $lote->items()->count());

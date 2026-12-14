@@ -422,15 +422,63 @@
                 </div>
             @endif
 
-            {{-- La misma regla que «Editar» y que el servidor: un lote presentado desde Cobros sigue en borrador en su columna y no se elimina, ni el que tiene sus CCF en un quedan armado en Cobros sin la presentación registrada. --}}
-            @if ($lote->seEditaSegun($estadoReal) && $quedanSinRegistrar === null && auth()->user()->can('ppq.gestionar'))
-                <div class="flex justify-end">
-                    <form method="POST" action="{{ route('ppq.lotes.destroy', $lote) }}" onsubmit="return confirm('¿Eliminar todo el lote? Los CCF sin pagar vuelven a por presentar.')">
-                        @csrf @method('DELETE')
-                        <button class="inline-flex min-h-11 sm:min-h-0 items-center text-sm text-red-600 hover:underline">Eliminar lote</button>
-                    </form>
-                </div>
-            @endif
+            {{-- La misma regla que el servidor (PpqLote::motivoParaNoEliminar): se elimina en cualquier
+                 momento, menos con pagos, con el TXT subido o con sus CCF en un quedan de Cobros; si no,
+                 se dice por qué. Uno que se arma, con confirm() como antes; uno ya presentado toca lo
+                 que el cliente recibió y pide el motivo en un diálogo (nivel 3 de la guía). --}}
+            @can('ppq.gestionar')
+                @if ($noSeElimina !== null)
+                    <p class="text-right text-sm text-gray-500">Este PPQ ya no se elimina: {{ $noSeElimina }}.</p>
+                @elseif (! $eliminarPideMotivo)
+                    <div class="flex justify-end">
+                        <form method="POST" action="{{ route('ppq.lotes.destroy', $lote) }}" onsubmit="return confirm('¿Eliminar todo el lote? Los CCF sin pagar vuelven a por presentar.')">
+                            @csrf @method('DELETE')
+                            <button class="inline-flex min-h-11 sm:min-h-0 items-center text-sm text-red-600 hover:underline">Eliminar lote</button>
+                        </form>
+                    </div>
+                @else
+                    @php
+                        $ccfDelLote = $lote->items->where('tipo_dte', '03')->count();
+                        $ncDelLote = $lote->items->where('tipo_dte', '05')->count();
+                        $casosDelLote = $lote->casos();
+                    @endphp
+                    <div class="flex justify-end">
+                        <button type="button" x-data x-on:click="$dispatch('open-modal', 'eliminar-lote')"
+                                class="inline-flex min-h-11 sm:min-h-0 items-center text-sm text-red-600 hover:underline">Eliminar lote</button>
+                    </div>
+                    {{-- Si el servidor rechaza el motivo, vuelve abierto con lo escrito. --}}
+                    <x-modal name="eliminar-lote" :show="$errors->has('motivo')" maxWidth="md" focusable>
+                        <form method="POST" action="{{ route('ppq.lotes.destroy', $lote) }}" class="p-5 sm:p-6"
+                              role="dialog" aria-modal="true" aria-labelledby="eliminar-lote-titulo"
+                              x-data="{ enviando: false }" x-on:submit="if (enviando) { $event.preventDefault() } else { enviando = true }">
+                            @csrf @method('DELETE')
+                            <h2 id="eliminar-lote-titulo" class="text-lg font-semibold text-gray-800">¿Eliminar el {{ $lote->nombrePpq() }}? Ya se presentó.</h2>
+                            <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600">
+                                <li>El PPQ sale de la lista.</li>
+                                <li>{{ $ccfDelLote }} CCF{{ $ncDelLote > 0 ? ' y '.$ncDelLote.' NC' : '' }} {{ $ccfDelLote === 1 && $ncDelLote === 0 ? 'vuelve' : 'vuelven' }} a «por presentar» para armar otro.</li>
+                                <li>{{ $casosDelLote->isNotEmpty() ? 'El registro del caso '.$casosDelLote->implode(', ').' queda anulado' : 'La presentación registrada queda anulada' }}; no se borra, queda como constancia.</li>
+                                @if ($ncDelLote > 0)
+                                    <li>El archivo de NC no se repite: las NC entran solas con su CCF en el PPQ nuevo.</li>
+                                @endif
+                            </ul>
+                            <div class="mt-4">
+                                <label for="eliminar-lote-motivo" class="block text-sm font-medium text-gray-700">Motivo</label>
+                                <input id="eliminar-lote-motivo" name="motivo" required minlength="5" maxlength="500" autocomplete="off"
+                                       value="{{ old('motivo') }}" aria-describedby="eliminar-lote-ayuda"
+                                       class="mt-1 min-h-11 w-full rounded-md border-gray-300 text-sm">
+                                <p id="eliminar-lote-ayuda" class="mt-1 text-xs text-gray-500">Una línea corta, por ejemplo: el cliente rechazó el PPQ.</p>
+                                <x-input-error :messages="$errors->get('motivo')" class="mt-1" />
+                            </div>
+                            <div class="mt-6 flex flex-col gap-3 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
+                                <button type="button" x-on:click="$dispatch('close-modal', 'eliminar-lote')"
+                                        class="inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancelar</button>
+                                <button type="submit" x-bind:disabled="enviando"
+                                        class="inline-flex min-h-11 items-center justify-center rounded-md bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">Sí, eliminar el PPQ</button>
+                            </div>
+                        </form>
+                    </x-modal>
+                @endif
+            @endcan
 
         </div>
     </div>

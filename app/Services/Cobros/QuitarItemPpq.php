@@ -141,7 +141,7 @@ class QuitarItemPpq
                     ['cobro_documento_id' => $doc->id, 'tipo' => TipoEventoCobro::Nota->value, 'referencia_linea' => "ppq-{$lote->id}-quitado"],
                     ['origen' => 'manual', 'fecha' => today()->toDateString(), 'user_id' => $usuario?->id,
                         'datos' => ['ppq_lote_id' => $lote->id] + ($quedan !== null ? ['cobro_solicitud_id' => $quedan->id] : []),
-                        'detalle' => "Se quitó del PPQ {$lote->referencia}"
+                        'detalle' => "Se quitó del {$lote->nombrePpq()}"
                             .($quedan !== null ? " y salió del quedan presentado {$quedan->referencia}" : '').': vuelve a por presentar.'],
                 );
                 $resultado['devueltos']->push($doc);

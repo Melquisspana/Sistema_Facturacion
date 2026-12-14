@@ -6,17 +6,25 @@ use App\Enums\Cobros\TipoEventoCobro;
 use App\Enums\EstadoDte;
 use App\Enums\TipoDte;
 use App\Models\Cliente;
+use App\Models\Cobros\CobroDocumento;
 use App\Models\Cobros\CobroEvento;
 use App\Models\Dte;
 use App\Models\NcExportacionItem;
 use App\Models\PpqItem;
 use App\Models\PpqLote;
 use App\Models\User;
+use App\Services\Cobros\CrearPpqDesdeSeguimiento;
+use App\Services\Cobros\ElegibilidadPpqSeguimiento;
+use App\Services\Cobros\NcDescontadaEnPagoNeto;
 use App\Support\EjercicioControl;
+use App\Support\IdentidadPpq;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
-/** Incorpora NC posteriores al armado, en su lote editable o en el próximo PPQ del cliente. */
+/**
+ * Incorpora NC posteriores al armado, en su lote editable o en el próximo PPQ del cliente.
+ * Ninguna que el cliente ya descontó ({@see sinPagoRegistrado()}).
+ */
 class NcPosterioresLotePpq
 {
     /** NC aceptadas de los CCF de este lote que todavía no ocupan un PPQ vigente. */
@@ -24,7 +32,7 @@ class NcPosterioresLotePpq
     {
         $ids = $lote->items()->where('tipo_dte', '03')->whereNotNull('dte_id')->pluck('dte_id');
 
-        return $this->sinLoteVigente(Dte::sinNcProntoPago()->whereIn('dte_relacionado_id', $ids)->where('tipo_dte', '05')
+        return $this->disponibles(Dte::sinNcProntoPago()->whereIn('dte_relacionado_id', $ids)->where('tipo_dte', '05')
             ->where('estado', EstadoDte::Aceptado->value)->whereNotNull('sello_recepcion')->orderBy('id')->get());
     }
 
@@ -41,9 +49,9 @@ class NcPosterioresLotePpq
     {
         // Las que el TXT devolvió (PendientesDelTxt): el lote del que salieron ya no las retiene.
         $devueltaDe = self::devueltasPorTxt($cliente->id);
-        $devueltas = $this->sinLoteVigente(Dte::sinNcProntoPago()->where('cliente_id', $cliente->id)->where('tipo_dte', '05')
+        $devueltas = $this->disponibles(Dte::sinNcProntoPago()->where('cliente_id', $cliente->id)->where('tipo_dte', '05')
             ->whereKey(array_keys($devueltaDe))->where('estado', EstadoDte::Aceptado->value)->whereNotNull('sello_recepcion')->get(), $devueltaDe);
-        $notas = $this->sinLoteVigente(Dte::sinNcProntoPago()->where('cliente_id', $cliente->id)->where('tipo_dte', '05')
+        $notas = $this->disponibles(Dte::sinNcProntoPago()->where('cliente_id', $cliente->id)->where('tipo_dte', '05')
             ->where('estado', EstadoDte::Aceptado->value)->whereNotNull('sello_recepcion')
             ->whereNotNull('dte_relacionado_id')
             ->whereNotIn('id', NcExportacionItem::query()->select('dte_id'))
@@ -101,11 +109,12 @@ class NcPosterioresLotePpq
     }
 
     /**
-     * Excluye ocupación por id o número normalizado, incluso en items sin DTE vinculado.
+     * Las que pueden entrar: sin ocupar un lote vigente (por id o número normalizado, incluso en
+     * items sin DTE vinculado) y sin pago registrado ({@see sinPagoRegistrado()}).
      *
      * @param  array<int, array<int, int>>  $devueltaDe  lotes que ya no retienen cada NC ({@see devueltasPorTxt()})
      */
-    private function sinLoteVigente(Collection $notas, array $devueltaDe = []): Collection
+    private function disponibles(Collection $notas, array $devueltaDe = []): Collection
     {
         if ($notas->isEmpty()) {
             return $notas;
@@ -115,11 +124,50 @@ class NcPosterioresLotePpq
         $porControl = $ocupados->groupBy(fn ($item) => EjercicioControl::llave($item->numero_control, $item->ejercicio_control) ?? '')
             ->map(fn ($items) => $items->pluck('ppq_lote_id')->map(fn ($id) => (int) $id));
 
-        return $notas->reject(function ($nc) use ($porDte, $porControl, $devueltaDe) {
+        return $this->sinPagoRegistrado($notas->reject(function ($nc) use ($porDte, $porControl, $devueltaDe) {
             $llave = EjercicioControl::llave($nc->numero_control, EjercicioControl::de($nc->fecha_emision));
             $lotes = $porDte->get($nc->id, collect())->merge($llave !== null ? $porControl->get($llave, collect()) : collect());
 
             return $lotes->diff($devueltaDe[$nc->id] ?? [])->isNotEmpty();
+        })->values());
+    }
+
+    /**
+     * Quita las NC que el cliente ya descontó: ninguna vuelve sola a un PPQ, ni al armarlo desde
+     * Cobros ({@see CrearPpqDesdeSeguimiento}), ni suelta del cliente, ni al completar un lote.
+     * Presentarla otra vez la descontaría dos veces; el portal la rechaza porque ya está en un
+     * quedan (Melqui, 14/12/2026).
+     *
+     * Ya descontada es: su documento en Cobros (por dte_id, o por número y ejercicio) tiene pago
+     * registrado, con la misma regla de los CCF ({@see ElegibilidadPpqSeguimiento::pagoAdmitePpq()}),
+     * o el TXT en formato neto la descontó en la línea de su CCF en un lote, aunque ese lote se
+     * haya borrado después ({@see NcDescontadaEnPagoNeto}). Sin documento en Cobros o con el
+     * pago pendiente sigue entrando, como las que el TXT devolvió ({@see devueltasPorTxt()}).
+     *
+     * @param  Collection<int, Dte>  $notas
+     * @return Collection<int, Dte>
+     */
+    public function sinPagoRegistrado(Collection $notas): Collection
+    {
+        if ($notas->isEmpty()) {
+            return $notas;
+        }
+        $ids = $notas->pluck('id')->all();
+        $elegibilidad = app(ElegibilidadPpqSeguimiento::class);
+        $pagadas = CobroDocumento::where('tipo_dte', '05')
+            ->where(fn ($q) => $q->whereIn('dte_id', $ids)->orWhereIn('numero_control_norm',
+                $notas->map(fn (Dte $nc) => IdentidadPpq::normalizar($nc->numero_control))->filter()->unique()->values()))
+            ->get()->reject(fn (CobroDocumento $doc) => $elegibilidad->pagoAdmitePpq($doc));
+        // Los renglones de los lotes donde viajaron, también los borrados: ahí quedó el pago neto de su CCF.
+        $descontadas = app(NcDescontadaEnPagoNeto::class)->enLotes(PpqItem::whereIn('ppq_lote_id',
+            PpqItem::where('tipo_dte', '05')->whereIn('dte_id', $ids)->select('ppq_lote_id'))->get());
+
+        return $notas->reject(function (Dte $nc) use ($pagadas, $descontadas) {
+            $llave = EjercicioControl::llave($nc->numero_control, EjercicioControl::de($nc->fecha_emision));
+
+            return isset($descontadas[$nc->id]) || $pagadas->contains(fn (CobroDocumento $doc) => (int) $doc->dte_id === (int) $nc->id
+                || ($llave !== null && (int) $doc->cliente_id === (int) $nc->cliente_id
+                    && EjercicioControl::llave($doc->numero_control_norm, $doc->getAttribute('ejercicio_control')) === $llave));
         })->values();
     }
 

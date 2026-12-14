@@ -206,19 +206,21 @@ class PpqLoteController extends Controller
         $items = $ficha->pagina($ficha->idsRecientesPrimero($filas));
         // Los nombres de sala que la página busca por código, juntos y no uno por sala.
         PpqItem::precargarSalas($items, OrdenCompra::posicionSala());
+        $estadoReal = app(EstadoRealLotePpq::class)->calcular(collect([$lote]))[$lote->id];
 
         return view('ppq.lotes.show', [
             'lote' => $lote,
             'resumen' => $ficha->resumen($filas),
-            'estadoReal' => app(EstadoRealLotePpq::class)->calcular(collect([$lote]))[$lote->id],
+            'estadoReal' => $estadoReal,
             'ncNuevas' => app(NcPosterioresLotePpq::class)->notas($lote),
             'admiteNcNuevas' => app(NcPosterioresLotePpq::class)->admite($lote),
             'idsCcfLote' => $lote->items->where('tipo_dte', '03')->pluck('dte_id')->filter()->flip(),
             'items' => $items,
             // El aviso de «quitar» dice si el CCF sale también de su quedan presentado.
             'quedanAlQuitar' => $lote->esEditable() ? app(SoltarCcfDelQuedan::class)->quedanesAlQuitar($lote, $items->getCollection()) : [],
-            // Con sus CCF en un quedan armado en Cobros sin presentación registrada, no se elimina (destroy).
-            'quedanSinRegistrar' => $lote->esEditable() ? app(SoltarCcfDelQuedan::class)->quedanSinRegistrarDelLote($lote, bloquear: false) : null,
+            // «Eliminar lote» con la regla de destroy: el porqué si no se elimina, y si pide el motivo.
+            'noSeElimina' => $lote->motivoParaNoEliminar($estadoReal),
+            'eliminarPideMotivo' => $lote->eliminarPideMotivo($estadoReal),
             // Lo que el formato quedan deja fuera porque ya no vale ante Hacienda (#12).
             'fueraDelQuedan' => app(QuedanCallejaExporter::class)->fueraDelArchivo($lote),
         ]);
@@ -270,7 +272,7 @@ class PpqLoteController extends Controller
                     'referencia_linea' => "ppq-{$actual->id}-presentado",
                 ], [
                     'origen' => 'manual', 'fecha' => $datos['fecha'], 'user_id' => $usuario->id,
-                    'detalle' => "Presentado en el portal con el PPQ {$actual->referencia} (marcado a mano).",
+                    'detalle' => "Presentado en el portal con el {$actual->nombrePpq()} (marcado a mano).",
                 ]);
             }
             $actual->update([
@@ -421,31 +423,45 @@ class PpqLoteController extends Controller
     }
 
     /**
-     * Solo se elimina lo que la ficha deja eliminar: un lote que se arma, con la misma regla
-     * que «Editar» ({@see PpqLote::seEditaSegun()}). Presentado, pagado u observado no, aunque
-     * llegue el pedido a mano (sus CCF presentados volvían a «por presentar»), ni el que se
-     * presentó desde Cobros con la columna todavía en borrador, ni aquel cuyos CCF van en un
-     * quedan armado en Cobros sin la presentación registrada. Se revisa con el lote bloqueado,
-     * como el «quitar».
+     * Se elimina en cualquier momento, menos con pagos, con el TXT de pagos subido o con sus
+     * CCF en un quedan de Cobros sin la presentación registrada (Melqui, 14/12/2026; la regla
+     * es {@see PpqLote::motivoParaNoEliminar()}, la misma de la ficha). Se revisa con el lote
+     * bloqueado, como el «quitar».
+     *
+     * Un lote que ya no se arma (presentado, con caso u observado) pide el motivo: el cliente
+     * lo rechazó y se arma otro. Su presentación queda descartada en Cobros (no se borra) y
+     * todos sus documentos actuales, CCF y NC, vuelven a «por presentar». Lo que ya salió del
+     * lote, el archivo de NC y lo pagado no se tocan. Uno que se arma sigue como antes: sin
+     * motivo y sin anular nada.
      */
     public function destroy(Request $request, PpqLote $lote, LiberarCcfDeLoteBorrado $liberador): RedirectResponse
     {
         $resultado = DB::transaction(function () use ($lote, $liberador, $request) {
             $actual = PpqLote::whereKey($lote->id)->lockForUpdate()->firstOrFail();
             $real = app(EstadoRealLotePpq::class)->calcular(collect([$actual]))[$actual->id];
-            if (! $actual->seEditaSegun($real)) {
-                return 'Este PPQ está '.($actual->esEditable() ? $real['estado']['label'] : $actual->estado->label()).' y ya no se elimina.';
+            if (($freno = $actual->motivoParaNoEliminar($real, bloquear: true)) !== null) {
+                return "Este PPQ ya no se elimina: {$freno}.";
             }
-            // Sus CCF van en un quedan armado en Cobros sin la presentación registrada: al
-            // registrarla quedarían presentados sin lote del cual quitarlos, como en el «quitar».
-            if (($quedan = app(SoltarCcfDelQuedan::class)->quedanSinRegistrarDelLote($actual)) !== null) {
-                return "Este PPQ ya no se elimina: sus CCF van en el quedan {$quedan->referencia}, que se armó en Cobros.";
+            $presentado = $actual->eliminarPideMotivo($real);
+            $motivo = $presentado ? $request->validate(
+                ['motivo' => ['required', 'string', 'min:5', 'max:500']],
+                ['motivo.required' => 'Escribí por qué se elimina: el PPQ ya se presentó y el motivo queda en la auditoría.',
+                    'motivo.min' => 'El motivo tiene que decir algo, por ejemplo: el cliente rechazó el PPQ.'],
+                ['motivo' => 'motivo'],
+            )['motivo'] : null;
+            $usuario = $request->user();
+            $casos = $presentado ? $actual->casos()->all() : [];
+            $descartados = $presentado ? $liberador->descartarPresentacion($actual, $usuario, $motivo, $casos) : collect();
+            $resultado = $liberador->liberar($actual, $usuario, conNc: true, motivo: $motivo, casos: $casos);
+            if ($motivo !== null) {
+                $actual->update(['observaciones' => trim(((string) $actual->observaciones)."\nSe eliminó el ".now()->format('d/m/Y')
+                    .($casos === [] ? '' : ' (caso '.implode(', ', $casos).')').": {$motivo}")]);
             }
-            $resultado = $liberador->liberar($actual, $request->user());
             $actual->delete();
             // La baja queda en la auditoría, como editar o marcar presentado: qué lote, de qué
-            // cliente, qué tenía y a qué estado quedó cada CCF. Quién, en el causante.
-            activity()->performedOn($actual)->causedBy($request->user())->withProperties([
+            // cliente, qué tenía, a qué estado quedó cada documento, el motivo y lo descartado.
+            // Quién, en el causante.
+            activity()->performedOn($actual)->causedBy($usuario)->withProperties([
                 'referencia' => $actual->referencia,
                 'cliente_id' => $actual->cliente_id,
                 'cliente' => $actual->cliente?->nombre,
@@ -458,14 +474,22 @@ class PpqLoteController extends Controller
                     'motivo' => $fila['motivo'],
                 ])->values()->all(),
                 'ya_estaban_por_presentar' => $resultado['sin_cambio']->pluck('numero_control')->values()->all(),
+            ] + ($motivo === null ? [] : ['motivo' => $motivo]) + [
+                'casos' => $casos,
+                'eventos_descartados' => $descartados->pluck('id')->all(),
             ])->log('ppq.lote_eliminado');
 
-            return $resultado;
+            return $resultado + ['casos' => $casos, 'descartados' => $descartados];
         });
         if (is_string($resultado)) {
             return redirect()->route('ppq.lotes.show', $lote)->with('error', $resultado);
         }
-        $mensaje = 'Lote PPQ eliminado. '.$resultado['liberados']->count().' CCF volvieron a por presentar.';
+        $nc = $resultado['liberados']->where('tipo_dte', '05')->count();
+        $mensaje = 'Lote PPQ eliminado. '.$resultado['liberados']->where('tipo_dte', '03')->count().' CCF'
+            .($nc > 0 ? " y {$nc} NC" : '').' volvieron a por presentar.';
+        if ($resultado['descartados']->isNotEmpty()) {
+            $mensaje .= ' Se anuló la presentación'.($resultado['casos'] === [] ? '' : ' del caso '.implode(', ', $resultado['casos'])).'.';
+        }
         if ($resultado['conservados']->isNotEmpty()) {
             $mensaje .= ' No se tocaron '.$resultado['conservados']->count().': '
                 .$resultado['conservados']->map(fn ($fila) => $fila['documento']->correlativoCorto().' ('.$fila['motivo'].')')->implode('; ').'.';

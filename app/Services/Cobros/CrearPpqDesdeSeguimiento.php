@@ -17,8 +17,9 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Arma un PPQ (lote) con los CCF entregados que se marcan en el Seguimiento, más las NC
- * vigentes emitidas contra ellos. Los CCF quedan «en PPQ» hasta que se cargue el reporte
- * del caso (presentado) o el TXT (pagado).
+ * vigentes emitidas contra ellos que el cliente todavía no descontó
+ * ({@see NcPosterioresLotePpq::sinPagoRegistrado()}). Los CCF quedan «en PPQ» hasta que se
+ * cargue el reporte del caso (presentado) o el TXT (pagado).
  */
 class CrearPpqDesdeSeguimiento
 {
@@ -53,6 +54,15 @@ class CrearPpqDesdeSeguimiento
                 throw ValidationException::withMessages(['documentos' => 'No se creó el PPQ. '.implode('; ', $problemas).'.']);
             }
 
+            // Las NC vigentes de esos CCF que todavía no viajaron en otro PPQ ni el cliente ya
+            // descontó, leídas de una vez para todos los CCF elegidos.
+            $notas = app(NcPosterioresLotePpq::class)->sinPagoRegistrado(Dte::sinNcProntoPago()
+                ->whereIn('dte_relacionado_id', $documentos->pluck('dte_id')->filter()->all())->where('tipo_dte', '05')
+                ->where('estado', EstadoDte::Aceptado->value)->whereNotNull('sello_recepcion')->orderBy('id')->get()
+                ->reject(fn (Dte $nc) => $enLotes->has(EjercicioControl::llave($nc->numero_control, EjercicioControl::de($nc->fecha_emision)))
+                    || $enLotes->has('dte:'.$nc->id))->values())
+                ->groupBy('dte_relacionado_id');
+
             $lote = PpqLote::create([
                 'referencia' => 'PPQ '.now()->locale('es')->translatedFormat('j \d\e F Y'),
                 'fecha' => today(),
@@ -80,16 +90,7 @@ class CrearPpqDesdeSeguimiento
                 ]);
                 $doc->forceFill(['presentacion_estado' => EstadoPresentacionCobro::Preparada->value])->save();
 
-                if ($doc->dte_id === null) {
-                    continue;
-                }
-                // Sus NC vigentes que todavía no viajaron en otro PPQ.
-                $notas = Dte::sinNcProntoPago()->where('dte_relacionado_id', $doc->dte_id)->where('tipo_dte', '05')
-                    ->where('estado', EstadoDte::Aceptado->value)->whereNotNull('sello_recepcion')->get();
-                foreach ($notas as $nc) {
-                    if ($enLotes->has(EjercicioControl::llave($nc->numero_control, EjercicioControl::de($nc->fecha_emision))) || $enLotes->has('dte:'.$nc->id)) {
-                        continue;
-                    }
+                foreach ($doc->dte_id === null ? [] : $notas->get($doc->dte_id, []) as $nc) {
                     $lote->items()->create(NcPosterioresLotePpq::datosItemNc($nc));
                 }
             }
