@@ -24,6 +24,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * @phpstan-type Pendiente array{parte: ContingenciaEvento|null, lote: bool, limite: Carbon|null, vencido: bool, porVencer: bool}
+ */
 class LoteDteService
 {
     /**
@@ -78,6 +81,67 @@ class LoteDteService
         $ahora = HoraNegocio::ahora();
 
         return $plazo !== null && $ahora->gt($plazo->copy()->subHours(self::HORAS_AVISO_POR_VENCER)) && ! $ahora->gt($plazo);
+    }
+
+    /**
+     * Lo que falta hacer con una contingencia terminada, cada cosa con su plazo: el aviso a
+     * Hacienda sin enviar, una parte del aviso que Hacienda todavía no recibió o una recibida
+     * con documentos sin sello. Sin documentos que informar no hay aviso que mandar
+     * (preparar() no arma nada). Es la regla de x-plazos-contingencia y de la franja de
+     * arriba de las pantallas; vacío si todavía no terminó o si no falta nada.
+     *
+     * @return Collection<int, Pendiente>
+     */
+    public function pendientes(Contingencia $contingencia): Collection
+    {
+        if (! $contingencia->cese) {
+            return collect();
+        }
+        $partes = $this->eventos->vigentes($contingencia->relationLoaded('eventos') ? $contingencia->eventos : $contingencia->eventos()->get());
+        $pendiente = fn (?ContingenciaEvento $parte, bool $lote, ?Carbon $limite) => ['parte' => $parte, 'lote' => $lote, 'limite' => $limite,
+            'vencido' => $limite !== null && HoraNegocio::ahora()->gt($limite), 'porVencer' => $this->porVencer($limite)];
+        if ($partes->isEmpty()) {
+            return $this->tieneSinSello($contingencia)
+                ? collect([$pendiente(null, false, $this->eventos->plazo($contingencia))])
+                : collect();
+        }
+
+        return $partes
+            ->filter(fn (ContingenciaEvento $parte) => $parte->estado !== 'sin_documentos'
+                && ($parte->estado !== 'recibido' || $this->tieneSinSello($parte)))
+            ->map(fn (ContingenciaEvento $parte) => $parte->estado === 'recibido'
+                ? $pendiente($parte, true, $this->plazo($parte))
+                : $pendiente($parte, false, $this->eventos->plazo($contingencia, $parte)))
+            ->values();
+    }
+
+    /**
+     * Las terminadas que todavía tienen algo pendiente ({@see pendientes()}), la última
+     * primero. Va en la franja de todas las pantallas: dos consultas, por muchas que haya.
+     *
+     * @return Collection<int, array{contingencia: Contingencia, pendientes: Collection<int, Pendiente>}>
+     */
+    public function terminadasConPendientes(): Collection
+    {
+        $sinSello = fn ($dtes) => $dtes->where(fn ($q) => $q->whereNull('sello_recepcion')->orWhere('sello_recepcion', ''));
+
+        return Contingencia::whereIn('estado', ['cerrada', 'informada', 'vencida'])->whereNotNull('cese')
+            ->withExists(['dtes as tiene_sin_sello' => $sinSello])
+            ->with(['eventos' => fn ($eventos) => $eventos->orderBy('id')->withExists(['dtes as tiene_sin_sello' => $sinSello])])
+            ->orderByDesc('id')->get()
+            ->map(fn (Contingencia $contingencia) => ['contingencia' => $contingencia, 'pendientes' => $this->pendientes($contingencia)])
+            ->filter(fn (array $fila) => $fila['pendientes']->isNotEmpty())
+            ->values();
+    }
+
+    /** Si tiene documentos sin sello; usa lo traído con withExists, si vino. */
+    private function tieneSinSello(Contingencia|ContingenciaEvento $modelo): bool
+    {
+        $traido = $modelo->getAttributes()['tiene_sin_sello'] ?? null;
+
+        return $traido !== null
+            ? (bool) $traido
+            : $modelo->dtes()->where(fn ($q) => $q->whereNull('sello_recepcion')->orWhere('sello_recepcion', ''))->exists();
     }
 
     /**

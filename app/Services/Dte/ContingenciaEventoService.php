@@ -70,7 +70,13 @@ class ContingenciaEventoService
     /** Conserva los intentos anteriores; solo los ultimos de cada parte son vigentes. */
     public function partesVigentes(Contingencia $contingencia): Collection
     {
-        return $contingencia->eventos()->orderBy('id')->get()->keyBy('parte')->sortKeys()->values();
+        return $this->vigentes($contingencia->eventos()->orderBy('id')->get());
+    }
+
+    /** De los intentos ya traídos, el último de cada parte, en orden de parte. */
+    public function vigentes(Collection $eventos): Collection
+    {
+        return $eventos->sortBy('id')->keyBy('parte')->sortKeys()->values();
     }
 
     /**

@@ -3,6 +3,31 @@
     <div class="mx-auto max-w-7xl space-y-4 px-6 py-8 text-gray-900 dark:text-gray-100">
         @if (session('status'))<p role="status">{{ session('status') }}</p>@endif
         @if ($errors->any())<p role="alert">{{ $errors->first() }}</p>@endif
+        {{-- Activar estaba en la franja de arriba de todas las pantallas (hasta el 14/12/2026).
+             Con una activa no se ofrece: la franja trae «Terminar contingencia». Los errores de
+             tipo y motivo los dibuja esa franja, igual que los de terminar. --}}
+        @unless (app(\App\Services\Dte\ContingenciaService::class)->activa())
+            <section class="space-y-3 rounded-md border border-gray-300 p-4" aria-labelledby="activar-contingencia">
+                <h3 id="activar-contingencia" class="font-semibold">Activar modo contingencia</h3>
+                <p class="text-sm">Los documentos se firmarán sin transmitirse al MH hasta su regularización.</p>
+                <form method="POST" action="{{ route('facturacion.contingencia.activar') }}" class="space-y-3">
+                    @csrf
+                    <div>
+                        <label for="tipo-contingencia" class="block text-sm font-medium text-gray-700">Tipo de contingencia</label>
+                        <select id="tipo-contingencia" name="tipo" required class="mt-1 block min-h-11 w-full rounded-md border-gray-300 text-gray-900 sm:w-auto">
+                            @foreach ([1 => 'MH no disponible', 2 => 'Sistema del emisor no disponible', 3 => 'Falla de internet del emisor', 4 => 'Falla de energía del emisor', 5 => 'Otro'] as $tipoContingencia => $nombreContingencia)
+                                <option value="{{ $tipoContingencia }}" @selected((int) old('tipo') === $tipoContingencia)>{{ $tipoContingencia }} · {{ $nombreContingencia }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label for="motivo-contingencia" class="block text-sm font-medium text-gray-700">Motivo (obligatorio para el tipo 5)</label>
+                        <textarea id="motivo-contingencia" name="motivo" maxlength="500" rows="2" class="mt-1 block w-full rounded-md border-gray-300 text-gray-900">{{ old('motivo') }}</textarea>
+                    </div>
+                    <x-primary-button>Activar contingencia</x-primary-button>
+                </form>
+            </section>
+        @endunless
         @if ($paraRevision->isNotEmpty())
             <section class="space-y-3 rounded border border-amber-500 p-4" aria-labelledby="revision-manual">
                 <h3 id="revision-manual" class="font-semibold">Para revisión manual</h3>
