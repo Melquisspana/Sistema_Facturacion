@@ -9,6 +9,7 @@ use App\Models\Cliente;
 use App\Models\Cobros\CobroDocumento;
 use App\Models\Dte;
 use App\Models\PpqItem;
+use App\Models\PpqLote;
 use App\Models\User;
 use App\Support\EjercicioControl;
 use App\Support\IdentidadPpq;
@@ -377,17 +378,18 @@ class AltaCobrosService
             ->first();
 
         if ($item !== null) {
-            $lote = $item->lote?->referencia ?? ('#'.$item->ppq_lote_id);
+            // «PPQ-JUNIO» o «PPQ Junio»: sin repetir «PPQ» cuando la referencia ya empieza así.
+            $lote = $item->lote instanceof PpqLote && filled($item->lote->referencia) ? $item->lote->nombrePpq() : 'PPQ #'.$item->ppq_lote_id;
 
             return $item->estaConciliado()
                 ? [
                     'revisar' => true,
-                    'motivo' => "Ya figura cobrado en el lote PPQ {$lote} por el circuito anterior. "
+                    'motivo' => "Ya figura cobrado en el lote {$lote} por el circuito anterior. "
                         .'Confirmar antes de volver a reclamarlo.',
                 ]
                 : [
                     'revisar' => true,
-                    'motivo' => "Ya viajó en el lote PPQ {$lote} por el circuito anterior, sin pago conciliado. "
+                    'motivo' => "Ya viajó en el lote {$lote} por el circuito anterior, sin pago conciliado. "
                         .'Confirmar si se presentó y si se cobró.',
                 ];
         }

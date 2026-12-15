@@ -152,6 +152,42 @@ final class IdentidadPpq
             ->first();
     }
 
+    /**
+     * {@see dteLocal()} de varios documentos en UNA consulta, con el mismo desempate, para quien
+     * recorre muchos renglones (los snapshots de Gmail de un lote, por ejemplo).
+     *
+     * @param  iterable<int, array{0: ?string, 1: ?int}>  $documentos  [número de control, ejercicio]
+     * @return array<string, Dte> llave de {@see EjercicioControl::llave()} => su DTE local
+     */
+    public static function dtesLocales(iterable $documentos): array
+    {
+        $llaves = [];
+        foreach ($documentos as [$numero, $ejercicio]) {
+            if ($ejercicio !== null && ($llave = EjercicioControl::llave($numero, $ejercicio)) !== null) {
+                $llaves[$llave] = true;
+            }
+        }
+        if ($llaves === []) {
+            return [];
+        }
+
+        $dtes = [];
+        Dte::query()
+            ->whereIn(self::columnaNormalizada(), self::claves(array_map(fn ($llave) => explode('|', $llave, 2)[1], array_keys($llaves))))
+            ->orderByRaw(VigenciaFiscalDte::SQL_PRIORIDAD, VigenciaFiscalDte::bindingsPrioridad())
+            ->orderByRaw('CASE WHEN ambiente = ? THEN 0 ELSE 1 END', [(string) config('dte.ambiente')])
+            ->orderByDesc('id')
+            ->get()
+            ->each(function (Dte $dte) use ($llaves, &$dtes) {
+                $llave = EjercicioControl::llave($dte->numero_control, EjercicioControl::de($dte->fecha_emision));
+                if ($llave !== null && isset($llaves[$llave])) {
+                    $dtes[$llave] ??= $dte;
+                }
+            });
+
+        return $dtes;
+    }
+
     /** Ejercicios distintos para explicar una identidad local ambigua. */
     public static function ejerciciosDe(?string $numero, ?string $ambiente = null): array
     {

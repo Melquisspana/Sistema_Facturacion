@@ -148,7 +148,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
         $this->assertSame(EstadoVinculacionAlbaran::Vinculado, $veredicto['estado']);
         $this->assertSame($a->id, $veredicto['albaran_id']);
-        $this->assertStringContainsString('lote PPQ PPQ-JUNIO', (string) $veredicto['motivo']);
+        $this->assertStringContainsString('albarán guardado en el lote PPQ-JUNIO (#', (string) $veredicto['motivo'], 'Sin repetir «PPQ».');
 
         // auditar no escribe nada.
         $this->assertNull($documento->fresh()->ppq_albaran_id);
@@ -170,7 +170,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
         $this->assertSame(EstadoVinculacionAlbaran::Vinculado, $estado);
         $this->assertSame($a->id, $documento->ppq_albaran_id);
         // Lo persistido dice POR QUÉ: el lote PPQ, no la fórmula de la comprobación bajo bloqueo.
-        $this->assertStringContainsString('lote PPQ PPQ-JUNIO', (string) $documento->vinculacion_motivo);
+        $this->assertStringContainsString('albarán guardado en el lote PPQ-JUNIO (#', (string) $documento->vinculacion_motivo, 'Sin repetir «PPQ».');
         $this->assertSame($a->id, $documento->vinculacion_candidatos[0]['id']);
         $this->assertSame('sin_presentar', $documento->presentacion_estado->value);
         $this->assertSame('pendiente', $documento->pago_estado->value);
@@ -330,6 +330,7 @@ class CobrosVinculoHistoricoPpqTest extends TestCase
 
         $this->assertSame(EstadoVinculacionAlbaran::Revisar, $veredicto['estado']);
         $this->assertStringContainsString('apunta explícitamente', (string) $veredicto['motivo']);
+        $this->assertStringContainsString('pero el lote PPQ-JUNIO (#', (string) $veredicto['motivo'], 'Sin repetir «PPQ».');
         $this->assertCount(2, $veredicto['candidatos']);
         $this->assertContains($explicito->id, array_column($veredicto['candidatos'], 'id'));
     }

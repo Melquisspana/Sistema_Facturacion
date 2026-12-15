@@ -214,6 +214,24 @@ class CobrosAltaTest extends TestCase
         $this->assertSame('pendiente', $documento->pago_estado->value);
     }
 
+    /** El antecedente nombra el lote sin repetir «PPQ» cuando la referencia ya empieza así. */
+    public function test_el_antecedente_nombra_el_lote_sin_repetir_ppq(): void
+    {
+        $numero = 'DTE-03-M001P002-000000000000901';
+        $item = PpqItem::create(['ppq_lote_id' => PpqLote::create(['referencia' => 'PPQ-JUNIO', 'fecha' => now(), 'estado' => 'listo'])->id,
+            'tipo_dte' => '03', 'numero_control' => $numero, 'monto_dte' => '10.00']);
+        $antecedente = fn () => app(AltaCobrosService::class)->antecedente($numero)['motivo'];
+
+        $this->assertSame('Ya viajó en el lote PPQ-JUNIO por el circuito anterior, sin pago conciliado. '
+            .'Confirmar si se presentó y si se cobró.', $antecedente());
+
+        $item->lote->update(['referencia' => 'Junio']);
+        $item->update(['conciliacion_estado' => 'pagado', 'monto_pagado' => '10.00']);
+
+        $this->assertSame('Ya figura cobrado en el lote PPQ Junio por el circuito anterior. '
+            .'Confirmar antes de volver a reclamarlo.', $antecedente());
+    }
+
     /** Un CCF que todavía no tiene aceptación real del MH no entra. */
     public function test_un_documento_sin_aceptacion_real_no_entra(): void
     {
