@@ -86,9 +86,11 @@ class LoteDteService
     /**
      * Lo que falta hacer con una contingencia terminada, cada cosa con su plazo: el aviso a
      * Hacienda sin enviar, una parte del aviso que Hacienda todavía no recibió o una recibida
-     * con documentos sin sello. Sin documentos que informar no hay aviso que mandar
-     * (preparar() no arma nada). Es la regla de x-plazos-contingencia y de la franja de
-     * arriba de las pantallas; vacío si todavía no terminó o si no falta nada.
+     * con documentos por enviar ({@see porEnviar()}). Sin documentos que informar no hay
+     * aviso que mandar (preparar() no arma nada). Vencida, ya no se manda nada de ninguna
+     * parte (verificarEvento() y el aviso la rechazan): todo sale vencido. Es la regla de
+     * x-plazos-contingencia y de la franja de arriba de las pantallas; vacío si todavía no
+     * terminó o si no falta nada.
      *
      * @return Collection<int, Pendiente>
      */
@@ -98,8 +100,12 @@ class LoteDteService
             return collect();
         }
         $partes = $this->eventos->vigentes($contingencia->relationLoaded('eventos') ? $contingencia->eventos : $contingencia->eventos()->get());
-        $pendiente = fn (?ContingenciaEvento $parte, bool $lote, ?Carbon $limite) => ['parte' => $parte, 'lote' => $lote, 'limite' => $limite,
-            'vencido' => $limite !== null && HoraNegocio::ahora()->gt($limite), 'porVencer' => $this->porVencer($limite)];
+        $vencida = $contingencia->estado === 'vencida';
+        $pendiente = function (?ContingenciaEvento $parte, bool $lote, ?Carbon $limite) use ($vencida): array {
+            $vencido = $vencida || ($limite !== null && HoraNegocio::ahora()->gt($limite));
+
+            return ['parte' => $parte, 'lote' => $lote, 'limite' => $limite, 'vencido' => $vencido, 'porVencer' => ! $vencido && $this->porVencer($limite)];
+        };
         if ($partes->isEmpty()) {
             return $this->tieneSinSello($contingencia)
                 ? collect([$pendiente(null, false, $this->eventos->plazo($contingencia))])
@@ -123,25 +129,39 @@ class LoteDteService
      */
     public function terminadasConPendientes(): Collection
     {
-        $sinSello = fn ($dtes) => $dtes->where(fn ($q) => $q->whereNull('sello_recepcion')->orWhere('sello_recepcion', ''));
+        $porEnviar = fn ($dtes) => $this->porEnviar($dtes);
 
         return Contingencia::whereIn('estado', ['cerrada', 'informada', 'vencida'])->whereNotNull('cese')
-            ->withExists(['dtes as tiene_sin_sello' => $sinSello])
-            ->with(['eventos' => fn ($eventos) => $eventos->orderBy('id')->withExists(['dtes as tiene_sin_sello' => $sinSello])])
+            ->withExists(['dtes as tiene_sin_sello' => $porEnviar])
+            ->with(['eventos' => fn ($eventos) => $eventos->orderBy('id')->withExists(['dtes as tiene_sin_sello' => $porEnviar])])
             ->orderByDesc('id')->get()
             ->map(fn (Contingencia $contingencia) => ['contingencia' => $contingencia, 'pendientes' => $this->pendientes($contingencia)])
             ->filter(fn (array $fila) => $fila['pendientes']->isNotEmpty())
             ->values();
     }
 
-    /** Si tiene documentos sin sello; usa lo traído con withExists, si vino. */
+    /**
+     * Los documentos que todavía esperan a Hacienda: firmados y sin sello, los mismos que
+     * preparar() mete en un lote. Un rechazado tampoco tiene sello, pero ya terminó: se emite
+     * corregido, no se manda.
+     *
+     * @param  mixed  $dtes  la consulta o la relación de documentos
+     * @return mixed la misma, filtrada
+     */
+    private function porEnviar($dtes)
+    {
+        return $dtes->where('estado', EstadoDte::Firmado->value)
+            ->where(fn ($q) => $q->whereNull('sello_recepcion')->orWhere('sello_recepcion', ''));
+    }
+
+    /** Si tiene documentos por enviar ({@see porEnviar()}); usa lo traído con withExists, si vino. */
     private function tieneSinSello(Contingencia|ContingenciaEvento $modelo): bool
     {
         $traido = $modelo->getAttributes()['tiene_sin_sello'] ?? null;
 
         return $traido !== null
             ? (bool) $traido
-            : $modelo->dtes()->where(fn ($q) => $q->whereNull('sello_recepcion')->orWhere('sello_recepcion', ''))->exists();
+            : $this->porEnviar($modelo->dtes())->exists();
     }
 
     /**

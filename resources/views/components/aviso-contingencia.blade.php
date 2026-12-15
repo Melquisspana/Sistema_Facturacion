@@ -18,15 +18,15 @@
         @endif
     @endcan
 @endif
-{{-- Solo los errores de su botón «Terminar contingencia». Un 'tipo' o un 'motivo' es de otro
-     formulario (activar, en Pendientes de envío; el motivo de un ajuste o de eliminar un PPQ)
-     y va junto a su campo, en su pantalla. --}}
+{{-- Solo 'contingencia': vuelve así «Terminar contingencia», que se toca desde cualquier
+     pantalla, y también enviar el aviso, los lotes o consultar. Las pantallas de contingencia
+     no la repiten. Un 'tipo', un 'motivo' o un 'cese' es un campo de otro formulario (activar,
+     en Pendientes de envío; «Guardar corrección», en la ficha; el motivo de un ajuste o de un
+     PPQ) y va debajo de su campo, en su pantalla. --}}
 @if (config('dte.contingencia.enabled', false) && isset($errors))
-    @foreach (['contingencia', 'cese'] as $campoContingencia)
-        @error($campoContingencia)
-            <p role="alert" class="border-b border-red-200 bg-red-50 px-6 py-2 text-red-700">{{ $message }}</p>
-        @enderror
-    @endforeach
+    @error('contingencia')
+        <p role="alert" class="border-b border-red-200 bg-red-50 px-6 py-2 text-red-700">{{ $message }}</p>
+    @enderror
 @endif
 @if ($contingencia)
     <div role="status" class="border-b border-amber-300 bg-amber-50 px-6 py-3 text-amber-800">
@@ -72,10 +72,12 @@
             $plazosTerminada = $terminadaPendiente['pendientes']->filter(fn (array $pendiente) => $pendiente['limite'] !== null)
                 ->sortBy(fn (array $pendiente) => $pendiente['limite']->getTimestamp())->unique('vencido');
             $periodoTerminada = $terminada->inicio->format('d/m/Y H:i').' al '.$terminada->cese->format('d/m/Y H:i');
-            // «Revisar» lleva adonde está la acción: si solo faltan lotes por mandar, a
-            // «Pendientes de envío» («Enviar a Hacienda»); si falta el aviso, a la ficha.
+            // «Revisar» lleva adonde está la acción: si solo faltan lotes y alguno todavía se
+            // puede mandar, a sus documentos en «Pendientes de envío» («Enviar a Hacienda»);
+            // si falta el aviso o ya venció todo, a la ficha.
             $revisarTerminada = $terminadaPendiente['pendientes']->every(fn (array $pendiente) => $pendiente['lote'])
-                ? route('facturacion.contingencia.pendientes')
+                && $terminadaPendiente['pendientes']->contains(fn (array $pendiente) => ! $pendiente['vencido'])
+                ? route('facturacion.contingencia.pendientes', ['contingencia' => $terminada->id])
                 : route('facturacion.contingencia.show', $terminada);
         @endphp
         <p role="status" class="border-b border-amber-300 bg-amber-50 px-6 py-3 text-amber-800">

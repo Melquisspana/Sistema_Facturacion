@@ -105,8 +105,11 @@ class ContingenciaService
                 throw ValidationException::withMessages(['contingencia' => 'No hay una contingencia activa.']);
             }
             $fecha = $cese ? HoraNegocio::aLocal($cese) : HoraNegocio::ahora();
+            // Con la clave de las acciones de contingencia: «Terminar» es un botón sin campo de
+            // cese, y la franja, que se ve en todas las pantallas, dibuja solo esa clave. 'cese'
+            // es el campo de «Guardar corrección» y va debajo de él, en la ficha.
             if ($fecha->lt($contingencia->inicio) || $fecha->gt(HoraNegocio::ahora())) {
-                throw ValidationException::withMessages(['cese' => 'El cese debe estar entre el inicio de la contingencia y la hora actual.']);
+                throw ValidationException::withMessages(['contingencia' => 'El cese debe estar entre el inicio de la contingencia y la hora actual.']);
             }
             $contingencia->update(['cese' => $fecha, 'estado' => 'cerrada', 'activa_unica' => null, 'cerrada_por' => $usuario?->id]);
             activity('dte_contingencia')->performedOn($contingencia)->causedBy($usuario)

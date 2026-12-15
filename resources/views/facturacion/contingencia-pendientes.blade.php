@@ -2,11 +2,11 @@
     <x-slot name="header"><h2 class="text-xl font-semibold">Pendientes de envío</h2></x-slot>
     <div class="mx-auto max-w-7xl space-y-4 px-6 py-8 text-gray-900 dark:text-gray-100">
         @if (session('status'))<p role="status">{{ session('status') }}</p>@endif
-        {{-- Cada error se dice una sola vez: 'contingencia' y 'cese' los dibuja la franja de
-             arriba (esta pantalla pide el interruptor prendido), y 'tipo' y 'motivo', activar,
-             debajo de su campo. Acá, lo demás. --}}
+        {{-- Cada error se dice una sola vez: 'contingencia' lo dibuja la franja de arriba (esta
+             pantalla pide el interruptor prendido), y 'tipo' y 'motivo', activar, debajo de su
+             campo. Acá, lo demás. --}}
         @php
-            $otrosErrores = collect($errors->getMessages())->except(['tipo', 'motivo', 'contingencia', 'cese'])->flatten();
+            $otrosErrores = collect($errors->getMessages())->except(['tipo', 'motivo', 'contingencia'])->flatten();
         @endphp
         @if ($otrosErrores->isNotEmpty())<p role="alert">{{ $otrosErrores->first() }}</p>@endif
         {{-- Activar estaba en la franja de arriba de todas las pantallas (hasta el 14/12/2026).
@@ -68,6 +68,11 @@
             </section>
         @endif
         <p>Plazos en hora de El Salvador. Vencida la contingencia, gestioná una prórroga ante el MH.</p>
+        {{-- Llegó desde «Revisar» o desde la ficha: la lista trae solo esa contingencia. --}}
+        @if ($deContingencia)
+            <p>Documentos de la contingencia del {{ $deContingencia->inicio->format('d/m/Y H:i') }}{{ $deContingencia->cese ? ' al '.$deContingencia->cese->format('d/m/Y H:i') : '' }}, primero los que faltan enviar.
+                <a class="inline-flex min-h-11 items-center underline" href="{{ route('facturacion.contingencia.pendientes') }}">Ver todos</a></p>
+        @endif
         @if ($lotesConError->isNotEmpty())
             <section class="space-y-3 rounded border border-amber-500 p-4" aria-labelledby="lotes-rechazados">
                 <h3 id="lotes-rechazados" class="font-semibold">Lotes rechazados al enviar</h3>

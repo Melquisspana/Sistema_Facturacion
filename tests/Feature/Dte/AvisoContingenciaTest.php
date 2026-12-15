@@ -7,6 +7,7 @@ use App\Models\ContingenciaEvento;
 use App\Models\Dte;
 use App\Models\User;
 use App\Services\Dte\ContingenciaService;
+use App\Services\Dte\LoteDteService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -255,6 +256,126 @@ class AvisoContingenciaTest extends TestCase
         $this->assertStringNotContainsString('Enviar los documentos sin sello', $vencido);
     }
 
+    /**
+     * Un rechazado tampoco tiene sello, pero ya terminó: no va en un lote, se emite corregido.
+     * Antes contaba como «sin sello»: la franja seguía con la contingencia y la ficha de una
+     * ya regularizada pedía mandar sus lotes y, pasadas las 72 h, una prórroga para siempre.
+     */
+    public function test_un_rechazado_no_deja_lotes_por_mandar_ni_plazo(): void
+    {
+        $contingencia = $this->terminadaConAvisoPorEnviar();
+        $recibida = $this->parte($contingencia, 'recibido');
+        Dte::whereKey($contingencia->dtes()->value('id'))->update(['contingencia_evento_id' => $recibida->id,
+            'estado' => 'aceptado', 'sello_recepcion' => 'SELLO-INVENTADO']);
+        Dte::whereKey($this->documento($contingencia, $recibida)->id)->update(['estado' => 'rechazado']);
+        $contingencia->update(['estado' => 'informada']);
+        $this->actingAs($this->administrador());
+
+        // Antes de que la tarea la pase a regularizada, la franja tampoco la muestra.
+        $this->assertSame('', $this->franja());
+
+        app(LoteDteService::class)->actualizarEstado($contingencia);
+        $this->assertSame('regularizada', $contingencia->refresh()->estado);
+        Carbon::setTestNow(now()->addDays(4));
+        $ficha = Str::between($this->get(route('facturacion.contingencia.show', $contingencia))->assertOk()->getContent(), '<main>', '</main>');
+        $this->assertStringContainsString('Parte 1: recibido.', $ficha);
+        foreach (['Plazos en hora', '72 h (lote)', 'Pendiente de regularización', 'Vencido', 'prórroga', 'Enviar los documentos sin sello'] as $texto) {
+            $this->assertStringNotContainsString($texto, $ficha);
+        }
+    }
+
+    /**
+     * Vencida, ya no se manda nada de ninguna parte: ni el aviso ni los lotes (el servidor lo
+     * rechaza y la tarea la salta). Antes la franja y la ficha mostraban como vigente el plazo
+     * de la parte recibida después y mandaban a Pendientes, donde todo dice «Vencido».
+     */
+    public function test_vencida_ninguna_parte_queda_vigente_y_revisar_va_a_la_ficha(): void
+    {
+        $contingencia = $this->terminadaConAvisoPorEnviar();
+        Carbon::setTestNow(Carbon::parse('2026-12-14 12:00:00', 'America/El_Salvador'));
+        $primera = $this->parte($contingencia, 'recibido');
+        Dte::whereKey($contingencia->dtes()->value('id'))->update(['contingencia_evento_id' => $primera->id]);
+        Carbon::setTestNow(Carbon::parse('2026-12-15 10:00:00', 'America/El_Salvador'));
+        $segunda = $this->parte($contingencia, 'recibido', 2);
+        $this->documento($contingencia, $segunda);
+        $contingencia->update(['estado' => 'informada']);
+        Carbon::setTestNow(Carbon::parse('2026-12-17 12:00:01', 'America/El_Salvador'));
+        app(LoteDteService::class)->actualizarEstado($contingencia);
+        $this->assertSame('vencida', $contingencia->refresh()->estado);
+        $this->actingAs($this->administrador());
+
+        $franja = $this->franja();
+        $this->assertStringContainsString('Plazo: 17/12/2026 12:00.', $franja);
+        $this->assertStringContainsString('Vencido: gestioná una prórroga ante el MH.', $franja);
+        $this->assertStringNotContainsString('Plazo: 18/12/2026 10:00.', $franja);
+        $this->assertStringContainsString(route('facturacion.contingencia.show', $contingencia), $franja);
+        $this->assertStringNotContainsString(route('facturacion.contingencia.pendientes'), $franja);
+
+        $ficha = Str::between($this->get(route('facturacion.contingencia.show', $contingencia))->assertOk()->getContent(), '<main>', '</main>');
+        $this->assertMatchesRegularExpression('/72 h \(lote\), parte 2: 18\/12\/2026 10:00:00\.\s+Vencido: gestioná una prórroga ante el MH\./u', $ficha);
+        $this->assertStringNotContainsString('Pendiente de regularización', $ficha);
+        $this->assertStringNotContainsString('Enviar los documentos sin sello', $ficha);
+    }
+
+    /**
+     * «Revisar» y el enlace de la ficha llevan a los documentos de esa contingencia. Pendientes
+     * lista todas, de 50 en 50 y del más nuevo al más viejo: con otra más nueva de más de 50
+     * documentos, la primera página no tenía «Enviar a Hacienda» de esta.
+     */
+    public function test_revisar_lleva_a_los_documentos_de_esa_contingencia(): void
+    {
+        $vieja = $this->terminadaConAvisoPorEnviar();
+        $recibida = $this->parte($vieja, 'recibido');
+        Dte::whereKey($vieja->dtes()->value('id'))->update(['contingencia_evento_id' => $recibida->id]);
+        $vieja->update(['estado' => 'informada']);
+        $nueva = $this->terminadaConAvisoPorEnviar();
+        foreach (range(1, 51) as $vuelta) {
+            $this->documento($nueva, conSello: true);
+        }
+        Dte::where('contingencia_id', $nueva->id)->update(['estado' => 'aceptado', 'sello_recepcion' => 'SELLO-INVENTADO']);
+        $this->actingAs($this->administrador());
+        $enviar = route('facturacion.contingencia.lotes.enviar', $recibida);
+
+        $this->assertSame(1, preg_match('/<a [^>]*href="([^"]*)"[^>]*>Revisar/', $this->franja(), $revisar));
+        $this->assertStringContainsString($enviar, $this->get(html_entity_decode($revisar[1]))->assertOk()->getContent());
+
+        $ficha = $this->get(route('facturacion.contingencia.show', $vieja))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/<a [^>]*href="([^"]*)"[^>]*>Enviar los documentos sin sello/', $ficha, $desdeFicha));
+        $this->assertStringContainsString($enviar, $this->get(html_entity_decode($desdeFicha[1]))->assertOk()->getContent());
+    }
+
+    /**
+     * En la ficha cada error se dice una vez. 'contingencia' lo devuelven «Terminar» y las demás
+     * acciones de contingencia y lo dibuja la franja: la ficha no lo repite. Los de «Guardar
+     * corrección» van debajo de su campo. Antes salían dos veces, las dos como alerta.
+     */
+    public function test_en_la_ficha_cada_error_sale_una_vez_y_el_de_un_campo_debajo_de_el(): void
+    {
+        $contingencia = $this->terminadaConAvisoPorEnviar();
+        $this->actingAs($this->administrador());
+        $ficha = route('facturacion.contingencia.show', $contingencia);
+
+        $this->from($ficha)->post(route('facturacion.contingencia.terminar'))
+            ->assertRedirect($ficha)->assertSessionHasErrors('contingencia');
+        $this->assertSame(1, substr_count($this->get($ficha)->assertOk()->getContent(), 'No hay una contingencia activa.'));
+
+        foreach (['cese' => ['cese' => '2026-12-14T09:00:00'], 'motivo' => ['tipo' => 5, 'motivo' => '']] as $campo => $datos) {
+            $this->from($ficha)->patch(route('facturacion.contingencia.actualizar', $contingencia), $datos)
+                ->assertRedirect($ficha)->assertSessionHasErrors($campo);
+            $mensaje = e(session('errors')->first($campo));
+            $html = $this->get($ficha)->assertOk()->getContent();
+
+            $this->assertNotSame('', $mensaje);
+            $this->assertSame(1, substr_count($html, $mensaje), $campo);
+            $bloque = Str::betweenFirst($html, 'id="'.$campo.'-contingencia"', '</div>');
+            $this->assertStringContainsString('aria-invalid="true"', $bloque);
+            $this->assertStringContainsString('aria-describedby="'.$campo.'-contingencia-error"', $bloque);
+            $this->assertStringContainsString('id="'.$campo.'-contingencia-error"', $bloque);
+            $this->assertStringContainsString($mensaje, $bloque);
+            $this->assertStringContainsString('Revisá estos datos. No se guardó nada.', $html);
+        }
+    }
+
     /** Sin documentos no hay aviso ni plazo: la ficha tampoco pide una prórroga, igual que la franja. */
     public function test_la_ficha_de_una_terminada_sin_documentos_no_pide_prorroga(): void
     {
@@ -427,22 +548,22 @@ class AvisoContingenciaTest extends TestCase
     }
 
     /**
-     * La franja va en todas las pantallas: un «motivo» o un «tipo» de otro formulario (el
-     * motivo de un ajuste de Planta, el de eliminar un PPQ) no es suyo. Solo dibuja los
-     * errores de su botón «Terminar contingencia», que vuelven como 'contingencia' y 'cese'.
+     * La franja va en todas las pantallas: un campo de otro formulario (el motivo de un ajuste
+     * de Planta o de quitar un cobro de un PPQ, el cese de «Guardar corrección») no es suyo y
+     * va debajo de ese campo. Solo dibuja 'contingencia', la clave con la que vuelven
+     * «Terminar contingencia» y las demás acciones de contingencia.
      */
     public function test_la_franja_no_muestra_los_errores_de_otros_formularios(): void
     {
         $this->actingAs($this->administrador());
 
-        $ajeno = trim((string) $this->withViewErrors(['motivo' => 'Un ajuste exige motivo inventado.', 'tipo' => 'Tipo de ajuste inventado.'])
-            ->view('components.aviso-contingencia'));
+        $ajeno = trim((string) $this->withViewErrors(['motivo' => 'Un ajuste exige motivo inventado.', 'tipo' => 'Tipo de ajuste inventado.',
+            'cese' => 'Cese inventado fuera de rango.'])->view('components.aviso-contingencia'));
         $this->assertSame('', $ajeno);
 
-        $deTerminar = (string) $this->withViewErrors(['contingencia' => 'No hay una contingencia activa.', 'cese' => 'Cese inventado fuera de rango.'])
+        $deTerminar = (string) $this->withViewErrors(['contingencia' => 'No hay una contingencia activa.'])
             ->view('components.aviso-contingencia');
         $this->assertStringContainsString('No hay una contingencia activa.', $deTerminar);
-        $this->assertStringContainsString('Cese inventado fuera de rango.', $deTerminar);
     }
 
     public function test_con_el_interruptor_apagado_no_se_ve_nada(): void

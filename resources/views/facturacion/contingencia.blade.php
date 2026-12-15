@@ -3,17 +3,37 @@
     <div class="mx-auto max-w-5xl space-y-4 px-6 py-8 text-gray-900 dark:text-gray-100">
         <a class="underline" href="{{ route('facturacion.contingencia.pendientes') }}">Pendientes de envío</a>
         @if (session('status'))<p role="status">{{ session('status') }}</p>@endif
-        @if ($errors->any())<p role="alert">{{ $errors->first() }}</p>@endif
+        {{-- Cada error se dice una sola vez: 'contingencia' (enviar el aviso, «Terminar»…) lo
+             dibuja la franja de arriba, que esta pantalla tiene siempre (pide el interruptor
+             prendido), y 'cese', 'tipo' y 'motivo', «Guardar corrección», debajo de su campo. --}}
+        @php
+            $otrosErrores = collect($errors->getMessages())->except(['contingencia', 'cese', 'tipo', 'motivo'])->flatten();
+        @endphp
+        @if ($otrosErrores->isNotEmpty())<p role="alert">{{ $otrosErrores->first() }}</p>@endif
         @if (!app(\App\Services\Dte\ContingenciaService::class)->eventoEnviado($contingencia))
+            {{-- El resumen de la guía, sin repetir la lista: cada mensaje ya está debajo de su campo. --}}
+            @if ($errors->hasAny(['cese', 'tipo', 'motivo']))
+                <p role="alert" class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">Revisá estos datos. No se guardó nada.</p>
+            @endif
             <form method="POST" action="{{ route('facturacion.contingencia.actualizar', $contingencia) }}" class="space-y-2">
                 @csrf @method('PATCH')
                 @if ($contingencia->cese)
-                    <label class="block">Ajustar cese (hora de El Salvador)
-                        <input class="text-gray-900" type="datetime-local" step="1" name="cese" value="{{ $contingencia->cese->format('Y-m-d\TH:i:s') }}" min="{{ $contingencia->inicio->format('Y-m-d\TH:i:s') }}" max="{{ \App\Support\HoraNegocio::ahora()->format('Y-m-d\TH:i:s') }}">
-                    </label>
+                    <div>
+                        <label class="block" for="cese-contingencia">Ajustar cese (hora de El Salvador)</label>
+                        <input id="cese-contingencia" class="text-gray-900" type="datetime-local" step="1" name="cese" value="{{ old('cese', $contingencia->cese->format('Y-m-d\TH:i:s')) }}" min="{{ $contingencia->inicio->format('Y-m-d\TH:i:s') }}" max="{{ \App\Support\HoraNegocio::ahora()->format('Y-m-d\TH:i:s') }}" @error('cese') aria-invalid="true" aria-describedby="cese-contingencia-error" @enderror>
+                        <x-input-error id="cese-contingencia-error" :messages="$errors->get('cese')" class="mt-1" />
+                    </div>
                 @endif
-                <label class="block">Tipo <select name="tipo" class="text-gray-900">@foreach ([1 => 'MH no disponible', 2 => 'Sistema del emisor', 3 => 'Internet', 4 => 'Energía', 5 => 'Otro'] as $tipo => $nombre)<option value="{{ $tipo }}" @selected($contingencia->tipo === $tipo)>{{ $tipo }} · {{ $nombre }}</option>@endforeach</select></label>
-                <label class="block">Motivo <textarea class="text-gray-900" name="motivo" maxlength="500">{{ $contingencia->motivo }}</textarea></label>
+                <div>
+                    <label class="block" for="tipo-contingencia">Tipo</label>
+                    <select id="tipo-contingencia" name="tipo" class="text-gray-900" @error('tipo') aria-invalid="true" aria-describedby="tipo-contingencia-error" @enderror>@foreach ([1 => 'MH no disponible', 2 => 'Sistema del emisor', 3 => 'Internet', 4 => 'Energía', 5 => 'Otro'] as $tipo => $nombre)<option value="{{ $tipo }}" @selected((int) old('tipo', $contingencia->tipo) === $tipo)>{{ $tipo }} · {{ $nombre }}</option>@endforeach</select>
+                    <x-input-error id="tipo-contingencia-error" :messages="$errors->get('tipo')" class="mt-1" />
+                </div>
+                <div>
+                    <label class="block" for="motivo-contingencia">Motivo</label>
+                    <textarea id="motivo-contingencia" class="text-gray-900" name="motivo" maxlength="500" @error('motivo') aria-invalid="true" aria-describedby="motivo-contingencia-error" @enderror>{{ old('motivo', $contingencia->motivo) }}</textarea>
+                    <x-input-error id="motivo-contingencia-error" :messages="$errors->get('motivo')" class="mt-1" />
+                </div>
                 <p>El tipo y motivo solo se pueden corregir mientras no haya documentos firmados.</p>
                 <button type="submit" class="underline">Guardar corrección</button>
             </form>
@@ -32,9 +52,10 @@
             <p>Plazos en hora de El Salvador.</p>
         @endif
         <x-plazos-contingencia :contingencia="$contingencia" />
-        {{-- «Enviar a Hacienda» de los lotes está en Pendientes de envío; vencido, ya no se puede. --}}
+        {{-- «Enviar a Hacienda» de los lotes está en Pendientes de envío, con los documentos de
+             esta contingencia; vencido, ya no se puede. --}}
         @if ($pendientesFicha->contains(fn (array $pendiente) => $pendiente['lote'] && ! $pendiente['vencido']))
-            <a class="inline-flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ route('facturacion.contingencia.pendientes') }}">Enviar los documentos sin sello en Pendientes de envío</a>
+            <a class="inline-flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ route('facturacion.contingencia.pendientes', ['contingencia' => $contingencia->id]) }}">Enviar los documentos sin sello en Pendientes de envío</a>
         @endif
         @foreach ($partes as $parte)
             <p>Parte {{ $parte->parte }}: {{ $parte->estado }}.</p>
