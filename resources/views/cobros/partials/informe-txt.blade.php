@@ -7,8 +7,8 @@
     {{-- ---------- El PPQ que paga este TXT ---------- --}}
     <div>
         @if ($lotesPpq !== [])
-            {{-- En una sola línea: el texto que se lee es «Este TXT paga el PPQ X (queda pagado)». --}}
-            <h2 class="text-lg font-semibold text-gray-800">{{ count($lotesPpq) === 1 ? 'Este TXT paga el PPQ' : 'Este TXT paga los PPQ' }}@foreach ($lotesPpq as $l){{ $loop->first ? ' ' : ', ' }}<a href="{{ route('ppq.lotes.show', $l['lote']) }}" class="text-indigo-600 hover:text-indigo-800 hover:underline">{{ $l['lote']->referencia }}</a>{{ $l['pagado'] ? ' (queda pagado)' : '' }}@endforeach</h2>
+            {{-- En una sola línea: el texto que se lee es «Este TXT paga el PPQ X (queda pagado)», sin repetir «PPQ». --}}
+            <h2 class="text-lg font-semibold text-gray-800">{{ count($lotesPpq) === 1 ? 'Este TXT paga el' : 'Este TXT paga los' }}@foreach ($lotesPpq as $l){{ $loop->first ? ' ' : ', ' }}<a href="{{ route('ppq.lotes.show', $l['lote']) }}" class="text-indigo-600 hover:text-indigo-800 hover:underline">{{ $l['lote']->nombrePpq() }}</a>{{ $l['pagado'] ? ' (queda pagado)' : '' }}@endforeach</h2>
         @else
             <div class="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="status">
                 Este TXT no corresponde a ningún PPQ del sistema: revisalo.

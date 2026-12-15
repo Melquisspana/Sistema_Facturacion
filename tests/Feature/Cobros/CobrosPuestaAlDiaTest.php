@@ -403,14 +403,14 @@ class CobrosPuestaAlDiaTest extends TestCase
 
         // Al revisar: el PPQ que paga y el ajuste, con «Hacer nota de crédito» sin aplicar.
         $this->subirVarios(['quedan.txt' => $txt], soloRevisar: true)->assertOk()
-            ->assertSeeText('Este TXT paga el PPQ '.$lote->referencia)
+            ->assertSeeText('Este TXT paga el '.$lote->nombrePpq())
             ->assertSeeText('Ajuste de pronto pago (QD)')->assertSeeText('PPQ/33762')
             ->assertSeeText('Hacer nota de crédito')->assertSee(route('cobros.pagos.ajuste-nc', $this->cliente), false)
             ->assertDontSeeText('Crear nota de crédito')->assertDontSeeText('Estado de cobro de');
 
         // Al aplicar: el botón de la nota queda a la vista, sin abrir ningún detalle.
         $aplicado = $this->post(route('cobros.pagos.aplicar', $this->cliente), ['hashes' => [hash('sha256', $txt)]])->assertOk()
-            ->assertSeeText('Este TXT paga el PPQ '.$lote->referencia.' (queda pagado)')
+            ->assertSeeText('Este TXT paga el '.$lote->nombrePpq().' (queda pagado)')
             ->assertSeeText('Crear nota de crédito')->assertSeeText('Vincular NC existente')
             ->assertDontSeeText('Hacer nota de crédito')
             ->assertSeeText('Todo el PPQ vino pagado como se presentó.');
