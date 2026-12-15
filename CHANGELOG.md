@@ -8,6 +8,104 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.14.2] - 2026-12-14
+
+La franja de contingencia de arriba de las pantallas, que ahora sale solo cuando hay algo que hacer, y «Activar modo contingencia», que pasa a «Pendientes de envío» (#504); y las NC ya descontadas o con un pago en revisión, que ya no se agregan a un PPQ a mano, por Gmail ni desde la búsqueda (#503). Sin migraciones ni cambios de permisos.
+
+### Agregado
+
+- Facturación: botón «Contingencia» en la cabecera, que abre «Pendientes de envío». Sale solo con el modo contingencia habilitado y para quien maneja la contingencia (#504).
+- Contingencia: «Pendientes de envío» puede mostrar solo los documentos de una contingencia, primero los que faltan enviar, con «Ver todos» para volver a la lista completa. Se llega así desde «Revisar» o desde la ficha de la contingencia (#504).
+
+### Cambiado
+
+- Contingencia: la franja de arriba de las pantallas sale solo si hay algo que hacer (#504):
+  - la contingencia activa, con «Terminar contingencia», como antes;
+  - «Hay N documentos firmados sin enviar a Hacienda»;
+  - una línea por cada contingencia terminada que todavía tiene algo pendiente: qué falta (el aviso, los documentos sin sello o el Informe Técnico si duró tres días o más), el plazo, «Por vencer» o «Vencido» en negrita, y «Revisar»;
+  - ya no salen siempre el enlace a «Pendientes de envío», el desplegable para activar ni una caja por cada contingencia terminada, aunque no tuviera nada pendiente.
+- Contingencia: «Activar modo contingencia» pasa a «Pendientes de envío». Con una contingencia activa no se ofrece (#504).
+- Contingencia: «Revisar» lleva adonde está la acción. Si solo faltan documentos por enviar y todavía hay plazo, va a «Pendientes de envío» con los de esa contingencia. Si falta el aviso o ya venció todo, va a la ficha. La ficha muestra los mismos plazos que la franja (24 h del aviso y 72 h de cada lote) y, mientras haya plazo, un enlace para enviar los documentos sin sello (#504).
+- Contingencia: los colores de la franja se leen en modo oscuro, y «Revisar», el enlace de documentos y «Terminar contingencia» miden 44 px de alto en el celular. La guía de pantallas suma la sección «Franja de contingencia» (#504).
+- PPQ: la búsqueda ya no ofrece agregar una NC que el cliente ya descontó o que tiene un pago en revisión: dice «No disponible para PPQ» y explica el motivo (#503).
+- PPQ: una NC con un pago en revisión en Cobros tampoco entra sola al armar, entre las NC nuevas del lote ni en «Dejar listos» del TXT, porque si ese pago se confirma ya estaría descontada. Para los CCF y para «Eliminar lote» no cambia nada (#503).
+- PPQ: si «quitar cobro» no acepta el motivo, la ficha del lote dice «No se quitó el cobro» y por qué. Antes ese aviso salía solo en la franja de arriba de la pantalla (#504).
+
+### Corregido
+
+- Contingencia: un documento rechazado ya no deja su contingencia pendiente para siempre, y una contingencia vencida ya no muestra como vigentes los plazos de otras partes. La franja y la ficha cuentan como pendiente solo lo firmado y sin sello, igual que el envío y los correos (#504).
+- Contingencia: cada error sale una vez, debajo de su campo, al activar y en «Guardar corrección». Antes la franja de arriba repetía el error del tipo, del motivo o del cese de cualquier formulario (#504).
+- PPQ: una NC que el cliente ya descontó en un pago, o con un pago en revisión en Cobros, ya no se agrega a un lote a mano ni desde Gmail. Se rechaza antes de guardar nada y el aviso dice por qué (#503).
+- PPQ: una NC de este sistema que entró a un lote por Gmail y que el cliente ya descontó en el pago neto del TXT se reconoce como descontada y no vuelve a un lote. Corrige también la lista del TXT, «Dejar listos» y el Excel «desde inicio» (#503).
+- PPQ y Cobros: el informe del TXT y los motivos de Cobros que nombran un lote ya no dicen «PPQ PPQ» cuando la referencia empieza así (#503).
+
+## [2026.12.14] - 2026-12-14
+
+El aguinaldo en borrador antes de generarlo (#500), eliminar un PPQ ya presentado y las NC ya descontadas que no vuelven solas a un PPQ (#501), los productos de cada pedido en el orden de la hoja del cliente (#497), dos cortes seguidos en contingencia (#499), el aviso «Sin internet» en el celular del vendedor (#498), el código de un producto eliminado (#496) y Laravel 12.77 con los avisos de seguridad de diciembre (#502). También entran los datos de ejemplo inventados en pruebas, plantillas y comentarios (#493, #495). Sin migraciones nuevas ni cambios de permisos: a migraciones ya aplicadas solo se les cambiaron comentarios y el formato, sin cambiar lo que hacen.
+
+### Agregado
+
+- Planilla: el aguinaldo se arma primero en borrador. «Armar el aguinaldo en borrador» lo deja sin generar y sin deber nada, y su ficha tiene «Imprimir el borrador», con la hoja y el recibo sellados «Borrador» y sin firmas, y «Cambiar montos o generar» (#500).
+- Rutas: el celular del vendedor también tiene el aviso «Sin internet». Con el modo contingencia habilitado, si abre una pantalla sin señal ve «No se pudo abrir el sistema», y la pantalla se vuelve a abrir sola cuando vuelve la señal. Si toca un botón que manda datos sin señal, como «Entregado», el aviso no sale y esa pantalla no se vuelve a abrir sola, para no anotar dos veces una entrega (#498).
+
+### Cambiado
+
+- Planilla › aguinaldo (#500):
+  - cada persona tiene un solo campo, «Aguinaldo», con lo de ley debajo y la marca «cambiado» si no coincide;
+  - «Guardar sin generar» guarda y vuelve a la ficha para imprimir otra vez;
+  - al generar avisa a quién se le da más o menos que lo de ley, con los dos montos, sin frenar. Después queda fijo, como siempre;
+  - la hoja y el recibo dicen «Aguinaldo 2026 para firma», «Detalle del aguinaldo» y el año, en vez de quincena y período;
+  - el pie de la hoja y del recibo dice «En el aguinaldo el sistema no descuenta ISSS, AFP ni renta», en vez de que son una propuesta del sistema revisada por una persona;
+  - quincenas, vacaciones e indemnización siguen igual.
+- PPQ: «Eliminar lote» sirve en cualquier momento: armado, presentado, con el reporte del caso u observado. La ficha dice por qué no se puede, en lugar del botón, si (#501):
+  - tiene pagos o el TXT de pagos subido;
+  - sus CCF están en un quedan de Cobros;
+  - un documento también está en otro PPQ vigente;
+  - un CCF tiene la constancia de «recibido» de otro lote.
+- PPQ: eliminar un PPQ ya presentado pide el motivo en un diálogo que explica lo que pasa (#501):
+  - sus CCF y NC vuelven a «por presentar»;
+  - el «recibido» del caso y la presentación de ese lote no se borran: quedan como «Descartado» en Cobros;
+  - el motivo queda en una nota de cada documento, en las observaciones y en la auditoría;
+  - lo pagado, el archivo de NC y lo que el caso ya había devuelto no se tocan;
+  - si el PPQ nuevo lleva el mismo número de caso, se registra un «recibido» nuevo.
+- Pedidos de sala: los productos de cada pedido salen en el orden de la hoja del cliente, por la posición de cada producto en la orden de compra, y no en el orden en que se cargaron. Lo que no tiene posición va al final, por nombre (#497):
+  - Fábrica: el pedido, la caja, la hoja de despacho y «Hechos hoy»;
+  - el correo del día y su PDF de despacho;
+  - oficina: el pedido, su hoja, corregir, anular, «No mandar lo que falta», la auditoría y los avisos de cantidades;
+  - vendedor: sus pedidos, «No vino» en Por entregar y Clientes;
+  - Facturación: lo que llegó de fábrica y la propuesta del CCF.
+- Rutas: al vendedor, la página «Sin internet» ya no le muestra cómo entrar por la red del local, que es solo de la oficina. Facturación, Contabilidad, Jefatura y el jefe de vendedores la siguen viendo. Si a alguien le cambian el rol sin salir, en la próxima pantalla el teléfono guarda el aviso que le corresponde (#498).
+- Transmisión a Hacienda: si Hacienda o la red cortan la respuesta a mitad de un envío, el documento ya no se vuelve a mandar por su cuenta sin quedar anotado. El envío queda en duda y lo resuelve la consulta a Hacienda, así nunca sale dos veces sin registro. Puede aparecer algún «error de conexión» que antes no se veía (#502).
+- Productos › Exportación: el aviso «Sin agrupar» dice que ahí caen las presentaciones del catálogo anterior y las de un Excel importado, y que se agrupan importando otra presentación con el mismo nombre. Para quien gestiona el catálogo, la palabra «importando» lleva a la pantalla de importar (#493).
+- Importaciones: las plantillas de salas y de precios traen filas de ejemplo inventadas, y se pueden importar tal cual sin errores (#493).
+- Datos de ejemplo: los datos iniciales traen productos inventados, y las pruebas, los comentarios y los textos de ejemplo usan productos, salas, albaranes y órdenes de compra inventados. En pantalla solo cambian textos de ejemplo: el del número de albarán en Facturación, Cobros, PPQ y NC de exportaciones, el de los dos avisos de error del albarán de la NC, los nombres de ejemplo de la ficha de productos de exportación y la descripción del ajuste «Dígitos de la sala en la orden de compra». La ayuda del comando `ppq:sala-codigo` también usa un ejemplo inventado (#493, #495).
+
+### Corregido
+
+- Contingencia: con dos cortes seguidos, la segunda contingencia ya no empieza antes de que termine la primera. Entre dos contingencias queda por lo menos un segundo (#499):
+  - el documento emitido hasta el fin de la anterior, inclusive, no pasa a contingencia: queda firmado y sin cambios, y aparece enseguida en «Para revisión manual» con el motivo, por ejemplo «la contingencia anterior terminó a las 10:05:00 y este documento se emitió antes o en ese mismo segundo»;
+  - corregir el cese ya no deja encimar una contingencia con la siguiente, y avisa que el cese tiene que quedar antes del inicio de la otra;
+  - si dos períodos quedaron encimados por otro camino, el aviso no se arma ni sale a Hacienda;
+  - una contingencia que terminó sin documentos ni avisos no frena a la siguiente.
+- PPQ: una NC que el cliente ya descontó no vuelve sola a un PPQ nuevo al armar desde Cobros, al completar un lote ni con las NC sueltas del cliente. Queda afuera la que tiene pago registrado en Cobros o la que el cliente ya descontó en el pago neto de su CCF en el TXT, aunque ese lote se haya eliminado (#501).
+- Cobros: el informe del TXT ya no ofrece devolver al siguiente PPQ, como «no descontada», una NC ya pagada: va en «No aplican», con el motivo de que el cliente ya la descontó antes (#501).
+- PPQ: el diálogo y las notas ya no dicen «PPQ PPQ» cuando la referencia empieza así (#501).
+- Planilla › aguinaldo: quitar a alguien y volver a agregarlo ya no le suma su sueldo. Dentro de un aguinaldo el salario queda en 0.00, va un solo monto por persona y el nombre del concepto lo pone el sistema (#500).
+- Productos: crear o editar un producto con el código interno o el código de barra de uno eliminado daba error 500. Ahora el aviso sale debajo del campo, dice de qué producto es el código y pide usar otro, porque un producto eliminado no se recupera desde el sistema. Si otra persona guarda el mismo código al mismo tiempo, sale el mismo aviso (#496).
+- Importación de precios (#496):
+  - una fila con el código de un producto eliminado, o con el código de barra de otro producto, queda con su error y las demás entran; antes se cortaba toda la importación con error 500;
+  - una fila sin código interno ni código de barra se ignora con su aviso; antes entraba como un producto sin código;
+  - una fila sin código interno avisa por el código de barra que trae;
+  - un código de barra «0» queda guardado, y el mismo archivo se puede volver a importar sin error.
+
+### Quitado
+
+- Exportaciones: el comando `exportacion:unificar-catalogo`, que agrupaba el catálogo anterior. Ya se usó y no queda nada que agrupar con él (#493).
+
+### Seguridad
+
+- Laravel pasa de 12.75 a 12.77, el lector de PDF de albaranes y órdenes de compra (pdfparser) de 2.12 a 2.15, y Guzzle, html5 y Pint a sus versiones corregidas, con sus dependencias: 25 paquetes en total. Se cierran los 12 avisos de seguridad de diciembre y `composer audit` queda sin avisos (#502).
+
 ## [2026.12.06] - 2026-12-06
 
 Laravel 12.75 con sus arreglos de seguridad (#489), montos con la letra e que daban error 500 (#489, #491), la posición en la orden de compra guardada en cada producto (#492) y el CCF del detalle del viaje en otra ventana para el iPhone (#488). Una migración: `productos.posicion_oc`. Sin cambios de permisos.
