@@ -313,7 +313,7 @@ Estas reglas estaban repartidas en las revisiones fechadas de septiembre de 2026
 - No se toca lo que ya salió del lote (devuelto por un caso o un TXT), el archivo de NC (las NC siguen exportadas y entran solas con su CCF en el PPQ nuevo) ni lo pagado. Queda en la auditoría `ppq.lote_eliminado` con el motivo, los casos y los eventos descartados.
 - Una NC que el cliente ya descontó no vuelve sola a ningún PPQ (al armarlo desde Cobros, suelta del cliente ni al completar un lote): su documento en Cobros tiene pago registrado (la regla de los CCF, `pagoAdmitePpq()`) o el TXT neto la descontó en la línea de su CCF, aunque ese lote se haya borrado. Las que el TXT devolvió por no descontadas sí entran. Regla única: `NcPosterioresLotePpq::sinPagoRegistrado()`.
 - Esa NC tampoco se agrega a mano desde la búsqueda, ni local ni por Gmail (por número y ejercicio). Una NC con un pago en revisión no entra por ninguna vía hasta decidir ese pago en Cobros. La regla de los CCF no cambia. Regla única: `NcPosterioresLotePpq::motivos()` (desde el 14/12/2026).
-- El pago neto cuenta también cuando la NC y su CCF viajaron como renglones de Gmail, sin el DTE vinculado: se cruzan con sus DTE locales por número y ejercicio (`NcDescontadaEnPagoNeto`). Sin DTE local de la NC no se sabe de qué CCF es y no cuenta. (desde el 14/12/2026).
+- El pago neto cuenta también cuando la NC y su CCF viajaron como renglones de Gmail, sin el DTE vinculado: se cruzan con sus DTE locales por número y ejercicio (`NcDescontadaEnPagoNeto`). Sin DTE local de la NC no se sabe de qué CCF es y no cuenta. La búsqueda hace la misma pregunta: esa NC sale «No disponible para PPQ», sin el botón para agregarla (desde el 14/12/2026).
 
 ### Revisión histórica y correo
 

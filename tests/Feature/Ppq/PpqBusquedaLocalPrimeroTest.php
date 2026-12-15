@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Ppq;
 
+use App\Enums\Cobros\OrigenCobroDocumento;
 use App\Exceptions\Ppq\GmailDesconectadoException;
 use App\Models\Cliente;
 use App\Models\ClienteSucursal;
+use App\Models\Cobros\CobroDocumento;
+use App\Models\Cobros\CobroEvento;
 use App\Models\Dte;
 use App\Models\Establecimiento;
 use App\Models\GmailCuenta;
@@ -546,6 +549,35 @@ class PpqBusquedaLocalPrimeroTest extends TestCase
         $resp->assertOk();
         $resp->assertSee($p002->numero_control, false);
         $resp->assertDontSee($p001->numero_control, false);
+    }
+
+    /**
+     * La ficha de Gmail de una NC hace la misma pregunta que su alta: si su documento en Cobros
+     * ya tiene el pago, se muestra bloqueada y sin el botón que el servidor rechazaría.
+     */
+    public function test_la_ficha_de_gmail_de_una_nc_ya_descontada_no_ofrece_agregarla(): void
+    {
+        $this->conectarGmail();
+        $this->usarGmail($this->gmailContador([
+            ['id' => 'correo-nc-808', 'json' => $this->jsonDte('DTE-05-M001P001-000000000000808', 'GEN-NC-808', '05')],
+        ]));
+        $documento = CobroDocumento::create(['cliente_id' => $this->calleja()->id, 'origen' => OrigenCobroDocumento::Gmail->value,
+            'tipo_dte' => '05', 'numero_control' => 'DTE05M001P001000000000000808', 'fecha_emision' => '2026-07-07', 'monto' => '113.58']);
+        PpqLote::create(['referencia' => 'PPQ', 'fecha' => now(), 'estado' => 'borrador']);
+        $usuario = $this->usuario();
+        $buscar = fn () => $this->actingAs($usuario)->get(route('ppq.index', ['q' => '0808', 'tipo' => '05']))
+            ->assertOk()->assertSee('DTE-05-M001P001-000000000000808', false);
+
+        // Con el pago pendiente se ofrece, como siempre.
+        $buscar()->assertSeeText('Agregar NC al PPQ (resta)')->assertDontSeeText('No disponible para PPQ');
+
+        CobroEvento::create(['cobro_documento_id' => $documento->id, 'tipo' => 'pago', 'origen' => 'txt',
+            'monto' => '113.58', 'fecha' => '2026-12-04', 'evidencia_nombre' => 'pagos-de-prueba.txt']);
+        $documento->recalcularPago();
+
+        $buscar()->assertSeeText('No disponible para PPQ')
+            ->assertSeeText('Esta nota de crédito ya la descontó Calleja en un pago: no se puede presentar otra vez.')
+            ->assertDontSeeText('Agregar NC al PPQ (resta)');
     }
 
     // ------------------------------------------------------------------ 4. albaranes

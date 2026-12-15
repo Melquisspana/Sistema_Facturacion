@@ -213,6 +213,7 @@
                     'albaranesPorOc' => $albaranesPorOc,
                     'albaranesGmailPorDte' => $albaranesGmailPorDte,
                     'yaUsados' => $yaUsados,
+                    'ncNoDisponibles' => $ncNoDisponibles,
                 ])
             @endif
 
@@ -268,8 +269,10 @@
                             'esNc' => ($ccf['tipoDte'] ?? '') === '05',
                             // Los históricos de Conta/P001 NO pasan por el candado fiscal:
                             // los emitió otro sistema y no hay DTE local que evaluar.
-                            // Aplicárselo los bloquearía a todos.
-                            'motivoNoElegible' => null,
+                            // Aplicárselo los bloquearía a todos. Sí la regla de Cobros de
+                            // la NC (ya descontada o con un pago en revisión), que su alta
+                            // también pregunta: la deja el controlador en la ficha.
+                            'motivoNoElegible' => $f['motivoNoElegible'] ?? null,
                             // Un control P001 es del sistema viejo (ContaPortable): ese es el
                             // caso legítimo del correo. Cualquier otro llegando por Gmail es
                             // una consulta excepcional, y conviene que se vea como tal.
@@ -339,6 +342,7 @@
                         'albaranesPorOc' => $albaranesPorOc,
                         'albaranesGmailPorDte' => $albaranesGmailPorDte,
                         'yaUsados' => $yaUsados,
+                        'ncNoDisponibles' => $ncNoDisponibles,
                     ])
                 @empty
                     <div class="bg-white shadow sm:rounded-lg p-8 text-center text-gray-400">Sin resultados para esos filtros.</div>

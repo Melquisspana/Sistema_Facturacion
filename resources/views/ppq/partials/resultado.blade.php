@@ -20,8 +20,9 @@
     // mostrando —existe, y ocultarlo sería mentir sobre lo que hay— pero sin ninguna
     // vía para agregarlo a un lote. El backend lo vuelve a comprobar con la MISMA
     // regla ({@see \App\Support\PpqElegibilidad}); esto solo evita ofrecer un botón
-    // que iba a fallar. Los históricos que llegan por Gmail no pasan por acá: no
-    // tienen DTE local que evaluar, así que su motivo siempre viene en null.
+    // que iba a fallar. Los históricos que llegan por Gmail no pasan por el candado
+    // fiscal (no tienen DTE local que evaluar); una NC sí trae el motivo de Cobros
+    // (ya descontada o con un pago en revisión), la misma pregunta que hace su alta.
     $noElegible = filled($r['motivoNoElegible']);
 
     $esNc = (bool) $r['esNc'];

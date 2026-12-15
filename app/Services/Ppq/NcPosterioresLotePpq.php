@@ -188,19 +188,29 @@ class NcPosterioresLotePpq
      */
     public function motivoPorIdentidad(string $numeroControl, int $ejercicio, ?int $clienteId): ?string
     {
-        $local = IdentidadPpq::dteLocal($numeroControl, null, $ejercicio);
-
-        return $this->motivosPorIdentidad([[
-            'dte_id' => $local?->getAttribute('tipo_dte') === TipoDte::NotaCredito ? (int) $local->id : null,
-            'numero_control' => $numeroControl,
-            'ejercicio' => $ejercicio,
-            'cliente_id' => $clienteId,
-        ]])[0] ?? null;
+        return $this->motivosPorNumero([['numero_control' => $numeroControl, 'ejercicio' => $ejercicio, 'cliente_id' => $clienteId]])[0] ?? null;
     }
 
     /**
-     * @param  array<int, array{dte_id: ?int, numero_control: ?string, ejercicio: ?int, cliente_id: ?int}>  $notas
-     * @return array<int, string>
+     * {@see motivoPorIdentidad()} de varias a la vez, como las fichas de Gmail de la búsqueda.
+     *
+     * @param  array<int|string, array{numero_control: string, ejercicio: int, cliente_id: ?int}>  $notas
+     * @return array<int|string, string> misma clave => el porqué
+     */
+    public function motivosPorNumero(array $notas): array
+    {
+        $locales = IdentidadPpq::dtesLocales(array_map(fn (array $nc) => [$nc['numero_control'], $nc['ejercicio']], $notas));
+
+        return $this->motivosPorIdentidad(array_map(function (array $nc) use ($locales) {
+            $local = $locales[EjercicioControl::llave($nc['numero_control'], $nc['ejercicio'])] ?? null;
+
+            return $nc + ['dte_id' => $local?->getAttribute('tipo_dte') === TipoDte::NotaCredito ? (int) $local->id : null];
+        }, $notas));
+    }
+
+    /**
+     * @param  array<int|string, array{dte_id: ?int, numero_control: ?string, ejercicio: ?int, cliente_id: ?int}>  $notas
+     * @return array<int|string, string>
      */
     private function motivosPorIdentidad(array $notas): array
     {

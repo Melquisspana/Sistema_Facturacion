@@ -7,7 +7,7 @@
     campos —incluidos el motivo de bloqueo y el estado de conciliación— terminan diciendo
     cosas distintas. La regla de qué se puede cobrar tiene que ser una sola en pantalla.
 
-    Parámetros: $dte, $albaranesPorDte, $albaranesPorOc, $yaUsados.
+    Parámetros: $dte, $albaranesPorDte, $albaranesPorOc, $yaUsados, $ncNoDisponibles.
 --}}
 @php
     $esNcLocal = $dte->tipo_dte->value === '05';
@@ -46,8 +46,10 @@
         // para agregarlo.
         //
         // Es exactamente la misma pregunta que hace el controlador al guardar, o la
-        // pantalla ofrecería un botón que el backend rechaza.
-        'motivoNoElegible' => \App\Support\PpqElegibilidad::motivo($dte),
+        // pantalla ofrecería un botón que el backend rechaza: la fiscal y, en la NC, la de
+        // Cobros (ya descontada o con un pago en revisión), que el controlador de la
+        // búsqueda deja hecha para toda la página.
+        'motivoNoElegible' => \App\Support\PpqElegibilidad::motivo($dte) ?? ($ncNoDisponibles[$dte->id] ?? null),
         // La base manda; el resultado exacto solo cae a Gmail cuando el AC01 todavía
         // no fue sincronizado.
         'albaranFuente' => $alb !== null

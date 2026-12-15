@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Ppq;
 
 use App\Enums\EstadoPpq;
+use App\Enums\TipoDte;
 use App\Exceptions\Ppq\GmailDesconectadoException;
 use App\Http\Controllers\Controller;
 use App\Models\Dte;
 use App\Models\PpqAlbaran;
 use App\Models\PpqLote;
 use App\Services\Ppq\GmailClient;
+use App\Services\Ppq\NcPosterioresLotePpq;
 use App\Services\Ppq\PpqBusquedaService;
 use App\Services\Ppq\PpqGmailService;
 use App\Services\Ppq\SalaResolver;
@@ -20,6 +22,7 @@ use App\Support\PpqElegibilidad;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 /**
@@ -133,6 +136,14 @@ class PpqBusquedaController extends Controller
             $localesOcultos = $this->localesCubiertosPorGmail($fichasGmail, $localesDibujados);
         }
 
+        // La NC ya descontada o con un pago en revisión: la MISMA pregunta que hace el alta
+        // ({@see NcPosterioresLotePpq}), en bloque, para que la ficha no ofrezca un botón que el
+        // servidor rechaza. Las de Gmail, por número y ejercicio, como su alta.
+        $ncNoDisponibles = $this->ncNoDisponibles($localesDibujados, is_array($fichasGmail) ? $fichasGmail : []);
+        foreach ($ncNoDisponibles['gmail'] as $i => $motivo) {
+            $fichasGmail[$i]['motivoNoElegible'] = $motivo;
+        }
+
         // Para avisar duplicados: qué DTE de los resultados ya está en algún lote. Se
         // pasan los documentos enteros porque el cruce necesita su número de control:
         // los items históricos vienen de Gmail y no tienen `dte_id`.
@@ -230,6 +241,7 @@ class PpqBusquedaController extends Controller
             'gmailError' => $gmailError,
             'gmailConfigurado' => app(GmailClient::class)->configurado(),
             'yaUsados' => $yaUsados,
+            'ncNoDisponibles' => $ncNoDisponibles['locales'],
             'albaranesPorDte' => $albaranesPorDte,
             'albaranesPorOc' => $albaranesPorOc,
             'albaranesGmailPorDte' => $albaranesGmailPorDte,
@@ -549,6 +561,34 @@ class PpqBusquedaController extends Controller
             'gmailError' => $gmailError,
             'lotesAbiertos' => $this->lotesAbiertos(),
         ]);
+    }
+
+    /**
+     * Por qué cada NC que se va a dibujar no se puede agregar, aunque exista ante Hacienda: ya
+     * descontada o con un pago en revisión ({@see NcPosterioresLotePpq::motivos()}). Las fichas
+     * de Gmail van sin cliente: el número ya es de un solo documento del emisor. En bloque para
+     * toda la página, no una consulta por ficha.
+     *
+     * @param  Collection<int, Dte>  $locales
+     * @param  array<int, array<string, mixed>>  $fichas
+     * @return array{locales: array<int, string>, gmail: array<int, string>} id del DTE o índice de la ficha => la frase
+     */
+    private function ncNoDisponibles(Collection $locales, array $fichas): array
+    {
+        $reglas = app(NcPosterioresLotePpq::class);
+        $frase = fn (array $motivos) => array_map(fn (string $motivo) => 'Esta nota de crédito '.$motivo, $motivos);
+        $gmail = [];
+        foreach ($fichas as $i => $f) {
+            if (($f['ccf']['tipoDte'] ?? null) === TipoDte::NotaCredito->value && filled($f['ccf']['numeroControl'] ?? null)) {
+                $gmail[$i] = ['numero_control' => (string) $f['ccf']['numeroControl'],
+                    'ejercicio' => EjercicioControl::de($f['ccf']['fecha'] ?? null) ?? EjercicioControl::hoy(), 'cliente_id' => null];
+            }
+        }
+
+        return [
+            'locales' => $frase($reglas->motivos($locales->filter(fn (Dte $dte) => $dte->getAttribute('tipo_dte') === TipoDte::NotaCredito))),
+            'gmail' => $frase($reglas->motivosPorNumero($gmail)),
+        ];
     }
 
     /** Lotes editables (borrador/listo) a los que se puede agregar documentos. */

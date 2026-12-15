@@ -410,6 +410,28 @@ class PpqNcConPagoNoVuelveTest extends TestCase
         $this->assertCount(0, app(NcPosterioresLotePpq::class)->notas($otro), 'Ni como NC nueva del lote.');
     }
 
+    /** La búsqueda hace la misma pregunta que el alta: no ofrece un botón que el servidor rechaza. */
+    public function test_la_busqueda_no_ofrece_agregar_una_nc_ya_descontada_o_con_pago_en_revision(): void
+    {
+        $usuario = $this->usuario();
+        [$pagada, $pagadaDoc] = $this->nc($this->ccf());
+        $this->pagarPorTxt($pagadaDoc);
+        [$enRevision, $enRevisionDoc] = $this->nc($this->ccf(), '6.76');
+        $this->pagoEnRevision($enRevisionDoc);
+        [$pendiente] = $this->nc($this->ccf(), '2.00');
+        $this->loteAMano();
+        $buscar = fn (Dte $nc) => $this->actingAs($usuario)->get(route('ppq.index', ['q' => $nc->numero_control, 'tipo' => '05']))
+            ->assertOk()->assertSee($nc->numero_control, false);
+
+        $buscar($pagada)->assertSeeText('No disponible para PPQ')
+            ->assertSeeText('Esta nota de crédito ya la descontó Calleja en un pago: no se puede presentar otra vez.')
+            ->assertDontSeeText('Agregar NC al PPQ (resta)');
+        $buscar($enRevision)->assertSeeText('No disponible para PPQ')
+            ->assertSeeText('Esta nota de crédito tiene un pago en revisión: hay que decidir ese pago en Cobros primero.')
+            ->assertDontSeeText('Agregar NC al PPQ (resta)');
+        $buscar($pendiente)->assertDontSeeText('No disponible para PPQ')->assertSeeText('Agregar NC al PPQ (resta)');
+    }
+
     public function test_agregar_a_mano_una_nc_ya_pagada_se_rechaza_sin_escribir_nada(): void
     {
         $usuario = $this->usuario();
