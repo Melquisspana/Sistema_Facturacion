@@ -87,6 +87,12 @@
             @if (session('error'))
                 <div class="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">{{ session('error') }}</div>
             @endif
+            {{-- «quitar cobro» manda el motivo escrito en un prompt(), sin campo en la pantalla: si
+                 el servidor lo rechaza, se dice acá. El de «Eliminar lote» va en su diálogo, que
+                 solo se dibuja sin cobros (abajo, la misma condición). --}}
+            @if ($errors->has('motivo') && ! ($noSeElimina === null && $eliminarPideMotivo && auth()->user()->can('ppq.gestionar')))
+                <div role="alert" class="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">No se quitó el cobro. {{ $errors->first('motivo') }}</div>
+            @endif
 
             @if ($resumen['cantidad'] > 0 && ! $soloNegocio)
                 <p class="text-xs text-gray-500">

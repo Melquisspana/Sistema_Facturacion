@@ -400,6 +400,29 @@ class ConciliacionNoDestructivaTest extends TestCase
         $this->assertStringContainsString('sin motivo indicado', (string) $lote->conciliaciones()->latest('id')->value('motivo'));
     }
 
+    /**
+     * «quitar cobro» manda el motivo escrito en un prompt(): si el servidor lo rechaza, la
+     * ficha lo dice. Antes solo dibujaba el error de 'motivo' el diálogo «Eliminar lote», que
+     * no sale con cobros: la página volvía sin ningún mensaje y el cobro seguía.
+     */
+    public function test_si_el_servidor_rechaza_el_motivo_de_quitar_cobro_la_ficha_lo_dice(): void
+    {
+        $usuario = $this->usuario();
+        $lote = $this->lote();
+        $item = $this->item($lote, 'DTE-03-M001P001-000000000000967', 126.44);
+        $this->subir($lote, $usuario, $this->linea('CF', 'DTE-03-M001P001-000000000000967', '05-JUN-26', 126.44))->assertOk();
+        $ficha = route('ppq.lotes.show', $lote);
+
+        $this->actingAs($usuario)->from($ficha)
+            ->post(route('ppq.lotes.items.revertir-cobro', [$lote, $item]), ['motivo' => str_repeat('a', 501)])
+            ->assertRedirect($ficha)->assertSessionHasErrors('motivo');
+        $mensaje = session('errors')->first('motivo');
+
+        $this->assertNotSame('', $mensaje);
+        $this->get($ficha)->assertOk()->assertSee('No se quitó el cobro.')->assertSee($mensaje);
+        $this->assertSame('pagado', $item->refresh()->conciliacion_estado);
+    }
+
     public function test_no_se_puede_revertir_un_renglon_que_nunca_se_cobro(): void
     {
         $usuario = $this->usuario();
