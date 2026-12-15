@@ -14,6 +14,7 @@ use App\Rules\SinNotacionCientifica;
 use App\Services\Cobros\QuitarItemPpq;
 use App\Services\Ppq\AlbaranPersistidor;
 use App\Services\Ppq\AlbaranPropioNc;
+use App\Services\Ppq\NcPosterioresLotePpq;
 use App\Services\Ppq\SalaResolver;
 use App\Support\Albaran;
 use App\Support\EjercicioControl;
@@ -43,6 +44,9 @@ use Illuminate\Validation\ValidationException;
  * producción aceptado realmente por Hacienda ({@see PpqElegibilidad}). Los históricos
  * que llegan por Gmail siguen su propio camino —no tienen DTE local que evaluar— y ese
  * flujo no cambia.
+ *
+ * Por ninguna de las dos vías entra una NC que el cliente ya descontó o que tiene un pago en
+ * revisión: la misma regla del armado automático ({@see NcPosterioresLotePpq::motivos()}).
  */
 class PpqItemController extends Controller
 {
@@ -81,6 +85,12 @@ class PpqItemController extends Controller
         $motivo = PpqElegibilidad::motivo($dte);
         if ($motivo !== null) {
             return back()->with('error', 'Ese documento no se puede cobrar por PPQ y no se agregó al lote. '.$motivo);
+        }
+
+        // Una NC ya descontada, o con un pago en revisión, no se presenta otra vez: la misma
+        // regla que la deja fuera del armado automático. También antes del albarán.
+        if (($motivo = app(NcPosterioresLotePpq::class)->motivo($dte)) !== null) {
+            return back()->with('error', 'Esa nota de crédito '.$motivo);
         }
 
         // Anti-duplicado dentro del lote, por IDENTIDAD COMPLETA: no alcanza con
@@ -297,6 +307,12 @@ class PpqItemController extends Controller
                 throw ValidationException::withMessages(['fecha_documento' => 'Ese número de control ya existe en '.$anios->implode(' · ').': indicá la fecha del documento para saber de qué año es.']);
             }
             $ejercicio = EjercicioControl::hoy();
+        }
+        // La misma regla de la vía local, por número y ejercicio. Sin mirar `tipo_dte`, que
+        // viene del formulario: la regla solo reconoce notas de crédito.
+        $motivo = app(NcPosterioresLotePpq::class)->motivoPorIdentidad($d['numero_control'], $ejercicio, $lote->cliente_id);
+        if ($motivo !== null) {
+            return back()->with('error', 'Esa nota de crédito '.$motivo);
         }
         if ($this->itemsEquivalentes(null, $d['numero_control'], $ejercicio)->where('ppq_lote_id', $lote->id)->exists()) {
             return back()->with('error', 'Ese CCF/NC ya está en este lote.');

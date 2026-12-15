@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Ppq;
 
+use App\Enums\Cobros\EstadoEventoCobro;
 use App\Enums\Cobros\EstadoPagoCobro;
 use App\Enums\Cobros\EstadoVinculacionAlbaran;
 use App\Enums\Cobros\OrigenCobroDocumento;
@@ -25,6 +26,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -306,7 +308,19 @@ class PpqNcConPagoNoVuelveTest extends TestCase
      */
     public function test_la_nc_que_el_txt_neto_ya_desconto_no_vuelve_aunque_se_borre_el_lote(): void
     {
-        $usuario = $this->usuario();
+        [$ccf, $nc] = $this->ncDescontadaEnNetoDeLoteBorrado($this->usuario());
+        $otro = $this->loteAMano('Otro de prueba');
+        $otro->items()->create(['dte_id' => $ccf->dte_id, 'origen' => 'local', 'numero_control' => $ccf->numero_control,
+            'tipo_dte' => '03', 'fecha_documento' => '2026-09-10', 'sin_albaran' => true, 'monto_dte' => '100.00']);
+
+        $this->assertCount(0, app(NcPosterioresLotePpq::class)->notas($otro));
+        $this->assertSame(0, app(NcPosterioresLotePpq::class)->agregar($otro));
+        $this->assertSame(0, $otro->items()->where('dte_id', $nc->id)->count());
+    }
+
+    /** El TXT neto pagó el CCF menos su NC y después se borró ese lote: sus renglones quedan. */
+    private function ncDescontadaEnNetoDeLoteBorrado(User $usuario): array
+    {
         $ccf = $this->ccf();
         $nc = $this->dte('05', ['dte_relacionado_id' => $ccf->dte_id, 'total_pagar' => '3.39',
             'tipo_nota_credito' => TipoNotaCredito::DevolucionProducto->value]);
@@ -320,12 +334,141 @@ class PpqNcConPagoNoVuelveTest extends TestCase
         ])->assertOk();
         $this->assertSame(EstadoPagoCobro::Pagado, $ccf->refresh()->pago_estado);
         $lote->delete();   // como un lote viejo borrado: sus renglones quedan
-        $otro = PpqLote::create(['referencia' => 'Otro de prueba', 'fecha' => today(), 'estado' => 'borrador', 'cliente_id' => $this->cliente->id]);
-        $otro->items()->create(['dte_id' => $ccf->dte_id, 'origen' => 'local', 'numero_control' => $ccf->numero_control,
-            'tipo_dte' => '03', 'fecha_documento' => '2026-09-10', 'sin_albaran' => true, 'monto_dte' => '100.00']);
 
-        $this->assertCount(0, app(NcPosterioresLotePpq::class)->notas($otro));
-        $this->assertSame(0, app(NcPosterioresLotePpq::class)->agregar($otro));
-        $this->assertSame(0, $otro->items()->where('dte_id', $nc->id)->count());
+        return [$ccf, $nc];
+    }
+
+    /** Un PPQ armado a mano, para agregarle documentos desde la búsqueda. */
+    private function loteAMano(string $referencia = 'Lote de prueba'): PpqLote
+    {
+        return PpqLote::create(['referencia' => $referencia, 'fecha' => today(), 'estado' => 'borrador', 'cliente_id' => $this->cliente->id]);
+    }
+
+    /** Lo que manda el botón de la búsqueda: un DTE local (`dte_id`) o un correo (`origen` gmail). */
+    private function agregarAMano(User $usuario, PpqLote $lote, array $datos): TestResponse
+    {
+        return $this->actingAs($usuario)->from(route('ppq.index'))->post(route('ppq.lotes.items.store', $lote), $datos)
+            ->assertRedirect(route('ppq.index'));
+    }
+
+    /** Un segundo TXT trajo el mismo pago: queda en revisión y todavía no cuenta. */
+    private function pagoEnRevision(CobroDocumento $doc): void
+    {
+        CobroEvento::create(['cobro_documento_id' => $doc->id, 'tipo' => 'pago', 'origen' => 'txt',
+            'estado' => EstadoEventoCobro::EnRevision->value, 'monto' => $doc->monto, 'fecha' => '2026-12-04',
+            'evidencia_nombre' => 'otro-de-prueba.txt']);
+        $doc->recalcularPago();
+        $this->assertSame(EstadoPagoCobro::Pendiente, $doc->refresh()->pago_estado);
+    }
+
+    /** Una NC del sistema anterior: sin DTE local, solo su documento en Cobros. */
+    private function ncSinDteLocal(string $numero, string $monto): CobroDocumento
+    {
+        return CobroDocumento::create(['cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Gmail->value,
+            'dte_id' => null, 'tipo_dte' => '05', 'numero_control' => $numero, 'fecha_emision' => '2026-09-10', 'monto' => $monto]);
+    }
+
+    public function test_agregar_a_mano_una_nc_ya_pagada_se_rechaza_sin_escribir_nada(): void
+    {
+        $usuario = $this->usuario();
+        [$nc, $ncDoc] = $this->nc($this->ccf());
+        $this->pagarPorTxt($ncDoc);
+        $lote = $this->loteAMano();
+
+        $this->agregarAMano($usuario, $lote, ['dte_id' => $nc->id, 'numero_albaran' => 'AC02/0017/00/9001',
+            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '11.27'])
+            ->assertSessionHas('error', 'Esa nota de crédito ya la descontó Calleja en un pago: no se puede presentar otra vez.');
+
+        $this->assertSame(0, $lote->items()->count());
+        $this->assertSame(0, PpqAlbaran::where('numero_albaran', 'AC02/0017/00/9001')->count(), 'Ni el albarán: se rechaza antes de escribir.');
+    }
+
+    public function test_agregar_a_mano_una_nc_descontada_en_el_neto_de_un_lote_borrado_se_rechaza(): void
+    {
+        $usuario = $this->usuario();
+        [, $nc] = $this->ncDescontadaEnNetoDeLoteBorrado($usuario);
+        $lote = $this->loteAMano('Otro de prueba');
+        $mensaje = 'Esa nota de crédito ya la descontó Calleja en un pago: no se puede presentar otra vez.';
+
+        $this->agregarAMano($usuario, $lote, ['dte_id' => $nc->id, 'sin_albaran' => '1'])->assertSessionHas('error', $mensaje);
+        // Su número, como si llegara por correo: es la misma NC.
+        $this->agregarAMano($usuario, $lote, ['origen' => 'gmail', 'numero_control' => str_replace('-', '', $nc->numero_control),
+            'tipo_dte' => '05', 'fecha_documento' => '2026-09-10', 'monto_dte' => '3.39', 'sin_albaran' => '1'])
+            ->assertSessionHas('error', $mensaje);
+
+        $this->assertSame(0, $lote->items()->count());
+    }
+
+    public function test_por_gmail_una_nc_ya_pagada_se_rechaza_sin_escribir_nada(): void
+    {
+        $usuario = $this->usuario();
+        $this->pagarPorTxt($this->ncSinDteLocal('DTE05M001P001000000000000321', '4.52'));
+        $lote = $this->loteAMano();
+
+        $this->agregarAMano($usuario, $lote, ['origen' => 'gmail', 'numero_control' => 'DTE-05-M001P001-000000000000321',
+            'tipo_dte' => '05', 'fecha_documento' => '2026-09-10', 'monto_dte' => '4.52',
+            'numero_albaran' => 'AC02/0017/00/9002', 'monto_albaran' => '4.52'])
+            ->assertSessionHas('error', 'Esa nota de crédito ya la descontó Calleja en un pago: no se puede presentar otra vez.');
+
+        $this->assertSame(0, $lote->items()->count());
+        $this->assertSame(0, PpqAlbaran::where('numero_albaran', 'AC02/0017/00/9002')->count());
+    }
+
+    public function test_una_nc_con_pago_en_revision_no_se_ofrece_ni_se_agrega_a_mano(): void
+    {
+        $usuario = $this->usuario();
+        $ccf = $this->ccf();
+        [$nc, $ncDoc] = $this->nc($ccf);
+        $this->pagoEnRevision($ncDoc);
+        $this->pagoEnRevision($this->ncSinDteLocal('DTE05M001P001000000000000322', '2.10'));
+        $mensaje = 'Esa nota de crédito tiene un pago en revisión: hay que decidir ese pago en Cobros primero.';
+
+        $lote = $this->crearPpq($usuario, $ccf);
+        $this->assertSame([$ccf->dte_id], $lote->items()->pluck('dte_id')->all(), 'Al armar desde Cobros no entra.');
+        $this->assertCount(0, app(NcPosterioresLotePpq::class)->notas($lote), 'Ni como NC nueva del lote.');
+
+        $this->agregarAMano($usuario, $lote, ['dte_id' => $nc->id, 'sin_albaran' => '1'])->assertSessionHas('error', $mensaje);
+        $this->agregarAMano($usuario, $lote, ['origen' => 'gmail', 'numero_control' => 'DTE-05-M001P001-000000000000322',
+            'tipo_dte' => '05', 'fecha_documento' => '2026-09-10', 'monto_dte' => '2.10', 'sin_albaran' => '1'])
+            ->assertSessionHas('error', $mensaje);
+
+        $this->assertSame(1, $lote->items()->count());
+    }
+
+    public function test_una_nc_pendiente_sigue_entrando_a_mano_y_por_gmail(): void
+    {
+        $usuario = $this->usuario();
+        [$nc] = $this->nc($this->ccf());
+        $this->ncSinDteLocal('DTE05M001P001000000000000323', '1.50');
+        $lote = $this->loteAMano();
+
+        $this->agregarAMano($usuario, $lote, ['dte_id' => $nc->id, 'numero_albaran' => 'AC02/0017/00/9003',
+            'fecha_albaran' => '2026-09-05', 'monto_albaran' => '11.27'])
+            ->assertSessionHas('status', 'NC (resta) agregado al lote.');
+        $this->agregarAMano($usuario, $lote, ['origen' => 'gmail', 'numero_control' => 'DTE-05-M001P001-000000000000323',
+            'tipo_dte' => '05', 'fecha_documento' => '2026-09-10', 'monto_dte' => '1.50', 'sin_albaran' => '1'])
+            ->assertSessionHas('status', 'NC (resta) agregado al PPQ sin albarán.');
+
+        $this->assertSame(2, $lote->items()->where('tipo_dte', '05')->count());
+        $this->assertSame(1, PpqAlbaran::where('numero_albaran', 'AC02/0017/00/9003')->count());
+    }
+
+    /** La regla de los CCF no cambia: a mano entran como antes, con pago o con un pago en revisión. */
+    public function test_un_ccf_con_pago_o_en_revision_se_agrega_a_mano_como_antes(): void
+    {
+        $usuario = $this->usuario();
+        $pagado = $this->ccf();
+        $this->pagarPorTxt($pagado);
+        $enRevision = $this->ccf();
+        $this->pagoEnRevision($enRevision);
+        $lote = $this->loteAMano();
+
+        $this->agregarAMano($usuario, $lote, ['dte_id' => $pagado->dte_id, 'sin_albaran' => '1'])
+            ->assertSessionHas('status', 'CCF agregado al lote sin albarán.');
+        $this->agregarAMano($usuario, $lote, ['origen' => 'gmail', 'numero_control' => $enRevision->numero_control,
+            'tipo_dte' => '03', 'fecha_documento' => '2026-09-10', 'monto_dte' => '100.00', 'sin_albaran' => '1'])
+            ->assertSessionHas('status', 'CCF agregado al PPQ sin albarán.');
+
+        $this->assertSame(2, $lote->items()->where('tipo_dte', '03')->count());
     }
 }

@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Incorpora NC posteriores al armado, en su lote editable o en el próximo PPQ del cliente.
- * Ninguna que el cliente ya descontó ({@see sinPagoRegistrado()}).
+ * Ninguna que el cliente ya descontó ni con un pago en revisión ({@see sinPagoRegistrado()}).
  */
 class NcPosterioresLotePpq
 {
@@ -133,16 +133,9 @@ class NcPosterioresLotePpq
     }
 
     /**
-     * Quita las NC que el cliente ya descontó: ninguna vuelve sola a un PPQ, ni al armarlo desde
-     * Cobros ({@see CrearPpqDesdeSeguimiento}), ni suelta del cliente, ni al completar un lote.
-     * Presentarla otra vez la descontaría dos veces; el portal la rechaza porque ya está en un
-     * quedan (Melqui, 14/12/2026).
-     *
-     * Ya descontada es: su documento en Cobros (por dte_id, o por número y ejercicio) tiene pago
-     * registrado, con la misma regla de los CCF ({@see ElegibilidadPpqSeguimiento::pagoAdmitePpq()}),
-     * o el TXT en formato neto la descontó en la línea de su CCF en un lote, aunque ese lote se
-     * haya borrado después ({@see NcDescontadaEnPagoNeto}). Sin documento en Cobros o con el
-     * pago pendiente sigue entrando, como las que el TXT devolvió ({@see devueltasPorTxt()}).
+     * Quita las NC que el cliente ya descontó o que tienen un pago en revisión
+     * ({@see motivos()}): ninguna vuelve sola a un PPQ, ni al armarlo desde Cobros
+     * ({@see CrearPpqDesdeSeguimiento}), ni suelta del cliente, ni al completar un lote.
      *
      * @param  Collection<int, Dte>  $notas
      * @return Collection<int, Dte>
@@ -152,23 +145,94 @@ class NcPosterioresLotePpq
         if ($notas->isEmpty()) {
             return $notas;
         }
-        $ids = $notas->pluck('id')->all();
+        $motivos = $this->motivos($notas);
+
+        return $notas->reject(fn (Dte $nc) => isset($motivos[$nc->id]))->values();
+    }
+
+    /**
+     * Por qué cada NC no puede ir en un PPQ, ni sola ni agregada a mano desde la búsqueda.
+     * Presentarla otra vez la descontaría dos veces; el portal la rechaza porque ya está en
+     * un quedan (Melqui, 14/12/2026).
+     *
+     * Ya descontada es: su documento en Cobros (por dte_id, o por número y ejercicio) tiene pago
+     * registrado, con la misma regla de los CCF ({@see ElegibilidadPpqSeguimiento::pagoAdmitePpq()}),
+     * o el TXT en formato neto la descontó en la línea de su CCF en un lote, aunque ese lote se
+     * haya borrado después ({@see NcDescontadaEnPagoNeto}). Con un pago EN REVISIÓN tampoco va:
+     * si ese pago resulta bueno, también estaría descontada. Sin documento en Cobros o con el
+     * pago pendiente sigue entrando, como las que el TXT devolvió ({@see devueltasPorTxt()}).
+     *
+     * @param  Collection<int, Dte>  $notas
+     * @return array<int, string> id de la NC => el porqué, para seguir a «Esa nota de crédito …»
+     */
+    public function motivos(Collection $notas): array
+    {
+        return $this->motivosPorIdentidad($notas->mapWithKeys(fn (Dte $nc) => [$nc->id => [
+            'dte_id' => (int) $nc->id,
+            'numero_control' => $nc->numero_control,
+            'ejercicio' => EjercicioControl::de($nc->fecha_emision),
+            'cliente_id' => (int) $nc->cliente_id,
+        ]])->all());
+    }
+
+    /** {@see motivos()} de un solo documento; el que no es una NC no tiene. */
+    public function motivo(Dte $dte): ?string
+    {
+        return $dte->getAttribute('tipo_dte') === TipoDte::NotaCredito ? ($this->motivos(collect([$dte]))[$dte->id] ?? null) : null;
+    }
+
+    /**
+     * La misma regla para una NC que llega por correo, sin DTE (snapshot de Gmail): por su
+     * número normalizado y ejercicio, y del cliente si se sabe. Si ese número es de una NC de
+     * este sistema, cuenta también su pago neto en los lotes donde viajó.
+     */
+    public function motivoPorIdentidad(string $numeroControl, int $ejercicio, ?int $clienteId): ?string
+    {
+        $local = IdentidadPpq::dteLocal($numeroControl, null, $ejercicio);
+
+        return $this->motivosPorIdentidad([[
+            'dte_id' => $local?->getAttribute('tipo_dte') === TipoDte::NotaCredito ? (int) $local->id : null,
+            'numero_control' => $numeroControl,
+            'ejercicio' => $ejercicio,
+            'cliente_id' => $clienteId,
+        ]])[0] ?? null;
+    }
+
+    /**
+     * @param  array<int, array{dte_id: ?int, numero_control: ?string, ejercicio: ?int, cliente_id: ?int}>  $notas
+     * @return array<int, string>
+     */
+    private function motivosPorIdentidad(array $notas): array
+    {
+        if ($notas === []) {
+            return [];
+        }
+        $ids = array_values(array_filter(array_column($notas, 'dte_id')));
         $elegibilidad = app(ElegibilidadPpqSeguimiento::class);
-        $pagadas = CobroDocumento::where('tipo_dte', '05')
-            ->where(fn ($q) => $q->whereIn('dte_id', $ids)->orWhereIn('numero_control_norm',
-                $notas->map(fn (Dte $nc) => IdentidadPpq::normalizar($nc->numero_control))->filter()->unique()->values()))
-            ->get()->reject(fn (CobroDocumento $doc) => $elegibilidad->pagoAdmitePpq($doc));
+        $documentos = CobroDocumento::where('tipo_dte', '05')
+            ->where(fn ($q) => $q->whereIn('dte_id', $ids)->orWhereIn('numero_control_norm', IdentidadPpq::claves(array_column($notas, 'numero_control'))))
+            ->withExists(['eventos as pago_en_revision' => fn ($e) => $e->enRevision()])
+            ->get();
+        $pagadas = $documentos->reject(fn (CobroDocumento $doc) => $elegibilidad->pagoAdmitePpq($doc));
+        $enRevision = $documentos->filter(fn (CobroDocumento $doc) => (bool) $doc->getAttribute('pago_en_revision'));
         // Los renglones de los lotes donde viajaron, también los borrados: ahí quedó el pago neto de su CCF.
-        $descontadas = app(NcDescontadaEnPagoNeto::class)->enLotes(PpqItem::whereIn('ppq_lote_id',
+        $descontadas = $ids === [] ? [] : app(NcDescontadaEnPagoNeto::class)->enLotes(PpqItem::whereIn('ppq_lote_id',
             PpqItem::where('tipo_dte', '05')->whereIn('dte_id', $ids)->select('ppq_lote_id'))->get());
 
-        return $notas->reject(function (Dte $nc) use ($pagadas, $descontadas) {
-            $llave = EjercicioControl::llave($nc->numero_control, EjercicioControl::de($nc->fecha_emision));
+        $motivos = [];
+        foreach ($notas as $clave => $nc) {
+            $llave = EjercicioControl::llave($nc['numero_control'], $nc['ejercicio']);
+            $suyo = fn (CobroDocumento $doc) => ($nc['dte_id'] !== null && (int) $doc->dte_id === $nc['dte_id'])
+                || ($llave !== null && ($nc['cliente_id'] === null || (int) $doc->cliente_id === $nc['cliente_id'])
+                    && EjercicioControl::llave($doc->numero_control_norm, $doc->getAttribute('ejercicio_control')) === $llave);
+            if (($nc['dte_id'] !== null && isset($descontadas[$nc['dte_id']])) || $pagadas->contains($suyo)) {
+                $motivos[$clave] = 'ya la descontó Calleja en un pago: no se puede presentar otra vez.';
+            } elseif ($enRevision->contains($suyo)) {
+                $motivos[$clave] = 'tiene un pago en revisión: hay que decidir ese pago en Cobros primero.';
+            }
+        }
 
-            return isset($descontadas[$nc->id]) || $pagadas->contains(fn (CobroDocumento $doc) => (int) $doc->dte_id === (int) $nc->id
-                || ($llave !== null && (int) $doc->cliente_id === (int) $nc->cliente_id
-                    && EjercicioControl::llave($doc->numero_control_norm, $doc->getAttribute('ejercicio_control')) === $llave));
-        })->values();
+        return $motivos;
     }
 
     /** Permite incorporar NC solamente antes de la presentación o el cobro del lote. */
