@@ -10,6 +10,7 @@ use App\Enums\EstadoDte;
 use App\Models\Cobros\CobroDocumento;
 use App\Models\PpqAlbaran;
 use App\Models\PpqItem;
+use App\Models\PpqLote;
 use App\Models\User;
 use App\Support\Albaran;
 use App\Support\Dinero;
@@ -120,7 +121,7 @@ class VinculadorAlbaranes
             }
             if (isset($historico['albaran']) && $historico['albaran']->id !== $explicitos->first()->id) {
                 return $this->revisar(
-                    'El albarán apunta explícitamente a este documento, pero el lote PPQ '
+                    'El albarán apunta explícitamente a este documento, pero el lote '
                         .$historico['lotes'].' guardó otro albarán para el mismo CCF.',
                     collect([$explicitos->first(), $historico['albaran']]),
                 );
@@ -146,7 +147,7 @@ class VinculadorAlbaranes
             return $this->revisar($historico['revisar'], $historico['candidatos']);
         }
         if (isset($historico['albaran'])) {
-            return $this->veredictoUnico($documento, $historico['albaran'], 'albarán guardado en el lote PPQ '.$historico['lotes']);
+            return $this->veredictoUnico($documento, $historico['albaran'], 'albarán guardado en el lote '.$historico['lotes']);
         }
 
         // 2 · ORDEN DE COMPRA sobre albaranes de ENTREGA.
@@ -391,21 +392,22 @@ class VinculadorAlbaranes
 
     /**
      * Procedencia BREVE para el motivo: los dos primeros lotes (por orden de item), cada
-     * uno con su referencia acortada y su id, y cuántos más hay. `vinculacion_motivo` es
-     * VARCHAR(255) y aplicar() lo persiste; el id deja rastrear el lote aunque la
-     * referencia se recorte. Ej.: «PPQ-JUNIO (#12), PPQ-JULIO (#15) y 3 más».
+     * uno con su nombre acortado ({@see PpqLote::nombrePpq()}, sin repetir «PPQ») y su id, y
+     * cuántos más hay. `vinculacion_motivo` es VARCHAR(255) y aplicar() lo persiste; el id
+     * deja rastrear el lote aunque la referencia se recorte. Ej.: «PPQ-JUNIO (#12), PPQ Julio
+     * (#15) y 3 más».
      *
      * @param  Collection<int, PpqItem>  $items
      */
     private function referenciaLotes(Collection $items): string
     {
         $lotes = $items
-            ->map(fn (PpqItem $i) => ['id' => (int) $i->ppq_lote_id, 'ref' => $i->lote?->referencia])
+            ->map(fn (PpqItem $i) => ['id' => (int) $i->ppq_lote_id, 'ref' => $i->lote instanceof PpqLote && filled($i->lote->referencia) ? $i->lote->nombrePpq() : null])
             ->unique('id')
             ->values();
 
         $texto = $lotes->take(2)
-            ->map(fn (array $l) => filled($l['ref']) ? Str::limit((string) $l['ref'], 40).' (#'.$l['id'].')' : '#'.$l['id'])
+            ->map(fn (array $l) => $l['ref'] !== null ? Str::limit($l['ref'], 44).' (#'.$l['id'].')' : 'PPQ #'.$l['id'])
             ->implode(', ');
 
         return $lotes->count() > 2 ? $texto.' y '.($lotes->count() - 2).' más' : $texto;
