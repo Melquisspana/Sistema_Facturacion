@@ -151,6 +151,54 @@ class AvisoContingenciaTest extends TestCase
         $this->assertStringContainsString('Vencido: gestioná una prórroga ante el MH.', $this->franja());
     }
 
+    /**
+     * Dos partes: la 1 recibida, con documentos sin sello y 72 h para mandarlos; la 2
+     * rechazada, con 24 h que ya pasaron. La contingencia sigue cerrada y los lotes de la 1
+     * se pueden enviar: el plazo vencido de la 2 no puede tapar el de la 1, que está por vencer.
+     */
+    public function test_un_plazo_vencido_no_tapa_el_de_otra_parte_que_todavia_corre(): void
+    {
+        $contingencia = $this->terminadaConAvisoPorEnviar();
+        Carbon::setTestNow(Carbon::parse('2026-12-14 12:00:00', 'America/El_Salvador'));
+        $recibida = $this->parte($contingencia, 'recibido');
+        Dte::whereKey($contingencia->dtes()->value('id'))->update(['contingencia_evento_id' => $recibida->id]);
+        $rechazada = $this->parte($contingencia, 'rechazado', 2);
+        $rechazada->update(['rechazado_en' => now()]);
+        $this->documento($contingencia, $rechazada);
+        $this->assertSame('cerrada', $contingencia->refresh()->estado);
+        $this->actingAs($this->administrador());
+
+        Carbon::setTestNow(Carbon::parse('2026-12-17 07:00:00', 'America/El_Salvador'));
+        $franja = $this->franja();
+        $this->assertStringContainsString('Plazo: 17/12/2026 12:00.', $franja);
+        $this->assertStringContainsString('Por vencer: quedan menos de 6 horas.', $franja);
+        // El vencido se sigue diciendo.
+        $this->assertStringContainsString('Plazo: 15/12/2026 12:00.', $franja);
+        $this->assertStringContainsString('Vencido: gestioná una prórroga ante el MH.', $franja);
+    }
+
+    /**
+     * Duró tres días o más: el Informe Técnico va al MH antes del aviso. Antes salía en la
+     * caja de cada terminada; ahora va en su línea mientras el aviso siga por enviar.
+     */
+    public function test_una_terminada_de_tres_dias_pide_el_informe_tecnico(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-10 08:00:00', 'America/El_Salvador'));
+        $larga = app(ContingenciaService::class)->activar(1, null, 'manual', null);
+        $this->documento($larga);
+        Carbon::setTestNow(Carbon::parse('2026-12-13 09:00:00', 'America/El_Salvador'));
+        app(ContingenciaService::class)->terminar(null);
+        $corta = $this->terminadaConAvisoPorEnviar();
+        $this->actingAs($this->administrador());
+
+        $franja = $this->franja();
+        $lineaLarga = Str::betweenFirst($franja, 'Contingencia del 10/12/2026', '</p>');
+        $lineaCorta = Str::betweenFirst($franja, 'Contingencia del '.$corta->inicio->format('d/m/Y'), '</p>');
+        $this->assertStringContainsString('Informe Técnico de Contingencia', $lineaLarga);
+        $this->assertStringContainsString('falta enviar el aviso a Hacienda', $lineaLarga);
+        $this->assertStringNotContainsString('Informe Técnico', $lineaCorta);
+    }
+
     public function test_partes_por_regularizar_y_documentos_sin_sello_salen_una_linea_cada_una(): void
     {
         $rechazada = $this->terminadaConAvisoPorEnviar();
@@ -239,17 +287,32 @@ class AvisoContingenciaTest extends TestCase
             ->assertSee('Terminar contingencia');
     }
 
-    public function test_sin_permiso_no_se_ve_nada(): void
+    /**
+     * El plazo legal de una terminada lo ve cualquiera, como antes: si quien tiene el permiso
+     * no entra, otro se entera y avisa. Los enlaces y lo que se hace siguen con el permiso.
+     */
+    public function test_sin_permiso_se_ve_el_plazo_pero_no_los_enlaces(): void
     {
-        $this->terminadaConAvisoPorEnviar();
+        $contingencia = $this->terminadaConAvisoPorEnviar();
         $this->documento();
         $usuario = User::factory()->create()->assignRole('facturacion');
         $this->assertFalse($usuario->can('dte.contingencia'));
         $this->actingAs($usuario);
 
-        $this->assertSame('', $this->franja());
+        Carbon::setTestNow($contingencia->cese->copy()->addHours(18)->addSecond());
+        $franja = $this->franja();
+        $this->assertStringContainsString('falta enviar el aviso a Hacienda', $franja);
+        $this->assertStringContainsString('Plazo: 15/12/2026 11:00.', $franja);
+        $this->assertStringContainsString('Por vencer: quedan menos de 6 horas.', $franja);
+        $this->assertStringNotContainsString('Revisar', $franja);
+        $this->assertStringNotContainsString(route('facturacion.contingencia.show', $contingencia), $franja);
+        $this->assertStringNotContainsString('documentos firmados sin enviar', $franja);
+        $this->assertStringNotContainsString(route('facturacion.contingencia.pendientes'), $franja);
+
         $this->get(route('facturacion.index'))->assertOk()
+            ->assertSee('falta enviar el aviso a Hacienda')
             ->assertDontSee(route('facturacion.contingencia.pendientes'), false);
+        $this->get(route('facturacion.contingencia.show', $contingencia))->assertForbidden();
         $this->get(route('facturacion.contingencia.pendientes'))->assertForbidden();
         $this->post(route('facturacion.contingencia.activar'), ['tipo' => 1])->assertForbidden();
     }

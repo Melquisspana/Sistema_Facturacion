@@ -46,34 +46,42 @@
     </div>
 @endif
 @if (config('dte.contingencia.enabled', false) && \Illuminate\Support\Facades\Schema::hasTable('contingencias') && \Illuminate\Support\Facades\Schema::hasTable('contingencia_eventos'))
-    @can('dte.contingencia')
-        {{-- Una línea por terminada con algo pendiente; las demás no salen. La regla es la de
-             x-plazos-contingencia y las trae todas en dos consultas, por muchas que haya. --}}
-        @foreach (app(\App\Services\Dte\LoteDteService::class)->terminadasConPendientes() as $terminadaPendiente)
-            @php
-                $terminada = $terminadaPendiente['contingencia'];
-                $faltaTerminada = $terminadaPendiente['pendientes']->map(fn (array $pendiente) => match (true) {
-                    $pendiente['parte'] === null => 'falta enviar el aviso a Hacienda',
-                    $pendiente['lote'] => 'hay documentos sin sello de Hacienda',
-                    default => 'falta que Hacienda reciba el aviso',
-                })->unique()->implode('; ');
-                // El plazo que vence primero manda: si está por vencer o vencido, se dice.
-                $plazoTerminada = $terminadaPendiente['pendientes']->sortBy(fn (array $pendiente) => $pendiente['limite']?->getTimestamp() ?? PHP_INT_MAX)->first();
-                $periodoTerminada = $terminada->inicio->format('d/m/Y H:i').' al '.$terminada->cese->format('d/m/Y H:i');
-            @endphp
-            {{-- Franja ámbar de «espera» de la guía: text-amber-800 tiene su tono en oscuro. --}}
-            <p role="status" class="border-b border-amber-300 bg-amber-50 px-6 py-3 text-amber-800">
-                Contingencia del {{ $periodoTerminada }}: {{ $faltaTerminada }}.
-                @if ($plazoTerminada['limite'])
-                    Plazo: {{ $plazoTerminada['limite']->format('d/m/Y H:i') }}.
-                @endif
+    {{-- Una línea por terminada con algo pendiente; las demás no salen. La regla es la de
+         x-plazos-contingencia y las trae todas en dos consultas, por muchas que haya. La ve
+         cualquiera, como antes: es un plazo legal y, si quien tiene el permiso no entra, otro
+         se entera. Solo «Revisar» pide el permiso de contingencia. --}}
+    @foreach (app(\App\Services\Dte\LoteDteService::class)->terminadasConPendientes() as $terminadaPendiente)
+        @php
+            $terminada = $terminadaPendiente['contingencia'];
+            $faltaTerminada = $terminadaPendiente['pendientes']->map(fn (array $pendiente) => match (true) {
+                $pendiente['parte'] === null => 'falta enviar el aviso a Hacienda',
+                $pendiente['lote'] => 'hay documentos sin sello de Hacienda',
+                default => 'falta que Hacienda reciba el aviso',
+            })
+                // Duró tres días o más: el Informe Técnico va al MH antes del aviso, mientras se pueda enviar.
+                ->when($terminada->estado === 'cerrada' && app(\App\Services\Dte\ContingenciaEventoService::class)->requiereInformeTecnico($terminada),
+                    fn ($faltas) => $faltas->prepend('falta presentar al MH el Informe Técnico de Contingencia antes del aviso, porque duró tres días o más'))
+                ->unique()->implode('; ');
+            // El plazo que vence primero manda, pero uno vencido no tapa otro que todavía corre
+            // (otra parte con lotes por enviar): sale el primero de cada uno.
+            $plazosTerminada = $terminadaPendiente['pendientes']->filter(fn (array $pendiente) => $pendiente['limite'] !== null)
+                ->sortBy(fn (array $pendiente) => $pendiente['limite']->getTimestamp())->unique('vencido');
+            $periodoTerminada = $terminada->inicio->format('d/m/Y H:i').' al '.$terminada->cese->format('d/m/Y H:i');
+        @endphp
+        {{-- Franja ámbar de «espera» de la guía: text-amber-800 tiene su tono en oscuro. --}}
+        <p role="status" class="border-b border-amber-300 bg-amber-50 px-6 py-3 text-amber-800">
+            Contingencia del {{ $periodoTerminada }}: {{ $faltaTerminada }}.
+            @foreach ($plazosTerminada as $plazoTerminada)
+                Plazo: {{ $plazoTerminada['limite']->format('d/m/Y H:i') }}.
                 @if ($plazoTerminada['vencido'])
                     <strong>Vencido: gestioná una prórroga ante el MH.</strong>
                 @elseif ($plazoTerminada['porVencer'])
                     <strong>Por vencer: quedan menos de {{ \App\Services\Dte\LoteDteService::HORAS_AVISO_POR_VENCER }} horas.</strong>
                 @endif
+            @endforeach
+            @can('dte.contingencia')
                 <a class="font-semibold underline" href="{{ route('facturacion.contingencia.show', $terminada) }}">Revisar<span class="sr-only"> la contingencia del {{ $periodoTerminada }}</span></a>
-            </p>
-        @endforeach
-    @endcan
+            @endcan
+        </p>
+    @endforeach
 @endif
