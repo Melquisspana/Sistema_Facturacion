@@ -214,9 +214,92 @@ class AvisoContingenciaTest extends TestCase
 
         $franja = $this->franja();
         $this->assertSame(1, substr_count($franja, route('facturacion.contingencia.show', $rechazada)));
-        $this->assertSame(1, substr_count($franja, route('facturacion.contingencia.show', $informada)));
+        // A la informada solo le faltan lotes: su «Revisar» va adonde se mandan.
+        $this->assertSame(0, substr_count($franja, route('facturacion.contingencia.show', $informada)));
+        $this->assertSame(1, substr_count($franja, route('facturacion.contingencia.pendientes')));
         $this->assertStringContainsString('falta que Hacienda reciba el aviso', $franja);
         $this->assertStringContainsString('hay documentos sin sello de Hacienda', $franja);
+    }
+
+    /**
+     * «Revisar» nunca lleva a una pantalla sin la acción. Con solo lotes por mandar, la franja
+     * lleva a «Pendientes de envío», donde está «Enviar a Hacienda». La ficha muestra los
+     * plazos con la misma regla (x-plazos-contingencia): las 72 h del lote con «Por vencer» y
+     * «Vencido», y el enlace a «Pendientes de envío» mientras se puedan mandar.
+     */
+    public function test_con_lotes_por_mandar_la_franja_y_la_ficha_llevan_a_pendientes(): void
+    {
+        $contingencia = $this->terminadaConAvisoPorEnviar();
+        $recibida = $this->parte($contingencia, 'recibido');
+        Dte::whereKey($contingencia->dtes()->value('id'))->update(['contingencia_evento_id' => $recibida->id]);
+        $contingencia->update(['estado' => 'informada']);
+        $this->actingAs($this->administrador());
+        $ficha = fn () => Str::between($this->get(route('facturacion.contingencia.show', $contingencia))->assertOk()->getContent(), '<main>', '</main>');
+
+        Carbon::setTestNow(Carbon::parse('2026-12-17 07:00:00', 'America/El_Salvador'));
+        $franja = $this->franja();
+        $this->assertStringContainsString('hay documentos sin sello de Hacienda', $franja);
+        $this->assertStringContainsString('Plazo: 17/12/2026 11:00.', $franja);
+        $this->assertStringContainsString('Por vencer: quedan menos de 6 horas.', $franja);
+        $this->assertStringContainsString(route('facturacion.contingencia.pendientes'), $franja);
+        $this->assertStringNotContainsString(route('facturacion.contingencia.show', $contingencia), $franja);
+        $porVencer = $ficha();
+        $this->assertStringContainsString('72 h (lote), parte 1: 17/12/2026 11:00:00.', $porVencer);
+        $this->assertStringContainsString('Por vencer: quedan menos de 6 horas.', $porVencer);
+        $this->assertStringContainsString('Enviar los documentos sin sello en Pendientes de envío', $porVencer);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-17 11:00:01', 'America/El_Salvador'));
+        $vencido = $ficha();
+        $this->assertStringContainsString('72 h (lote), parte 1: 17/12/2026 11:00:00.', $vencido);
+        $this->assertStringContainsString('Vencido: gestioná una prórroga ante el MH.', $vencido);
+        $this->assertStringNotContainsString('Enviar los documentos sin sello', $vencido);
+    }
+
+    /** Sin documentos no hay aviso ni plazo: la ficha tampoco pide una prórroga, igual que la franja. */
+    public function test_la_ficha_de_una_terminada_sin_documentos_no_pide_prorroga(): void
+    {
+        $contingencia = app(ContingenciaService::class)->activar(1, null, 'manual', null);
+        app(ContingenciaService::class)->terminar(null);
+        $this->actingAs($this->administrador());
+        Carbon::setTestNow(now()->addDays(2));
+
+        $this->assertSame('', $this->franja());
+        $this->get(route('facturacion.contingencia.show', $contingencia))->assertOk()
+            ->assertDontSee('Vencido')->assertDontSee('prórroga');
+    }
+
+    /**
+     * En modo oscuro no se leía: texto casi negro (text-amber-950, text-red-900) sobre un
+     * ámbar o un rojo transparente. Toda la franja usa la de «espera» de la guía y el error,
+     * la caja roja: las dos tienen su tono oscuro en el CSS de producción.
+     */
+    public function test_la_franja_usa_colores_que_se_leen_en_modo_oscuro(): void
+    {
+        $this->documento();
+        app(ContingenciaService::class)->activar(3, 'Internet inventado', 'manual', null);
+        $this->actingAs($this->administrador());
+
+        $franja = (string) $this->withViewErrors(['contingencia' => 'Error inventado.'])->view('components.aviso-contingencia');
+        $this->assertStringContainsString('Modo contingencia desde', $franja);
+        $this->assertStringContainsString('documentos firmados sin enviar', $franja);
+        $this->assertStringContainsString('Error inventado.', $franja);
+        foreach (['text-amber-950', 'text-red-900', 'border-amber-400', 'border-amber-700'] as $sinTonoOscuro) {
+            $this->assertStringNotContainsString($sinTonoOscuro, $franja);
+        }
+    }
+
+    /** En el celular, «Revisar» y el enlace de los documentos se tocan con el dedo: 44 px de alto. */
+    public function test_los_enlaces_de_la_franja_miden_44_px_en_el_celular(): void
+    {
+        $this->terminadaConAvisoPorEnviar();
+        $this->documento();
+        $this->actingAs($this->administrador());
+
+        $franja = $this->franja();
+        $this->assertSame(1, preg_match('/<a [^>]*class="([^"]*)"[^>]*>Revisar/', $franja, $revisar));
+        $this->assertStringContainsString('min-h-11', $revisar[1]);
+        $this->assertSame(1, preg_match('/<a [^>]*class="([^"]*)"[^>]*>Hay 1 documentos/', $franja, $documentos));
+        $this->assertStringContainsString('min-h-11', $documentos[1]);
     }
 
     /** Las consultas no crecen con la cantidad de contingencias: la franja va en toda pantalla. */
@@ -315,6 +398,51 @@ class AvisoContingenciaTest extends TestCase
         $this->get(route('facturacion.contingencia.show', $contingencia))->assertForbidden();
         $this->get(route('facturacion.contingencia.pendientes'))->assertForbidden();
         $this->post(route('facturacion.contingencia.activar'), ['tipo' => 1])->assertForbidden();
+    }
+
+    /**
+     * Activar vive en «Pendientes de envío»: su error va debajo de su campo y se dice una
+     * sola vez. Antes salía dos veces, en la franja de arriba y en la línea general de la
+     * pantalla, las dos como alerta, y nada junto al campo.
+     */
+    public function test_el_error_de_activar_sale_una_vez_debajo_de_su_campo(): void
+    {
+        $this->actingAs($this->administrador());
+        $pendientes = route('facturacion.contingencia.pendientes');
+
+        $this->from($pendientes)->post(route('facturacion.contingencia.activar'), ['tipo' => 5])
+            ->assertRedirect($pendientes)->assertSessionHasErrors('motivo');
+        $mensaje = e(session('errors')->first('motivo'));
+        $html = $this->get($pendientes)->assertOk()->getContent();
+
+        $this->assertNotSame('', $mensaje);
+        $this->assertSame(1, substr_count($html, $mensaje));
+        $campo = Str::betweenFirst($html, 'id="motivo-contingencia"', '</div>');
+        $this->assertStringContainsString('aria-invalid="true"', $campo);
+        $this->assertStringContainsString('aria-describedby="motivo-contingencia-error"', $campo);
+        $this->assertStringContainsString('id="motivo-contingencia-error"', $campo);
+        $this->assertStringContainsString($mensaje, $campo);
+        $this->assertStringContainsString('Revisá estos datos. No se guardó nada.', $html);
+        $this->assertNull(app(ContingenciaService::class)->activa());
+    }
+
+    /**
+     * La franja va en todas las pantallas: un «motivo» o un «tipo» de otro formulario (el
+     * motivo de un ajuste de Planta, el de eliminar un PPQ) no es suyo. Solo dibuja los
+     * errores de su botón «Terminar contingencia», que vuelven como 'contingencia' y 'cese'.
+     */
+    public function test_la_franja_no_muestra_los_errores_de_otros_formularios(): void
+    {
+        $this->actingAs($this->administrador());
+
+        $ajeno = trim((string) $this->withViewErrors(['motivo' => 'Un ajuste exige motivo inventado.', 'tipo' => 'Tipo de ajuste inventado.'])
+            ->view('components.aviso-contingencia'));
+        $this->assertSame('', $ajeno);
+
+        $deTerminar = (string) $this->withViewErrors(['contingencia' => 'No hay una contingencia activa.', 'cese' => 'Cese inventado fuera de rango.'])
+            ->view('components.aviso-contingencia');
+        $this->assertStringContainsString('No hay una contingencia activa.', $deTerminar);
+        $this->assertStringContainsString('Cese inventado fuera de rango.', $deTerminar);
     }
 
     public function test_con_el_interruptor_apagado_no_se_ve_nada(): void

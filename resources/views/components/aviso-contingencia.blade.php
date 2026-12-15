@@ -2,29 +2,34 @@
      la veía en todas y pidió «quitame eso»): los documentos firmados sin enviar, la
      contingencia activa y cada terminada con algo pendiente. Activar y la lista de pendientes
      están en «Pendientes de envío», que se abre desde «Contingencia» en Facturación. Cada
-     tabla se pregunta antes de consultarla: una que falte no puede tumbar todo el sistema. --}}
+     tabla se pregunta antes de consultarla: una que falte no puede tumbar todo el sistema.
+     Todo usa el ámbar de «espera» de la guía y el rojo de error, que se leen en modo oscuro;
+     lo que se toca mide 44 px de alto en el celular. --}}
 @php $contingencia = app(\App\Services\Dte\ContingenciaService::class)->activa(); @endphp
 @if (config('dte.contingencia.enabled', false) && \Illuminate\Support\Facades\Schema::hasTable('contingencias'))
     @can('dte.contingencia')
         @if (\Illuminate\Support\Facades\Schema::hasTable('dtes'))
             @php $cantidadRevision = app(\App\Services\Dte\ContingenciaService::class)->documentosParaRevision()->count(); @endphp
             @if ($cantidadRevision > 0)
-                <p role="status" class="border-b border-amber-400 bg-amber-100 px-6 py-3 text-amber-950">
-                    <a class="underline" href="{{ route('facturacion.contingencia.pendientes') }}">Hay {{ $cantidadRevision }} documentos firmados sin enviar a Hacienda: revisalos</a>
+                <p role="status" class="border-b border-amber-300 bg-amber-50 px-6 py-3 text-amber-800">
+                    <a class="inline-flex min-h-11 items-center underline" href="{{ route('facturacion.contingencia.pendientes') }}">Hay {{ $cantidadRevision }} documentos firmados sin enviar a Hacienda: revisalos</a>
                 </p>
             @endif
         @endif
     @endcan
 @endif
+{{-- Solo los errores de su botón «Terminar contingencia». Un 'tipo' o un 'motivo' es de otro
+     formulario (activar, en Pendientes de envío; el motivo de un ajuste o de eliminar un PPQ)
+     y va junto a su campo, en su pantalla. --}}
 @if (config('dte.contingencia.enabled', false) && isset($errors))
-    @foreach (['tipo', 'motivo', 'contingencia', 'cese'] as $campoContingencia)
+    @foreach (['contingencia', 'cese'] as $campoContingencia)
         @error($campoContingencia)
-            <p role="alert" class="bg-red-100 px-6 py-2 text-red-900">{{ $message }}</p>
+            <p role="alert" class="border-b border-red-200 bg-red-50 px-6 py-2 text-red-700">{{ $message }}</p>
         @enderror
     @endforeach
 @endif
 @if ($contingencia)
-    <div role="status" class="border-b border-amber-400 bg-amber-100 px-6 py-3 text-amber-950">
+    <div role="status" class="border-b border-amber-300 bg-amber-50 px-6 py-3 text-amber-800">
         Modo contingencia desde las {{ $contingencia->inicio->format('H:i') }} del {{ $contingencia->inicio->format('d/m/Y') }}.
         Tipo {{ $contingencia->tipo }}: {{ [1 => 'MH no disponible', 2 => 'Sistema del emisor no disponible', 3 => 'Falla de internet del emisor', 4 => 'Falla de energía del emisor', 5 => 'Otro'][$contingencia->tipo] ?? '' }}.
         {{ $contingencia->motivo }}
@@ -40,7 +45,7 @@
         @can('dte.contingencia')
             <form method="POST" action="{{ route('facturacion.contingencia.terminar') }}" class="mt-2">
                 @csrf
-                <button type="submit" class="rounded border border-amber-700 px-3 py-1 font-semibold">Terminar contingencia</button>
+                <x-secondary-button type="submit" class="min-h-11">Terminar contingencia</x-secondary-button>
             </form>
         @endcan
     </div>
@@ -67,8 +72,12 @@
             $plazosTerminada = $terminadaPendiente['pendientes']->filter(fn (array $pendiente) => $pendiente['limite'] !== null)
                 ->sortBy(fn (array $pendiente) => $pendiente['limite']->getTimestamp())->unique('vencido');
             $periodoTerminada = $terminada->inicio->format('d/m/Y H:i').' al '.$terminada->cese->format('d/m/Y H:i');
+            // «Revisar» lleva adonde está la acción: si solo faltan lotes por mandar, a
+            // «Pendientes de envío» («Enviar a Hacienda»); si falta el aviso, a la ficha.
+            $revisarTerminada = $terminadaPendiente['pendientes']->every(fn (array $pendiente) => $pendiente['lote'])
+                ? route('facturacion.contingencia.pendientes')
+                : route('facturacion.contingencia.show', $terminada);
         @endphp
-        {{-- Franja ámbar de «espera» de la guía: text-amber-800 tiene su tono en oscuro. --}}
         <p role="status" class="border-b border-amber-300 bg-amber-50 px-6 py-3 text-amber-800">
             Contingencia del {{ $periodoTerminada }}: {{ $faltaTerminada }}.
             @foreach ($plazosTerminada as $plazoTerminada)
@@ -80,7 +89,7 @@
                 @endif
             @endforeach
             @can('dte.contingencia')
-                <a class="font-semibold underline" href="{{ route('facturacion.contingencia.show', $terminada) }}">Revisar<span class="sr-only"> la contingencia del {{ $periodoTerminada }}</span></a>
+                <a class="ml-1 inline-flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ $revisarTerminada }}">Revisar<span class="sr-only"> la contingencia del {{ $periodoTerminada }}</span></a>
             @endcan
         </p>
     @endforeach

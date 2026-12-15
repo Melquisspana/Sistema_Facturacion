@@ -21,25 +21,23 @@
         <p>Estado: {{ $contingencia->estado }}. Tipo {{ $contingencia->tipo }}: {{ $contingencia->motivo }}</p>
         <p>Inicio: {{ $contingencia->inicio->format('d/m/Y H:i:s') }}.
             Cese: {{ $contingencia->cese?->format('d/m/Y H:i:s') ?? 'Todavía no registrado' }}.</p>
-        @if ($service->requiereInformeTecnico($contingencia))
-            <p role="alert" class="rounded border border-amber-500 p-3">La contingencia alcanzó tres días. Presentá el Informe Técnico de Contingencia al MH fuera del sistema antes de transmitir el evento si duró más de tres días.</p>
+        {{-- Los plazos, con la misma regla de la franja de arriba (LoteDteService::pendientes()):
+             24 h del aviso, 72 h de cada lote con documentos sin sello, «Por vencer» y «Vencido».
+             Sin documentos que informar no hay plazo ni prórroga que pedir. El Informe Técnico
+             también sale de ahí. --}}
+        @php
+            $pendientesFicha = app(\App\Services\Dte\LoteDteService::class)->pendientes($contingencia);
+        @endphp
+        @if ($pendientesFicha->isNotEmpty())
+            <p>Plazos en hora de El Salvador.</p>
         @endif
-        @if ($contingencia->cese)
-            <p>Plazo inicial: {{ $service->plazo($contingencia)->format('d/m/Y H:i:s') }} (hora de El Salvador).</p>
-            @if ($partes->isEmpty() && \App\Support\HoraNegocio::ahora()->gt($service->plazo($contingencia)))
-                <p role="alert">Plazo vencido: gestioná una prórroga ante el MH.</p>
-            @endif
+        <x-plazos-contingencia :contingencia="$contingencia" />
+        {{-- «Enviar a Hacienda» de los lotes está en Pendientes de envío; vencido, ya no se puede. --}}
+        @if ($pendientesFicha->contains(fn (array $pendiente) => $pendiente['lote'] && ! $pendiente['vencido']))
+            <a class="inline-flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ route('facturacion.contingencia.pendientes') }}">Enviar los documentos sin sello en Pendientes de envío</a>
         @endif
         @foreach ($partes as $parte)
-            @php($plazo = $service->plazo($contingencia, $parte))
-            <p>Parte {{ $parte->parte }}: {{ $parte->estado }}.
-                @if ($parte->estado !== 'recibido')
-                    Plazo: {{ $plazo?->format('d/m/Y H:i:s') }}.
-                    @if ($plazo && \App\Support\HoraNegocio::ahora()->gt($plazo))
-                        <strong>Vencido: gestioná una prórroga ante el MH.</strong>
-                    @endif
-                @endif
-            </p>
+            <p>Parte {{ $parte->parte }}: {{ $parte->estado }}.</p>
             @if ($parte->estado === 'incierto')
                 <p role="alert" class="rounded border border-amber-500 p-3">Parte {{ $parte->parte }} en duda: un envío anterior se cortó y, al reintentar, Hacienda la rechazó. Puede que ya la tenga.
                     Buscá en Hacienda el aviso con el código {{ $parte->codigo_generacion }}. Si lo tiene, no mandes otro: confirmalo abajo con «Hacienda sí lo tiene».

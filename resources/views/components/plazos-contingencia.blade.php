@@ -19,7 +19,9 @@
         <p>{{ $contingencia->cerrada_por ? 'Contingencia terminada: enviá el aviso a Hacienda cuando haya conexión.' : 'Volvió la conexión: enviá el aviso a Hacienda.' }}</p>
     @endif
     {{-- Lo pendiente sale de LoteDteService::pendientes(), la misma regla que usa la franja
-         de arriba de las pantallas para decidir qué contingencia terminada se muestra. --}}
+         de arriba de las pantallas para decidir qué contingencia terminada se muestra. Lo de
+         una terminada lo dibuja su ficha, adonde lleva «Revisar»; en la caja de la activa,
+         que no tiene cese, solo sale el Informe Técnico. --}}
     @foreach ($lotesPlazo->pendientes($contingencia) as $pendientePlazo)
         @if ($pendientePlazo['parte'] === null)
             <p>24 h (evento): {{ $pendientePlazo['limite']?->format('d/m/Y H:i:s') }}.
