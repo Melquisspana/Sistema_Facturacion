@@ -757,6 +757,8 @@ class ContingenciaAutomaticaTest extends TestCase
     public function test_avisos_bordes_24_72_horas_y_tres_dias(): void
     {
         $activa = app(ContingenciaService::class)->activar(3, 'Internet inventado', 'manual', null);
+        // Con un documento que informar: sin documentos no hay aviso ni plazo (14/12/2026).
+        $this->documentoDe($activa);
         Carbon::setTestNow(now()->addDays(3)->subSecond());
         $this->assertFalse(app(ContingenciaEventoService::class)->requiereInformeTecnico($activa));
         Carbon::setTestNow(now()->addSecond());
@@ -784,6 +786,8 @@ class ContingenciaAutomaticaTest extends TestCase
     {
         // Simulacro del 17/11 (F7): antes de vencer no avisaba nada en pantalla.
         $activa = app(ContingenciaService::class)->activar(3, 'Internet inventado', 'manual', null);
+        // Con un documento que informar: sin documentos no hay aviso ni plazo (14/12/2026).
+        $this->documentoDe($activa);
         app(ContingenciaService::class)->terminar(null);
         $activa->refresh();
         $render = fn () => (string) $this->view('components.plazos-contingencia', ['contingencia' => $activa]);

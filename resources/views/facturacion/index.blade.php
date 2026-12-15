@@ -26,6 +26,20 @@
                 </a>
             @endcan
 
+            {{-- Contingencia: activarla y lo pendiente de envío. Hasta el 14/12/2026 iba arriba
+                 de todas las pantallas; ahora la franja sale solo cuando hay algo que hacer y
+                 esta es la puerta. La política pide el interruptor prendido y el permiso. --}}
+            @can('contingencia', \App\Models\Dte::class)
+                <a href="{{ route('facturacion.contingencia.pendientes') }}"
+                   class="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                    </svg>
+                    Contingencia
+                </a>
+            @endcan
+
             {{-- Acción secundaria, no una sección: llenar el formato de notas de crédito
                  de un cliente es algo que se hace cada tantos días, así que vive acá —al
                  lado de los documentos que lo alimentan— y no como una fila permanente en

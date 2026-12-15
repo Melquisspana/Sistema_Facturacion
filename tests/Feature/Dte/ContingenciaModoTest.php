@@ -403,7 +403,8 @@ class ContingenciaModoTest extends TestCase
                 app(ContingenciaService::class)->terminar($this->admin, Carbon::parse($hora, 'America/El_Salvador'));
                 $this->fail('Se permitió un cese fuera del intervalo.');
             } catch (ValidationException $e) {
-                $this->assertArrayHasKey('cese', $e->errors());
+                // La clave que dibuja la franja: «Terminar» no tiene campo de cese.
+                $this->assertArrayHasKey('contingencia', $e->errors());
                 $this->assertSame('activa', $contingencia->refresh()->estado);
             }
         }

@@ -26,16 +26,24 @@ class ContingenciaController extends Controller
 {
     use AuthorizesRequests;
 
-    public function pendientes(LoteDteService $service, ContingenciaEventoService $eventos): View
+    public function pendientes(Request $request, LoteDteService $service, ContingenciaEventoService $eventos): View
     {
         $this->authorize('contingencia', Dte::class);
+        // «Revisar» de la franja y el enlace de la ficha llegan con ?contingencia=: solo sus
+        // documentos y, primero, los que esperan a Hacienda, para que «Enviar a Hacienda» esté
+        // en la primera página aunque otra contingencia tenga muchos. Sin ella, todas.
+        $deContingencia = $request->filled('contingencia') ? Contingencia::find($request->integer('contingencia')) : null;
 
         return view('facturacion.contingencia-pendientes', [
             'paraRevision' => app(ContingenciaService::class)->documentosParaRevision()
                 ->with('cliente')->orderBy('fecha_emision')->orderBy('hora_emision')->paginate(50, ['*'], 'revision'),
             'documentos' => Schema::hasTable('lotes_dte')
-                ? Dte::whereNotNull('contingencia_id')->with(['cliente', 'contingencia', 'contingenciaEvento', 'loteDte', 'envios'])->orderByDesc('id')->paginate(50)
+                ? Dte::whereNotNull('contingencia_id')
+                    ->when($deContingencia, fn ($documentos) => $documentos->where('contingencia_id', $deContingencia->id)
+                        ->orderByRaw('CASE WHEN estado = ? THEN 0 ELSE 1 END', [EstadoDte::Firmado->value]))
+                    ->with(['cliente', 'contingencia', 'contingenciaEvento', 'loteDte', 'envios'])->orderByDesc('id')->paginate(50)->withQueryString()
                 : collect(),
+            'deContingencia' => $deContingencia,
             // Los rechazos siguen visibles aunque sus documentos ya hayan sido liberados.
             'lotesConError' => Schema::hasTable('lotes_dte')
                 ? LoteDte::where('estado', 'error')->with('contingenciaEvento')->orderByDesc('id')->paginate(10, ['*'], 'lotes_error')
