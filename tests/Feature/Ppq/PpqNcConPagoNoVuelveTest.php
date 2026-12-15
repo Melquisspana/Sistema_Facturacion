@@ -19,6 +19,7 @@ use App\Models\PpqAlbaran;
 use App\Models\PpqLote;
 use App\Models\User;
 use App\Services\Cobros\CrearPpqDesdeSeguimiento;
+use App\Services\Cobros\EstadoCobroDesdeInicio;
 use App\Services\Dte\PerfilDocumentoResolver;
 use App\Services\Ppq\NcPosterioresLotePpq;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -366,6 +367,47 @@ class PpqNcConPagoNoVuelveTest extends TestCase
     {
         return CobroDocumento::create(['cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Gmail->value,
             'dte_id' => null, 'tipo_dte' => '05', 'numero_control' => $numero, 'fecha_emision' => '2026-09-10', 'monto' => $monto]);
+    }
+
+    /**
+     * La NC y su CCF viajaron como renglones de Gmail, sin `dte_id`, y el TXT neto pagó el CCF
+     * menos la NC. La NC no trae línea propia y su documento en Cobros sigue pendiente, pero ya
+     * se descontó: el TXT no la da por no descontada y no vuelve a entrar por ninguna vía.
+     */
+    public function test_la_nc_que_viajo_por_gmail_y_el_txt_neto_desconto_no_vuelve_a_entrar(): void
+    {
+        $usuario = $this->usuario();
+        $ccf = $this->ccf();
+        [$nc, $ncDoc] = $this->nc($ccf, '3.39', ['tipo_nota_credito' => TipoNotaCredito::DevolucionProducto->value]);
+        $lote = $this->loteAMano('Lote de prueba por correo');
+        foreach ([[$ccf->numero_control, '03', '100.00'], [$nc->numero_control, '05', '3.39']] as [$numero, $tipo, $monto]) {
+            $this->agregarAMano($usuario, $lote, ['origen' => 'gmail', 'numero_control' => str_replace('-', '', $numero),
+                'tipo_dte' => $tipo, 'fecha_documento' => '2026-09-10', 'monto_dte' => $monto, 'sin_albaran' => '1'])
+                ->assertSessionHas('status');
+        }
+        $this->assertSame(0, $lote->items()->whereNotNull('dte_id')->count(), 'Los dos sin DTE vinculado, como los de Gmail.');
+        $ccf->refresh()->update(['presentacion_estado' => 'recibida']);
+        $lote->update(['estado' => EstadoPpq::Enviado->value]);
+        $txt = "CODIGO_PROVEEDOR;NOMBRE;TIPO_DOCUMENTO;NUMERO_DOCUMENTO;FECHA_DOCUMENTO;VALOR\n"
+            .'000123;TITULAR DE EJEMPLO;CF;'.str_replace('-', '', $ccf->numero_control).";10-SEP-26;96.61\n";
+
+        $archivo = $this->actingAs($usuario)->revisarYAplicarTxt($this->cliente, [
+            'archivo' => UploadedFile::fake()->createWithContent('pagos.txt', $txt),
+        ])->assertOk()->viewData('archivos')[0];
+
+        $this->assertSame(EstadoPagoCobro::Pendiente, $ncDoc->refresh()->pago_estado, 'Sin línea propia en el TXT.');
+        $this->assertSame([], $archivo['pendientes']['nc_no_descontadas'], 'El TXT no la da por no descontada.');
+        $this->assertSame('descontada', collect(app(EstadoCobroDesdeInicio::class)->generar($this->cliente)['nc'])
+            ->firstWhere(fn ($fila) => $fila['nc']->id === $nc->id)['estado'], 'Ni el Excel «desde inicio».');
+        $otro = $this->loteAMano('Otro de prueba');
+        $mensaje = 'Esa nota de crédito ya la descontó Calleja en un pago: no se puede presentar otra vez.';
+        $this->agregarAMano($usuario, $otro, ['origen' => 'gmail', 'numero_control' => $nc->numero_control, 'tipo_dte' => '05',
+            'fecha_documento' => '2026-09-10', 'monto_dte' => '3.39', 'sin_albaran' => '1'])->assertSessionHas('error', $mensaje);
+        $this->agregarAMano($usuario, $otro, ['dte_id' => $nc->id, 'sin_albaran' => '1'])->assertSessionHas('error', $mensaje);
+        $this->assertSame(0, $otro->items()->count());
+        $otro->items()->create(['dte_id' => $ccf->dte_id, 'origen' => 'local', 'numero_control' => $ccf->numero_control,
+            'tipo_dte' => '03', 'fecha_documento' => '2026-09-10', 'sin_albaran' => true, 'monto_dte' => '100.00']);
+        $this->assertCount(0, app(NcPosterioresLotePpq::class)->notas($otro), 'Ni como NC nueva del lote.');
     }
 
     public function test_agregar_a_mano_una_nc_ya_pagada_se_rechaza_sin_escribir_nada(): void

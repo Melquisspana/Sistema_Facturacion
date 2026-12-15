@@ -208,16 +208,19 @@ class NcPosterioresLotePpq
             return [];
         }
         $ids = array_values(array_filter(array_column($notas, 'dte_id')));
+        $claves = IdentidadPpq::claves(array_column($notas, 'numero_control'));
         $elegibilidad = app(ElegibilidadPpqSeguimiento::class);
         $documentos = CobroDocumento::where('tipo_dte', '05')
-            ->where(fn ($q) => $q->whereIn('dte_id', $ids)->orWhereIn('numero_control_norm', IdentidadPpq::claves(array_column($notas, 'numero_control'))))
+            ->where(fn ($q) => $q->whereIn('dte_id', $ids)->orWhereIn('numero_control_norm', $claves))
             ->withExists(['eventos as pago_en_revision' => fn ($e) => $e->enRevision()])
             ->get();
         $pagadas = $documentos->reject(fn (CobroDocumento $doc) => $elegibilidad->pagoAdmitePpq($doc));
         $enRevision = $documentos->filter(fn (CobroDocumento $doc) => (bool) $doc->getAttribute('pago_en_revision'));
-        // Los renglones de los lotes donde viajaron, también los borrados: ahí quedó el pago neto de su CCF.
+        // Los renglones de los lotes donde viajaron, también los borrados: ahí quedó el pago neto de
+        // su CCF. Por dte_id o por número, que es como viaja la que entró por Gmail.
         $descontadas = $ids === [] ? [] : app(NcDescontadaEnPagoNeto::class)->enLotes(PpqItem::whereIn('ppq_lote_id',
-            PpqItem::where('tipo_dte', '05')->whereIn('dte_id', $ids)->select('ppq_lote_id'))->get());
+            PpqItem::where('tipo_dte', '05')->where(fn ($q) => $q->whereIn('dte_id', $ids)
+                ->orWhereIn(IdentidadPpq::columnaNormalizada(), $claves))->select('ppq_lote_id'))->get());
 
         $motivos = [];
         foreach ($notas as $clave => $nc) {

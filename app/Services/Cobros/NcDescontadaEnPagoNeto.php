@@ -8,6 +8,8 @@ use App\Models\Cobros\CobroDocumento;
 use App\Models\Dte;
 use App\Models\PpqItem;
 use App\Support\Dinero;
+use App\Support\EjercicioControl;
+use App\Support\IdentidadPpq;
 use Illuminate\Support\Collection;
 
 /**
@@ -23,7 +25,9 @@ use Illuminate\Support\Collection;
  * con el CCF completo, esas NC ya se descontaron. Pagado por el CCF completo, la NC sigue
  * pendiente; un pago que no cuadra con ninguno de los dos también (se revisa a mano).
  *
- * Solo lee. Los renglones sin `dte_id` no entran: sin el DTE no se sabe de qué CCF es la NC.
+ * Solo lee. Un renglón sin `dte_id` (snapshot de Gmail) se cruza con su DTE local por número
+ * y ejercicio ({@see IdentidadPpq::dtesLocales()}): la NC, para saber de qué CCF es, y el CCF,
+ * por el número de ese CCF. Sin DTE local de la NC no se sabe de qué CCF es y no entra.
  */
 class NcDescontadaEnPagoNeto
 {
@@ -33,22 +37,37 @@ class NcDescontadaEnPagoNeto
      */
     public function enLotes(Collection $items): array
     {
-        $ncIds = $items->filter(fn (PpqItem $i) => $i->esNc() && $i->dte_id !== null)->pluck('dte_id')->unique()->values();
-        if ($ncIds->isEmpty()) {
+        // La NC de cada renglón (id del renglón => id de la NC), por su dte_id o por número y ejercicio.
+        $filasNc = $items->filter(fn (PpqItem $i) => $i->esNc());
+        $locales = IdentidadPpq::dtesLocales($filasNc->whereNull('dte_id')->map(fn (PpqItem $i) => [$i->numero_control, $i->getAttribute('ejercicio_control')]));
+        $ncDe = $filasNc->mapWithKeys(fn (PpqItem $i) => [$i->id => $i->dte_id
+            ?? ($locales[EjercicioControl::llave($i->numero_control, $i->getAttribute('ejercicio_control'))] ?? null)?->id])->filter()->all();
+        if ($ncDe === []) {
             return [];
         }
-        // NC vigentes y de su CCF. Las de pronto pago no: van en la línea QD, no en la del CCF.
-        $ccfDe = Dte::sinNcProntoPago()->whereKey($ncIds->all())->where('tipo_dte', '05')
+        // NC vigentes y de su CCF (id y llave de número y ejercicio). Las de pronto pago no: van en
+        // la línea QD, no en la del CCF.
+        $ccfDe = Dte::sinNcProntoPago()->whereKey(array_values(array_unique($ncDe)))->where('tipo_dte', '05')
             ->where('estado', '!=', EstadoDte::Invalidado->value)->whereNotNull('dte_relacionado_id')
-            ->pluck('dte_relacionado_id', 'id');
+            ->with('dteRelacionado:id,numero_control,fecha_emision')->get(['id', 'dte_relacionado_id'])
+            ->mapWithKeys(fn (Dte $nc) => [$nc->id => ['id' => (int) $nc->dte_relacionado_id, 'llave' => $nc->dteRelacionado === null ? null
+                : EjercicioControl::llave($nc->dteRelacionado->getAttribute('numero_control'), EjercicioControl::de($nc->dteRelacionado->getAttribute('fecha_emision')))]])
+            ->all();
 
         $descontadas = [];
         foreach ($items->groupBy('ppq_lote_id') as $delLote) {
             foreach ($delLote as $ccf) {
-                if ($ccf->esNc() || $ccf->dte_id === null || ! $ccf->tieneCobroRegistrado() || $ccf->monto_pagado === null) {
+                if ($ccf->esNc() || ! $ccf->tieneCobroRegistrado() || $ccf->monto_pagado === null) {
                     continue;
                 }
-                $notas = $delLote->filter(fn (PpqItem $i) => $i->esNc() && (int) ($ccfDe[$i->dte_id] ?? 0) === (int) $ccf->dte_id);
+                // Las NC de este CCF: por su dte_id o, en un renglón sin él, por número y ejercicio.
+                $llave = EjercicioControl::llave($ccf->numero_control, $ccf->getAttribute('ejercicio_control'));
+                $notas = $delLote->filter(function (PpqItem $i) use ($ncDe, $ccfDe, $ccf, $llave) {
+                    $suCcf = isset($ncDe[$i->id]) ? ($ccfDe[$ncDe[$i->id]] ?? null) : null;
+
+                    return $suCcf !== null && ($ccf->dte_id !== null ? $suCcf['id'] === (int) $ccf->dte_id
+                        : $llave !== null && $suCcf['llave'] === $llave);
+                });
                 if ($notas->isEmpty()) {
                     continue;
                 }
@@ -57,7 +76,7 @@ class NcDescontadaEnPagoNeto
                 if (CobroDocumento::estadoDePago($neto, $ccf->monto_pagado) === EstadoPagoCobro::Pagado
                     && CobroDocumento::estadoDePago($total, $ccf->monto_pagado) !== EstadoPagoCobro::Pagado) {
                     foreach ($notas as $nota) {
-                        $descontadas[(int) $nota->dte_id] = true;
+                        $descontadas[(int) $ncDe[$nota->id]] = true;
                     }
                 }
             }
