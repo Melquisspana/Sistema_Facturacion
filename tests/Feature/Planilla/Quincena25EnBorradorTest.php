@@ -482,6 +482,20 @@ class Quincena25EnBorradorTest extends TestCase
         $this->assertSame(0, Gasto::count());
     }
 
+    public function test_el_reparo_que_la_frena_se_lee_en_modo_oscuro(): void
+    {
+        $dora = $this->persona('Dora', 'FICTICIO-4', '2020-01-01', '2000.00');
+        $planilla = $this->armar();
+        $this->guardarSinGenerar($planilla, [$this->linea($this->ana, '204.40'), $this->linea($dora, '0.00')])->assertSessionHasNoErrors();
+
+        // text-amber-900 no tiene tono oscuro en el CSS de producción: sobre el fondo oscuro
+        // quedaba con un contraste de 2 a 1. text-amber-800 sí lo tiene.
+        foreach (['planilla.show' => 'Antes de generarla hay que resolver', 'planilla.preparar' => 'Antes de confirmar hay que resolver'] as $ruta => $titulo) {
+            $html = $this->actingAs($this->actor)->get(route($ruta, $planilla))->assertOk()->assertSeeText('Dora Ejemplo: no le toca la Quincena 25')->getContent();
+            $this->assertMatchesRegularExpression('/class="[^"]*\btext-amber-800\b[^"]*"[^>]*>\s*<p class="font-medium">'.$titulo.'/u', $html, 'La caja de '.$ruta.' no se lee en modo oscuro.');
+        }
+    }
+
     public function test_a_quien_entro_despues_del_14_de_enero_no_se_le_pone_monto(): void
     {
         $fina = $this->persona('Fina', 'FICTICIO-6', '2027-01-16');

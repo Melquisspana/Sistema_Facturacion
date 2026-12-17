@@ -347,7 +347,7 @@
                 @endif
 
                 @if ($reparos !== [])
-                    <div class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                    <div class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="alert">
                         <p class="font-medium">Antes de confirmar hay que resolver:</p>
                         @include('planilla.partials.avisos-por-persona', ['lista' => $reparos])
                     </div>
