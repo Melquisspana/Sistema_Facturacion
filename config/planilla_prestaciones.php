@@ -49,8 +49,9 @@ return [
         ],
     ],
 
-    // Ley Especial Quincena Veinticinco, Decreto Legislativo 499, Diario Oficial No. 8,
-    // Tomo 450, 14/01/2026. Se paga íntegra y sin ISSS, AFP ni renta (Arts. 1 y 4).
+    // Ley Especial Quincena Veinticinco, Decreto Legislativo 499, Diario Oficial No. 8 del
+    // 14/01/2026 (el Tomo 450 solo lo dice la prensa). Se paga íntegra, sin ISSS, AFP, renta
+    // ni ningún otro descuento (Arts. 1 y 4).
     'quincena25' => [
         [
             // Obligatoria para el sector privado desde 2027 (Arts. 1 y 6).
@@ -64,9 +65,10 @@ return [
             'porcentaje' => '50.00',
             'salario_maximo' => '1500.00',
 
-            // Por confirmar con el texto del Instructivo 01/2026 del MTPS (Diario Oficial del
-            // 14/09/2026), que solo se pudo leer por la prensa: corte al 14 de enero y
-            // proporcional = 50 % del salario ÷ 365 × días acumulados.
+            // Instructivo 01/2026 del MTPS, Diario Oficial No. 170 del 14/09/2026 (texto
+            // oficial, 4.5 y 4.12 b): corte al 14 de enero y proporcional = 50 % del salario
+            // ÷ 365 × días acumulados. Queda por confirmar con la contadora si en enero se
+            // cuentan días de calendario o «días efectivamente laborados» (4.5).
             'corte' => '01-14',
             'dias_del_anio' => 365,
         ],
