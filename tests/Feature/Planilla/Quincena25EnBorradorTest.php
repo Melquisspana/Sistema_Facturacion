@@ -568,7 +568,7 @@ class Quincena25EnBorradorTest extends TestCase
         $respuesta = $this->from(route('planilla.preparar', $planilla))->followingRedirects()
             ->put(route('planilla.guardar', $planilla), ['accion' => 'guardar', 'lineas' => [$this->linea($this->ana, '204.40'), $this->linea($bea, '250.00')]])
             ->assertOk()
-            ->assertSeeText('No se guardó ningún cambio. Lo que escribiste sigue abajo: corregilo y volvé a guardar.')
+            ->assertSeeText('Revisá estos datos. No se guardó nada. Lo que escribiste sigue abajo.')
             ->assertSeeText('Ana Ejemplo: no le toca la Quincena 25 (gana más de $1,500.00 al mes)');
 
         $this->assertSame('204.40', $this->aPagarDe($planilla, $bea));

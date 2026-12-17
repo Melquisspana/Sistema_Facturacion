@@ -127,7 +127,8 @@
             @if ($errors->any())
                 <div class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700" role="alert">
                     @if ($noSeGuardo)
-                        <p class="font-medium">No se guardó ningún cambio.@if ($escritas !== null) Lo que escribiste sigue abajo: corregilo y volvé a guardar.@endif</p>
+                        {{-- El resumen de la guía de pantallas; con un reparo sí se guardó. --}}
+                        <p class="font-medium">Revisá estos datos. No se guardó nada.@if ($escritas !== null) Lo que escribiste sigue abajo.@endif</p>
                     @endif
                     <ul class="list-inside list-disc">@foreach ($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul>
                 </div>
