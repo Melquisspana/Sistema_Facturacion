@@ -510,6 +510,34 @@ class Quincena25EnBorradorTest extends TestCase
         $this->assertSame(0, Gasto::count());
     }
 
+    public function test_si_el_freno_corta_el_guardado_no_se_pierde_lo_escrito_y_la_fila_dice_por_que(): void
+    {
+        $bea = $this->persona('Bea', 'FICTICIO-2');
+        $dora = $this->persona('Dora', 'FICTICIO-4', '2020-01-01', '2000.00');
+        $planilla = $this->armar();
+        app(SueldoHabitual::class)->registrarMensual($this->actor, $this->ana, [
+            'sueldo_mensual' => '2000.00', 'vigente_desde' => '2027-01-01', 'motivo' => 'Aumento de prueba',
+        ]);
+
+        // El motivo va en la fila de cada una: la de Ana y la de Dora, si la agregan a mano.
+        $motivo = 'no le toca la Quincena 25 (gana más de $1,500.00 al mes). Quitala; si le querés dar algo, va como extra en una quincena normal.';
+        $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
+            ->assertOk()
+            ->assertViewHas('sinQuincena25', fn ($sin) => ($sin[$this->ana->id] ?? null) === $motivo
+                && ($sin[$dora->id] ?? null) === $motivo && ! isset($sin[$bea->id]));
+
+        // Se cambia a Bea a 250.00 y el freno de Ana corta el guardado: no se guardó nada, pero
+        // lo escrito sigue en la pantalla. Antes volvía con 204.40 y sin decir nada.
+        $respuesta = $this->from(route('planilla.preparar', $planilla))->followingRedirects()
+            ->put(route('planilla.guardar', $planilla), ['accion' => 'guardar', 'lineas' => [$this->linea($this->ana, '204.40'), $this->linea($bea, '250.00')]])
+            ->assertOk()
+            ->assertSeeText('No se guardó ningún cambio. Lo que escribiste sigue abajo: corregilo y volvé a guardar.')
+            ->assertSeeText('Ana Ejemplo: no le toca la Quincena 25 (gana más de $1,500.00 al mes)');
+
+        $this->assertSame('204.40', $this->aPagarDe($planilla, $bea));
+        $this->assertStringContainsString('250.00', $respuesta->getContent());
+    }
+
     public function test_quien_queda_de_baja_con_el_borrador_armado_no_la_cobra_entera_ni_se_agrega_por_un_put(): void
     {
         $bea = $this->persona('Bea', 'FICTICIO-2');

@@ -1,6 +1,7 @@
 @php
     use App\Models\Planilla\Planilla;
     use App\Models\Planilla\PlanillaConcepto;
+    use Illuminate\Support\Str;
 
     $campo = 'block w-full rounded border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500';
     $importe = $campo.' text-right tabular-nums';
@@ -50,6 +51,53 @@
         'periodo_desde' => $propuestos[$e->id]['periodo_desde'] ?? '',
         'periodo_hasta' => $propuestos[$e->id]['periodo_hasta'] ?? '',
     ])->values();
+
+    // Si algo frenó «Guardar», no se guardó nada (con un reparo sí: ese se guarda igual). En el
+    // aguinaldo y la Quincena 25 las filas vuelven con lo escrito, para no tener que escribirlo
+    // otra vez: llevan un monto por persona y nada que el servidor recalcule. Solo personas que
+    // están en la planilla o se pueden agregar; lo demás se descarta.
+    $noSeGuardo = $errors->any() && ! $errors->has('reparos');
+    $escritas = $noSeGuardo && $aguinaldo && is_array(old('lineas'))
+        ? collect(old('lineas'))->filter(fn ($l) => is_array($l) && is_scalar($l['planilla_empleado_id'] ?? null))
+        : null;
+
+    if ($escritas !== null) {
+        $guardadas = $lineasIniciales->keyBy('planilla_empleado_id');
+        $porAgregar = $disponiblesJs->keyBy('id');
+        $escritas = $escritas->filter(fn (array $l) => $guardadas->has((int) $l['planilla_empleado_id']) || $porAgregar->has((int) $l['planilla_empleado_id']))
+            ->unique(fn (array $l) => (int) $l['planilla_empleado_id']);
+        $ids = $escritas->map(fn (array $l) => (int) $l['planilla_empleado_id'])->all();
+
+        $lineasIniciales = $escritas->map(function (array $l) use ($guardadas, $porAgregar) {
+            $id = (int) $l['planilla_empleado_id'];
+            $antes = $guardadas->get($id);
+            $quien = $antes ?? $porAgregar->get($id);
+
+            return [
+                'planilla_empleado_id' => $id, 'nombre' => $quien['nombre'], 'cargo' => $quien['cargo'],
+                'salario' => '0.00', 'periodo_desde' => '', 'periodo_hasta' => '', 'habitual' => $quien['habitual'],
+                'propuesto' => $antes !== null ? $antes['propuesto']
+                    : ['salario' => $quien['salario'], 'periodo_desde' => $quien['periodo_desde'], 'periodo_hasta' => $quien['periodo_hasta']],
+                'observaciones' => (string) ($l['observaciones'] ?? ''),
+                'conceptos' => collect($l['conceptos'] ?? [])->filter(fn ($x) => is_array($x))->map(fn (array $x) => [
+                    'tipo' => (string) ($x['tipo'] ?? ''), 'concepto' => (string) ($x['concepto'] ?? ''),
+                    'importe' => (string) ($x['importe'] ?? ''), 'ley' => (string) ($x['ley'] ?? ''), 'calculado' => '',
+                    'destino' => (string) ($x['destino'] ?? ''), 'tercero' => (string) ($x['tercero'] ?? ''),
+                    'referencia' => (string) ($x['referencia'] ?? ''), 'planilla_anticipo_id' => (string) ($x['planilla_anticipo_id'] ?? ''),
+                ])->values(),
+            ];
+        })->values();
+
+        // Quien estaba guardado y no venía en lo escrito se había quitado: se puede volver a agregar.
+        $disponiblesJs = $porAgregar->except($ids)->values()->merge($guardadas->except($ids)->map(fn (array $l) => [
+            'id' => $l['planilla_empleado_id'], 'nombre' => $l['nombre'], 'cargo' => $l['cargo'],
+            'salario' => ($l['propuesto']['salario'] ?? '') ?: $l['habitual'], 'habitual' => $l['habitual'],
+            'periodo_desde' => $l['propuesto']['periodo_desde'] ?? '', 'periodo_hasta' => $l['propuesto']['periodo_hasta'] ?? '',
+        ])->values());
+    }
+
+    // Por qué no le toca la Quincena 25 a quien está o se puede agregar: va en su fila.
+    $fueraDeLaQuincena25 = array_map(fn (string $motivo) => Str::ucfirst($motivo), $sinQuincena25 ?? []);
 @endphp
 
 <x-app-layout>
@@ -78,6 +126,9 @@
             @endif
             @if ($errors->any())
                 <div class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700" role="alert">
+                    @if ($noSeGuardo)
+                        <p class="font-medium">No se guardó ningún cambio.@if ($escritas !== null) Lo que escribiste sigue abajo: corregilo y volvé a guardar.@endif</p>
+                    @endif
                     <ul class="list-inside list-disc">@foreach ($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul>
                 </div>
             @endif
@@ -108,6 +159,8 @@
                       aguinaldo: @js($aguinaldo),
                       // Lo de ley de cada persona, ya formateado (solo en el aguinaldo; null si falta un dato).
                       deLey: @js($deLey),
+                      // Por qué no le toca la Quincena 25 a quien la ley deja afuera o se dio de baja.
+                      fuera: @js($fueraDeLaQuincena25),
                       nuevo: '',
                       // Qué filas tienen el detalle abierto. Arranca vacío: la quincena
                       // normal no necesita abrir ninguna.
@@ -360,12 +413,16 @@
                                            :value="montoAguinaldo(l)"
                                            @input="ponerAguinaldo(l, $event.target.value)"
                                            @blur="ponerAguinaldo(l, fmt($event.target.value))"
+                                           :aria-describedby="fuera[l.planilla_empleado_id] ? 'fuera-'+i : null"
                                            placeholder="0.00" class="{{ $importe }} min-h-11">
                                     <p class="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500" x-show="deLey[l.planilla_empleado_id]" x-cloak>
                                         <span x-text="'de ley ' + deLey[l.planilla_empleado_id]"></span>
                                         <span x-show="fmt(montoAguinaldo(l)) !== deLey[l.planilla_empleado_id]"
                                               class="rounded-full border border-amber-300 px-2 py-0.5 text-[0.65rem] font-medium text-amber-800">cambiado</span>
                                     </p>
+                                    {{-- Antes de guardar, no recién en el error de arriba. --}}
+                                    <p :id="'fuera-'+i" class="mt-1 text-xs text-amber-700" x-show="fuera[l.planilla_empleado_id]" x-cloak
+                                       x-text="fuera[l.planilla_empleado_id]"></p>
                                 </div>
                             @else
                             <div class="mt-3 lg:col-span-2 lg:mt-0">

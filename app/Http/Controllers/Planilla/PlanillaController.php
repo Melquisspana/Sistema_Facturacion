@@ -200,6 +200,9 @@ class PlanillaController extends Controller
                 $preparar->aguinaldosDeLey($planilla, $planilla->detalles->pluck('empleado')->filter()->merge($disponibles)),
             ) : [],
             'conceptoAguinaldo' => $aguinaldo ? $preparar->conceptoDelAguinaldo($planilla) : null,
+            // Solo en la Quincena 25: por qué no le toca a quien está o se puede agregar, para
+            // decirlo en su fila y no recién al guardar.
+            'sinQuincena25' => $preparar->sinQuincena25($planilla, $planilla->detalles->pluck('empleado')->filter()->merge($disponibles)),
         ]);
     }
 
