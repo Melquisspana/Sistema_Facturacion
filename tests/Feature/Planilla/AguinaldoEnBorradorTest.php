@@ -482,13 +482,14 @@ class AguinaldoEnBorradorTest extends TestCase
         $this->assertSame(0, Planilla::count());
     }
 
-    public function test_solo_el_aguinaldo_cambia_quincena_25_y_quincenas_siguen_igual(): void
+    public function test_quincena_25_tambien_queda_en_borrador_y_las_quincenas_siguen_igual(): void
     {
-        // Quincena 25 sigue generándose en un paso.
+        // La Quincena 25 se arma en borrador, igual que el aguinaldo.
         $q25 = app(GenerarPlanilla::class)->generar($this->actor, [
             'tipo_periodo' => 'mensual', 'fecha' => '2027-01-20', 'clase' => 'quincena25', 'moneda' => 'USD', 'fecha_pago' => '2027-01-20',
         ]);
-        $this->assertSame('confirmada', $q25->estado);
+        $this->assertSame('borrador', $q25->estado);
+        $this->assertSame(0, Gasto::count());
 
         // Una quincena sigue pagando su período: el salario se guarda tal cual.
         $quincena = app(PrepararPlanilla::class)->abrir($this->actor, [

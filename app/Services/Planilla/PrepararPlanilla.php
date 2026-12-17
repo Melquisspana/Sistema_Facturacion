@@ -735,8 +735,10 @@ final class PrepararPlanilla
     }
 
     /**
-     * Lo de ley del aguinaldo de cada persona, con lo de hoy: la misma cuenta con que se
-     * arma ({@see lineasDePrestacion()}). Null si le falta un dato o no le toca.
+     * Lo de ley del aguinaldo o la Quincena 25 de cada persona, con lo de hoy: la misma
+     * cuenta con que se arma ({@see lineasDePrestacion()}). Null si le falta un dato; en el
+     * aguinaldo, también si no le toca. A quien la ley deja afuera de la Quincena 25 le toca
+     * 0.00: {@see reparosParaConfirmar()} dice por qué.
      *
      * @param  Collection<int, PlanillaEmpleado>  $empleados
      * @return array<int, ?int> empleado_id => centavos
@@ -748,27 +750,34 @@ final class PrepararPlanilla
         $deLey = [];
 
         foreach ($empleados as $empleado) {
-            $calculo = $this->prestaciones->calcular('aguinaldo', $empleado, $mensuales[$empleado->id] ?? null, $pago, $planilla->id);
-            $deLey[$empleado->id] = $calculo['falta'] === null && $calculo['fuera'] === null ? $calculo['centavos'] : null;
+            $calculo = $this->prestaciones->calcular($planilla->clase, $empleado, $mensuales[$empleado->id] ?? null, $pago, $planilla->id);
+            $leToca = $calculo['fuera'] === null || $planilla->clase === 'quincena25';
+            $deLey[$empleado->id] = $calculo['falta'] === null && $leToca ? $calculo['centavos'] : null;
         }
 
         return $deLey;
     }
 
-    /** El nombre con que sale en el recibo, «Aguinaldo 2026»: lo pone el servidor, no la pantalla. */
+    /**
+     * El nombre con que sale en el recibo, «Aguinaldo 2026» o «Quincena 25 2027»: lo pone el
+     * servidor, no la pantalla.
+     */
     public function conceptoDelAguinaldo(Planilla $planilla): string
     {
-        return $this->prestaciones->concepto('aguinaldo', $this->fechaDePago($planilla));
+        return $this->prestaciones->concepto($planilla->clase, $this->fechaDePago($planilla));
     }
 
     /**
-     * Las líneas de un aguinaldo como las guarda el servidor, mande lo que mande la pantalla.
+     * Las líneas de un aguinaldo o una Quincena 25 como las guarda el servidor, mande lo que
+     * mande la pantalla.
      *
-     * Sin salario ni período: el aguinaldo no paga tiempo ({@see lineasDePrestacion()}) y el
-     * total es salario más ingresos. Quitar a alguien y volver a agregarlo ponía su sueldo de
-     * siempre en el campo escondido, y se pagaba sueldo más aguinaldo. Va un solo monto por
-     * persona, con el nombre del recibo: si la empresa le da más, se sube ese. Los
-     * descuentos no se tocan.
+     * Sin salario ni período: no pagan tiempo ({@see lineasDePrestacion()}) y el total es
+     * salario más ingresos. Quitar a alguien y volver a agregarlo ponía su sueldo de siempre
+     * en el campo escondido, y se pagaba sueldo más aguinaldo. Va un solo monto por persona,
+     * con el nombre del recibo: si la empresa le da más, se sube ese.
+     *
+     * En el aguinaldo los descuentos no se tocan. La Quincena 25 no lleva ninguno, y no se le
+     * pone monto a quien la ley deja afuera ({@see exigirQueLeToque()}).
      *
      * @param  array<int, array<string, mixed>>  $lineas  ya validadas
      * @return array<int, array<string, mixed>>
@@ -776,15 +785,28 @@ final class PrepararPlanilla
     private function lineasDelAguinaldo(Planilla $planilla, array $lineas): array
     {
         $concepto = $this->conceptoDelAguinaldo($planilla);
+        $q25 = $planilla->clase === 'quincena25';
 
         foreach ($lineas as $i => $linea) {
             $conceptos = $linea['conceptos'] ?? [];
-            // Un ingreso sin importe no se guarda ({@see guardarLineas()}): no es un monto.
-            $montos = array_filter($conceptos, fn (array $c) => $c['tipo'] === 'ingreso' && trim((string) ($c['importe'] ?? '')) !== '');
+            // Un concepto sin importe no se guarda ({@see guardarLineas()}): no es un monto.
+            $conImporte = fn (array $c) => trim((string) ($c['importe'] ?? '')) !== '';
+            $montos = array_filter($conceptos, fn (array $c) => $c['tipo'] === 'ingreso' && $conImporte($c));
 
             if (count($montos) > 1) {
                 throw ValidationException::withMessages([
-                    'lineas' => 'En un aguinaldo va un solo monto por persona. Si la empresa le da más, subí el monto del aguinaldo.',
+                    'lineas' => $q25
+                        ? 'En la Quincena 25 va un solo monto por persona. Si la empresa le da más, subí ese monto.'
+                        : 'En un aguinaldo va un solo monto por persona. Si la empresa le da más, subí el monto del aguinaldo.',
+                ]);
+            }
+
+            // Se paga «de forma íntegra y sin ningún descuento», y es inembargable (DL 499
+            // Arts. 1 y 4; Instructivo 01/2026 del MTPS, 4.1).
+            if ($q25 && array_filter($conceptos, fn (array $c) => $c['tipo'] === 'descuento' && $conImporte($c)) !== []) {
+                throw ValidationException::withMessages([
+                    'lineas' => 'La Quincena 25 se paga entera: la ley no deja descontarle nada, ni anticipos ni préstamos.'
+                        .' El anticipo se descuenta en la quincena que sigue.',
                 ]);
             }
 
@@ -796,7 +818,52 @@ final class PrepararPlanilla
             ]);
         }
 
+        if ($q25) {
+            $this->exigirQueLeToque($planilla, $lineas);
+        }
+
         return $lineas;
+    }
+
+    /**
+     * Que no se le ponga un monto de Quincena 25 a quien la ley deja afuera: gana más de
+     * $1,500 al mes el día del pago o entró después del corte (DL 499 Art. 2; Instructivo
+     * 01/2026, 4.10 a). El papel diría «Quincena 25», sin ISSS, AFP ni renta, y para esa
+     * persona sería un bono que sí los paga (Melqui: que lo frene). En cero se puede guardar,
+     * y {@see reparosParaConfirmar()} dice por qué no se genera.
+     *
+     * @param  array<int, array<string, mixed>>  $lineas  ya validadas
+     */
+    private function exigirQueLeToque(Planilla $planilla, array $lineas): void
+    {
+        $conMonto = array_filter($lineas, fn (array $linea) => collect($linea['conceptos'] ?? [])
+            ->contains(fn (array $c) => $c['tipo'] === 'ingreso' && trim((string) ($c['importe'] ?? '')) !== '' && Dinero::centavos((string) $c['importe']) > 0));
+
+        if ($conMonto === []) {
+            return;
+        }
+
+        $pago = $this->fechaDePago($planilla);
+        $empleados = PlanillaEmpleado::whereKey(array_column($conMonto, 'planilla_empleado_id'))->orderBy('nombre')->get();
+        $mensuales = $this->sueldos->mensualesEn($empleados, $pago->toDateString());
+        $errores = [];
+
+        foreach ($empleados as $empleado) {
+            $fuera = $this->prestaciones->calcular($planilla->clase, $empleado, $mensuales[$empleado->id] ?? null, $pago, $planilla->id)['fuera'];
+
+            if ($fuera !== null) {
+                $errores[] = $empleado->nombre.': '.$this->noLeTocaLaQuincena25($fuera);
+            }
+        }
+
+        if ($errores !== []) {
+            throw ValidationException::withMessages(['lineas' => $errores]);
+        }
+    }
+
+    private function noLeTocaLaQuincena25(string $motivo): string
+    {
+        return 'no le toca la Quincena 25 ('.$motivo.'). Si le querés dar algo, va como extra en una quincena normal.';
     }
 
     /**
@@ -830,7 +897,7 @@ final class PrepararPlanilla
             $lineas = array_map(fn (array $l) => array_merge($l, ['periodo_desde' => null, 'periodo_hasta' => null]), $lineas);
         }
 
-        if ($planilla->clase === 'aguinaldo') {
+        if ($planilla->esAguinaldoOQuincena25()) {
             $lineas = $this->lineasDelAguinaldo($planilla, $lineas);
         }
 
@@ -1335,8 +1402,10 @@ final class PrepararPlanilla
      */
     public function pendientesDeRevisar(Planilla $planilla, bool $verImportes): array
     {
-        // Solo mientras se puede corregir: en una planilla ya confirmada no queda nada por revisar.
-        if (! $planilla->borrador()) {
+        // Solo mientras se puede corregir: en una planilla ya confirmada no queda nada por
+        // revisar. Y nunca en la Quincena 25: la ley no deja descontarle nada, y el anticipo
+        // queda para la quincena que sigue ({@see lineasDelAguinaldo()}).
+        if (! $planilla->borrador() || $planilla->clase === 'quincena25') {
             return [];
         }
 
@@ -1372,7 +1441,8 @@ final class PrepararPlanilla
         $pago = $this->fechaDePago($planilla);
         $activos = PlanillaEmpleado::where('activo', true)->orderBy('nombre')->get();
         $mensuales = $this->sueldos->mensualesEn($activos, $pago->toDateString());
-        $aguinaldo = $planilla->clase === 'aguinaldo';
+        $aguinaldo = $planilla->esAguinaldoOQuincena25();
+        $q25 = $planilla->clase === 'quincena25';
         // Lo de ley de quien está, para decir a quién se le cambió el monto.
         $deLey = $aguinaldo ? $this->aguinaldosDeLey($planilla, $planilla->detalles->pluck('empleado')->filter()) : [];
 
@@ -1394,7 +1464,7 @@ final class PrepararPlanilla
             if ($ley !== null && $ingresos > $ley) {
                 $avisos[] = $nombre.': '.($verImportes
                     ? 'se le dan '.Dinero::mostrar($ingresos).' y lo de ley son '.Dinero::mostrar($ley).' ('.Dinero::mostrar($ingresos - $ley).' más).'
-                    : 'su aguinaldo no es el de ley.');
+                    : ($q25 ? 'su Quincena 25 no es la de ley.' : 'su aguinaldo no es el de ley.'));
             } elseif ($ley !== null && $ingresos < $ley) {
                 $avisos[] = $nombre.': '.($verImportes
                     ? 'se le dan '.Dinero::mostrar($ingresos).', MENOS que lo de ley ('.Dinero::mostrar($ley).'). Revisalo antes de generar.'
@@ -1415,7 +1485,7 @@ final class PrepararPlanilla
                 $avisos[] = $empleado->nombre.' queda fuera'.($verImportes ? ': '.$motivo : '').'.';
             } elseif ($motivo === null && $aguinaldo) {
                 // Se quitó por error, o entró a Personal con el borrador ya armado: no se agrega sola.
-                $avisos[] = $empleado->nombre.': está activa y no está en este aguinaldo. Si le toca, agregala.';
+                $avisos[] = $empleado->nombre.': está activa y no está en '.($q25 ? 'esta Quincena 25' : 'este aguinaldo').'. Si le toca, agregala.';
             }
         }
 
@@ -1470,6 +1540,12 @@ final class PrepararPlanilla
                 // Agregado a mano a un segundo aguinaldo del mismo año: sería pagarlo dos veces.
                 if ($planilla->clase === 'aguinaldo' && ($calculo['repetido'] ?? false)) {
                     $reparos[] = $detalle->nombre_snapshot.': '.$calculo['fuera'].'.';
+                }
+
+                // Quincena 25 de alguien que la ley deja afuera: agregado a mano, o le subieron
+                // el sueldo después de armarla ({@see exigirQueLeToque()}).
+                if ($planilla->clase === 'quincena25' && $calculo['fuera'] !== null) {
+                    $reparos[] = $detalle->nombre_snapshot.': '.$this->noLeTocaLaQuincena25($calculo['fuera']);
                 }
 
                 // Vacaciones de alguien agregado a mano que no las tiene por cobrar: es el
@@ -1551,6 +1627,14 @@ final class PrepararPlanilla
 
             foreach ($detalle->conceptos as $concepto) {
                 if (! $concepto->esDescuento()) {
+                    continue;
+                }
+
+                // Guardar ya no lo deja ({@see lineasDelAguinaldo()}): un borrador de antes sí.
+                if ($planilla->clase === 'quincena25') {
+                    $reparos[] = $detalle->nombre_snapshot.': lleva el descuento «'.$concepto->concepto
+                        .'», y la Quincena 25 se paga entera. Quitalo: la ley no deja descontarle nada.';
+
                     continue;
                 }
 

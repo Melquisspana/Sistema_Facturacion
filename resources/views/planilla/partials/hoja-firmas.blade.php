@@ -17,10 +17,11 @@
 {{-- Vacaciones e indemnización: de una persona, sin quincena ni mes. --}}
 @php($deVacaciones = isset($planilla) && $planilla->esVacaciones())
 @php($deIndemnizacion = isset($planilla) && $planilla->esIndemnizacion())
-{{-- Aguinaldo: no paga tiempo. Se nombra con su año, el de la fecha de pago, como el concepto
-     del recibo («Aguinaldo 2026»), y en vez del período dice el año. La columna se deja: la
-     tabla tiene anchos fijos en milímetros. --}}
-@php($aguinaldoDe = isset($planilla) && $planilla->clase === 'aguinaldo' ? ($planilla->fecha_pago ?? $planilla->hasta)->year : null)
+{{-- Aguinaldo y Quincena 25: no pagan tiempo. Se nombran con su año, el de la fecha de pago,
+     como el concepto del recibo («Aguinaldo 2026», «Quincena 25 2027»), y en vez del período
+     dice el año. La columna se deja: la tabla tiene anchos fijos en milímetros. --}}
+@php($aguinaldoDe = isset($planilla) && $planilla->esAguinaldoOQuincena25() ? ($planilla->fecha_pago ?? $planilla->hasta)->year : null)
+@php($q25 = isset($planilla) && $planilla->clase === 'quincena25')
 
 <div class="hoja-impresa">
     @if ($esBorrador)
@@ -30,7 +31,7 @@
     {{-- Hecha de nuevo después de anularla, dice su versión: la hoja de la anulada, quizá ya firmada, no se confunde con esta. --}}
     @include('planilla.partials.membrete', [
         'documento' => $deVacaciones ? 'Vacaciones para firma' : ($deIndemnizacion ? \App\Models\Planilla\Planilla::CLASES[$planilla->clase].' para firma'
-            : ($aguinaldoDe ? 'Aguinaldo '.$aguinaldoDe.' para firma' : 'Planilla para firma')),
+            : ($aguinaldoDe ? \App\Models\Planilla\Planilla::CLASES[$planilla->clase].' '.$aguinaldoDe.' para firma' : 'Planilla para firma')),
         'folio' => implode('<br>', array_filter([
             implode(' · ', array_filter([
                 $aguinaldoDe ? null : e($cabecera['periodo_largo']),
@@ -114,7 +115,7 @@
                 <div class="txt">
                     @if ($entregaron !== '')
                         Entregó el pago · <strong>{{ $entregaron }}</strong>
-                        <br><em>según los pagos registrados {{ $deVacaciones || $deIndemnizacion ? 'de este pago' : ($aguinaldoDe ? 'de este aguinaldo' : 'de esta quincena') }}</em>
+                        <br><em>según los pagos registrados {{ $deVacaciones || $deIndemnizacion ? 'de este pago' : ($q25 ? 'de esta Quincena 25' : ($aguinaldoDe ? 'de este aguinaldo' : 'de esta quincena')) }}</em>
                     @else
                         Entregó el pago · nombre y firma
                     @endif
@@ -131,6 +132,10 @@
         @if ($deIndemnizacion)
             Control interno de remuneraciones con importes revisados. Este documento no sustituye
             la Planilla Única. No incluye aguinaldo ni vacaciones proporcionales.
+        @elseif ($q25)
+            Control interno de remuneraciones con importes revisados.
+            La Quincena 25 se paga entera: el sistema no descuenta ISSS, AFP, renta ni ningún otro concepto.
+            Este documento no sustituye la Planilla Única.
         @elseif ($aguinaldoDe)
             Control interno de remuneraciones con importes revisados.
             En el aguinaldo el sistema no descuenta ISSS, AFP ni renta.
