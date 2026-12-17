@@ -863,7 +863,7 @@ final class PrepararPlanilla
 
     private function noLeTocaLaQuincena25(string $motivo): string
     {
-        return 'no le toca la Quincena 25 ('.$motivo.'). Si le querés dar algo, va como extra en una quincena normal.';
+        return 'no le toca la Quincena 25 ('.$motivo.'). Quitala; si le querés dar algo, va como extra en una quincena normal.';
     }
 
     /**

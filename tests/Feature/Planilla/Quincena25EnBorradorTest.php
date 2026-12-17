@@ -434,7 +434,7 @@ class Quincena25EnBorradorTest extends TestCase
 
         $this->assertSame('750.00', $this->aPagarDe($planilla, $eva));
         $this->assertSame(0, PlanillaDetalle::where('planilla_id', $planilla->id)->where('planilla_empleado_id', $dora->id)->count());
-        $this->assertStringContainsString('Dora Ejemplo queda fuera: gana más de $1500.00 al mes.', $this->avisos($planilla));
+        $this->assertStringContainsString('Dora Ejemplo queda fuera: gana más de $1,500.00 al mes.', $this->avisos($planilla));
         $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
             ->assertOk()->assertViewHas('deLey', fn ($deLey) => ($deLey[$dora->id] ?? null) === '0.00');
 
@@ -443,7 +443,7 @@ class Quincena25EnBorradorTest extends TestCase
         foreach ([['accion' => 'guardar'], []] as $extra) {
             $this->actingAs($this->actor)->put(route('planilla.guardar', $planilla), $extra + ['lineas' => $lineas])
                 ->assertSessionHasErrors('lineas');
-            $this->assertStringContainsString('Dora Ejemplo: no le toca la Quincena 25 (gana más de $1500.00 al mes). Si le querés dar algo, va como extra en una quincena normal.', $this->errores('lineas'));
+            $this->assertStringContainsString('Dora Ejemplo: no le toca la Quincena 25 (gana más de $1,500.00 al mes). Quitala; si le querés dar algo, va como extra en una quincena normal.', $this->errores('lineas'));
         }
         $this->assertSame(0, PlanillaDetalle::where('planilla_id', $planilla->id)->where('planilla_empleado_id', $dora->id)->count());
 
@@ -451,7 +451,7 @@ class Quincena25EnBorradorTest extends TestCase
         $lineas[2] = $this->linea($dora, '0.00');
         $this->guardarSinGenerar($planilla, $lineas)->assertSessionHasNoErrors();
         $this->actingAs($this->actor)->get(route('planilla.show', $planilla))
-            ->assertOk()->assertSeeText('Dora Ejemplo: no le toca la Quincena 25 (gana más de $1500.00 al mes)');
+            ->assertOk()->assertSeeText('Dora Ejemplo: no le toca la Quincena 25 (gana más de $1,500.00 al mes)');
         $this->actingAs($this->actor)->put(route('planilla.guardar', $planilla), ['lineas' => $lineas])->assertSessionHasErrors('reparos');
 
         $this->assertSame('borrador', $planilla->fresh()->estado);
@@ -464,12 +464,31 @@ class Quincena25EnBorradorTest extends TestCase
         $planilla = $this->armar();
 
         $this->assertSame(0, PlanillaDetalle::where('planilla_id', $planilla->id)->where('planilla_empleado_id', $fina->id)->count());
-        $this->assertStringContainsString('Fina Ejemplo queda fuera: entró después del corte.', $this->avisos($planilla));
+        $this->assertStringContainsString('Fina Ejemplo queda fuera: entró después del 14/01/2027.', $this->avisos($planilla));
 
         $this->guardarSinGenerar($planilla, [$this->linea($this->ana, '204.40'), $this->linea($fina, '204.40')])
             ->assertSessionHasErrors('lineas');
-        $this->assertStringContainsString('Fina Ejemplo: no le toca la Quincena 25 (entró después del corte).', $this->errores('lineas'));
+        $this->assertStringContainsString('Fina Ejemplo: no le toca la Quincena 25 (entró después del 14/01/2027).', $this->errores('lineas'));
         $this->assertSame(0, PlanillaDetalle::where('planilla_id', $planilla->id)->where('planilla_empleado_id', $fina->id)->count());
+    }
+
+    public function test_a_quien_entro_despues_del_14_de_enero_no_se_le_pone_monto_aunque_le_falte_el_sueldo(): void
+    {
+        $planilla = $this->armar();
+        // Entra a Personal con la Quincena 25 ya armada y sin sueldo cargado todavía. Antes,
+        // «falta el sueldo» tapaba que entró después del corte: Preparar invitaba a agregarla
+        // y «Guardar sin generar» le dejaba el monto, que salía en el borrador impreso.
+        $gabi = $this->persona('Gabi', 'FICTICIO-7', '2027-01-16', null);
+
+        $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
+            ->assertOk()
+            ->assertSeeText('Gabi Ejemplo queda fuera: entró después del 14/01/2027.')
+            ->assertDontSeeText('Gabi Ejemplo: está activa y no está en esta Quincena 25');
+
+        $this->guardarSinGenerar($planilla, [$this->linea($this->ana, '204.40'), $this->linea($gabi, '204.40')])
+            ->assertSessionHasErrors('lineas');
+        $this->assertStringContainsString('Gabi Ejemplo: no le toca la Quincena 25 (entró después del 14/01/2027).', $this->errores('lineas'));
+        $this->assertSame(0, PlanillaDetalle::where('planilla_id', $planilla->id)->where('planilla_empleado_id', $gabi->id)->count());
     }
 
     public function test_si_deja_de_tocarle_despues_de_armarla_no_se_genera(): void
@@ -481,7 +500,7 @@ class Quincena25EnBorradorTest extends TestCase
             'sueldo_mensual' => '2000.00', 'vigente_desde' => '2027-01-01', 'motivo' => 'Aumento de prueba',
         ]);
 
-        $this->assertStringContainsString('Ana Ejemplo: no le toca la Quincena 25 (gana más de $1500.00 al mes).', $this->reparos($planilla));
+        $this->assertStringContainsString('Ana Ejemplo: no le toca la Quincena 25 (gana más de $1,500.00 al mes).', $this->reparos($planilla));
         $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasErrors('reparos');
         $this->assertSame('borrador', $planilla->fresh()->estado);
         $this->assertSame(0, Gasto::count());

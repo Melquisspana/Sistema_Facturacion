@@ -98,12 +98,18 @@ final class PrestacionAnual
         $parametros = $this->parametros($clase, $pago);
         $corte = CarbonImmutable::parse($pago->year.'-'.$parametros['corte']);
 
+        // En la Quincena 25, quien entró después del corte queda fuera aunque todavía no tenga
+        // sueldo: no le falta un dato, no le toca. El motivo dice la fecha, sin jerga.
+        if ($clase === 'quincena25' && $empleado->alta_el !== null && CarbonImmutable::parse($empleado->alta_el->toDateString()) > $corte) {
+            return ['centavos' => 0, 'falta' => null, 'fuera' => 'entró después del '.$corte->format('d/m/Y')];
+        }
+
         if ($mensual === null) {
             return ['centavos' => 0, 'falta' => 'el sueldo', 'fuera' => null];
         }
 
         if ($clase === 'quincena25' && $mensual > Dinero::centavos($parametros['salario_maximo'])) {
-            return ['centavos' => 0, 'falta' => null, 'fuera' => 'gana más de $'.$parametros['salario_maximo'].' al mes'];
+            return ['centavos' => 0, 'falta' => null, 'fuera' => 'gana más de $'.Dinero::mostrar($parametros['salario_maximo']).' al mes'];
         }
 
         if ($empleado->alta_el === null) {
