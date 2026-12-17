@@ -1476,8 +1476,12 @@ final class PrepararPlanilla
         $mensuales = $this->sueldos->mensualesEn($activos, $pago->toDateString());
         $aguinaldo = $planilla->esAguinaldoOQuincena25();
         $q25 = $planilla->clase === 'quincena25';
-        // Lo de ley de quien está, para decir a quién se le cambió el monto.
-        $deLey = $aguinaldo ? $this->aguinaldosDeLey($planilla, $planilla->detalles->pluck('empleado')->filter()) : [];
+        // Lo de ley de quien está, para decir a quién se le cambió el monto. A quien no le toca
+        // la Quincena 25 no se le compara: no es que la empresa le dé más, y el reparo lo dice.
+        $deLey = $aguinaldo ? array_diff_key(
+            $this->aguinaldosDeLey($planilla, $planilla->detalles->pluck('empleado')->filter()),
+            $this->sinQuincena25($planilla, $planilla->detalles->pluck('empleado')->filter()),
+        ) : [];
 
         foreach ($planilla->detalles->keyBy('planilla_empleado_id') as $empleadoId => $detalle) {
             $nombre = $detalle->nombre_snapshot;

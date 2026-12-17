@@ -502,6 +502,9 @@ class Quincena25EnBorradorTest extends TestCase
         ]);
 
         $this->assertStringContainsString('Ana Ejemplo: no le toca la Quincena 25 (gana más de $1,500.00 al mes).', $this->reparos($planilla));
+        // El aviso no la presenta como «la empresa le da más»: el reparo ya dice que no le toca.
+        $this->assertStringNotContainsString('lo de ley son 0.00', $this->avisos($planilla));
+        $this->assertStringNotContainsString('no es la de ley', $this->avisos($planilla, false));
         $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasErrors('reparos');
         $this->assertSame('borrador', $planilla->fresh()->estado);
         $this->assertSame(0, Gasto::count());
