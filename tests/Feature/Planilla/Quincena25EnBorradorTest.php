@@ -236,6 +236,16 @@ class Quincena25EnBorradorTest extends TestCase
             ->assertDontSee('de esta quincena');
     }
 
+    public function test_en_el_celular_la_nota_del_detalle_ocupa_su_renglon_y_mide_44_px(): void
+    {
+        $planilla = $this->armar();
+        $html = $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))->assertOk()->getContent();
+
+        // Es lo único que queda en el detalle de la Quincena 25: medía 74 × 34 px en 375 px.
+        $this->assertMatchesRegularExpression('/<div class="[^"]*\bw-full sm:w-auto sm:flex-1\b[^"]*">\s*<label :for="\'nota-\'\+i"/', $html);
+        $this->assertMatchesRegularExpression('/<input :id="\'nota-\'\+i"[^>]*class="[^"]*\bmin-h-11\b/', $html);
+    }
+
     public function test_ninguna_pantalla_ni_impreso_de_la_quincena_25_dice_aguinaldo(): void
     {
         $paginas = ['revisión' => $this->actingAs($this->actor)->get(route('planilla.revisar', $this->q25()))];

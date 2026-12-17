@@ -693,10 +693,11 @@
 
                                 {{-- ── Nota y quitar ── --}}
                                 <div class="mt-4 flex flex-wrap items-end justify-between gap-3">
-                                    <div class="min-w-0 flex-1 sm:max-w-md">
+                                    {{-- En el celular ocupa su renglón y el botón va debajo: con flex-1 se achicaba al lado. --}}
+                                    <div class="min-w-0 w-full sm:w-auto sm:flex-1 sm:max-w-md">
                                         <label :for="'nota-'+i" class="block text-xs text-gray-500">Nota {{ $deEsto }} (opcional)</label>
                                         <input :id="'nota-'+i" type="text" :name="'lineas['+i+'][observaciones]'" x-model="l.observaciones"
-                                               maxlength="500" class="{{ $campo }} text-xs">
+                                               maxlength="500" class="{{ $campo }} min-h-11 text-xs">
                                     </div>
                                     <button type="button" @click="quitar(i)" class="{{ $boton }} text-gray-600"
                                             :aria-label="'Quitar a ' + l.nombre + ' ' + @js($deEsto)">
