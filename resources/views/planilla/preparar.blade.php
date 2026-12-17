@@ -296,10 +296,14 @@
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('otrosIngresos'))"></dd>
                         </div>
 
-                        <div class="flex items-baseline justify-between gap-4 border-t border-gray-100 pt-1">
+                        {{-- La Quincena 25 se paga entera: sus descuentos solo se ven si quedó uno de un
+                             borrador de antes, que el reparo manda quitar. Sin terceros ni anticipos. --}}
+                        <div class="flex items-baseline justify-between gap-4 border-t border-gray-100 pt-1"
+                             @if ($q25) x-show="suma('descuentos') > 0" x-cloak @endif>
                             <dt class="text-gray-700">− Descuentos</dt>
                             <dd class="whitespace-nowrap font-semibold tabular-nums text-gray-900" x-text="m(suma('descuentos'))"></dd>
                         </div>
+                        @unless ($q25)
                         <div class="flex items-baseline justify-between gap-4 pl-4 text-xs text-gray-500">
                             <dt>Se entregan a terceros</dt>
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('bolsa', 'terceros'))"></dd>
@@ -317,6 +321,7 @@
                             <dt>Sin clasificar todavía</dt>
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('bolsa', 'pendientes'))"></dd>
                         </div>
+                        @endunless
 
                         <div class="flex items-baseline justify-between gap-4 border-t-2 border-gray-300 pt-2">
                             <dt class="font-semibold text-gray-900">= A pagar a los empleados</dt>
@@ -325,8 +330,8 @@
                     </dl>
 
                     <p class="mt-2 text-xs text-gray-500">
-                        El <strong>total de ingresos</strong> es lo que cuesta la planilla; lo que se entrega a
-                        terceros ya está dentro de los descuentos.
+                        {{-- En la Quincena 25 no hay terceros: no lleva descuentos. --}}
+                        El <strong>total de ingresos</strong> es lo que cuesta la planilla{{ $q25 ? '.' : '; lo que se entrega a terceros ya está dentro de los descuentos.' }}
                         @unless ($aguinaldo)
                             Mientras escribís, ISSS, AFP y renta quedan
                             como estaban: se recalculan al generar, y antes de confirmar ves el total que queda.
@@ -362,7 +367,7 @@
                     <p class="col-span-3 text-xs font-medium uppercase tracking-wide text-gray-500">Persona</p>
                     <p class="col-span-2 text-xs font-medium uppercase tracking-wide text-gray-500">{{ $vacaciones ? '' : ($aguinaldo ? Planilla::CLASES[$planilla->clase] : 'Pago del período') }}</p>
                     <p class="col-span-2 text-right text-xs font-medium uppercase tracking-wide text-gray-500">{{ $extras }}</p>
-                    <p class="col-span-2 text-right text-xs font-medium uppercase tracking-wide text-gray-500">Descuentos</p>
+                    <p class="col-span-2 text-right text-xs font-medium uppercase tracking-wide text-gray-500">{{ $q25 ? '' : 'Descuentos' }}</p>
                     <p class="col-span-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500">Total a pagar</p>
                 </div>
 
@@ -448,10 +453,13 @@
                             </div>
                             @endif
 
-                            {{-- ── Descuentos ── --}}
+                            {{-- ── Descuentos ── (en la Quincena 25, solo si quedó uno de antes; la celda
+                                 queda igual para que las columnas no se corran) --}}
                             <div class="mt-1 flex items-baseline justify-between gap-2 lg:col-span-2 lg:mt-0 lg:block lg:text-right">
-                                <span class="text-sm font-medium text-gray-700 lg:hidden">Descuentos</span>
+                                <span class="text-sm font-medium text-gray-700 lg:hidden"
+                                      @if ($q25) x-show="descuentos(l) > 0" x-cloak @endif>Descuentos</span>
                                 <span class="text-sm tabular-nums"
+                                      @if ($q25) x-show="descuentos(l) > 0" x-cloak @endif
                                       :class="descuentos(l) > 0 ? 'text-gray-900' : 'text-gray-300'"
                                       x-text="descuentos(l) > 0 ? m(descuentos(l)) : '—'"></span>
                             </div>

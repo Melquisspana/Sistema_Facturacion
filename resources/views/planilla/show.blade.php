@@ -152,7 +152,10 @@
                         </dl>
 
                         <div class="rounded border border-gray-100 bg-gray-50 p-3 text-xs leading-relaxed text-gray-600">
-                            <p>Incluye los anticipos que se descontaron {{ $planilla->esIndividual() ? 'en este pago' : 'en esta quincena' }}.</p>
+                            {{-- A la Quincena 25 no se le descuenta nada, ni anticipos. --}}
+                            @unless ($planilla->clase === 'quincena25')
+                                <p>Incluye los anticipos que se descontaron {{ $planilla->esIndividual() ? 'en este pago' : 'en esta quincena' }}.</p>
+                            @endunless
                             @if ($cuadre && $cuadre['cuadra'])
                                 <p class="mt-2 font-medium text-emerald-700">
                                     Cuadra: {{ Dinero::mostrar($cuadre['desembolsado']) }} desembolsados

@@ -363,6 +363,29 @@ class Quincena25EnBorradorTest extends TestCase
         $this->assertSame(5000, PlanillaAnticipo::findOrFail($anticipo->id)->pendiente());
     }
 
+    public function test_no_muestra_renglones_de_descuentos_anticipos_ni_terceros(): void
+    {
+        $planilla = $this->armar();
+
+        $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
+            ->assertOk()
+            ->assertDontSee('Se entregan a terceros')
+            ->assertDontSee('Anticipos ya pagados')
+            ->assertDontSee('Otros descuentos')
+            ->assertDontSee('lo que se entrega a terceros')
+            // El total de descuentos, el suyo y el de cada persona, solo si quedó uno de un
+            // borrador de antes, que el reparo manda quitar.
+            ->assertSee('x-show="suma(\'descuentos\') > 0"', false)
+            ->assertSee('x-show="descuentos(l) > 0"', false);
+
+        $this->actingAs($this->actor)->get(route('planilla.confirmar.revisar', $planilla))
+            ->assertOk()->assertSee('Queda lo que se le debe a cada persona')->assertDontSee('a los terceros');
+
+        $this->generarDesdePreparar($this->actor, $planilla, [$this->linea($this->ana, '204.40')])->assertSessionHasNoErrors();
+        $this->actingAs($this->actor)->get(route('planilla.show', $planilla))
+            ->assertOk()->assertSee('Dinero desembolsado')->assertDontSee('Incluye los anticipos que se descontaron');
+    }
+
     public function test_un_borrador_de_antes_con_un_descuento_no_se_genera(): void
     {
         $planilla = $this->armar();

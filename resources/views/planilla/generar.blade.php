@@ -89,7 +89,8 @@
                 {{-- Si queda en borrador no se debe nada: lo dice el aviso de abajo. --}}
                 @unless ($por_preparar || $armaAguinaldo)
                     <p class="mt-3 text-sm text-indigo-900">
-                        Queda lo que se le debe a cada persona y a los terceros, y sale la hoja para imprimir y firmar.
+                        {{-- La Quincena 25 no lleva descuentos: no le debe nada a terceros. --}}
+                        Queda lo que se le debe a cada persona{{ $q25 ? '' : ' y a los terceros' }}, y sale la hoja para imprimir y firmar.
                         Si hay que corregirla, se puede borrar mientras sea la última.
                         @if ($aguinaldo)
                             Al generar, los importes ya no se cambian.
