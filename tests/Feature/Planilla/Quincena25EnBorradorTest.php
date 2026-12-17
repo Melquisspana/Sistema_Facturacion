@@ -11,6 +11,7 @@ use App\Models\Planilla\PlanillaDetalle;
 use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\User;
 use App\Services\Planilla\AltaEmpleado;
+use App\Services\Planilla\BajaEmpleado;
 use App\Services\Planilla\PrepararPlanilla;
 use App\Services\Planilla\RegistrarAnticipo;
 use App\Services\Planilla\SueldoHabitual;
@@ -504,6 +505,36 @@ class Quincena25EnBorradorTest extends TestCase
         $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasErrors('reparos');
         $this->assertSame('borrador', $planilla->fresh()->estado);
         $this->assertSame(0, Gasto::count());
+    }
+
+    public function test_quien_queda_de_baja_con_el_borrador_armado_no_la_cobra_entera_ni_se_agrega_por_un_put(): void
+    {
+        $bea = $this->persona('Bea', 'FICTICIO-2');
+        $planilla = $this->armar();
+        $this->assertSame('204.40', $this->aPagarDe($planilla, $bea));
+
+        // Renuncia entre que se arma y que se genera: su Quincena 25 va en su liquidación
+        // (Instructivo 01/2026, 4.12 b), no entera en la planilla de enero.
+        app(BajaEmpleado::class)->dar($this->actor, $bea, '2027-01-05', 'renuncia');
+
+        $this->assertStringContainsString('Bea Ejemplo: tiene baja el 05/01/2027: lo que le toque de la Quincena 25 va en su liquidación. Quitala.', $this->reparos($planilla));
+        $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasErrors('reparos');
+        $this->assertSame('borrador', $planilla->fresh()->estado);
+        $this->assertSame(0, Gasto::count());
+
+        // La pantalla solo ofrece a quien está activo; un PUT armado a mano tampoco la agrega.
+        $caro = $this->persona('Caro', 'FICTICIO-8');
+        app(BajaEmpleado::class)->dar($this->actor, $caro, '2026-10-15', 'renuncia');
+
+        $this->guardarSinGenerar($planilla, [$this->linea($this->ana, '204.40'), $this->linea($caro, '204.40')])
+            ->assertSessionHasErrors('lineas');
+        $this->assertStringContainsString('Caro Ejemplo: tiene baja el 15/10/2026: lo que le toque de la Quincena 25 va en su liquidación. Quitala.', $this->errores('lineas'));
+        $this->assertSame(0, PlanillaDetalle::where('planilla_id', $planilla->id)->where('planilla_empleado_id', $caro->id)->count());
+
+        // Sin ella, se genera con las demás.
+        $this->generarDesdePreparar($this->actor, $planilla, [$this->linea($this->ana, '204.40')])->assertSessionHasNoErrors();
+        $this->assertSame('confirmada', $planilla->fresh()->estado);
+        $this->assertSame('204.40', (string) Gasto::sole()->importe);
     }
 
     public function test_con_un_reparo_no_queda_ni_el_borrador(): void

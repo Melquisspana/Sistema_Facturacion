@@ -826,11 +826,10 @@ final class PrepararPlanilla
     }
 
     /**
-     * Que no se le ponga un monto de Quincena 25 a quien la ley deja afuera: gana más de
-     * $1,500 al mes el día del pago o entró después del corte (DL 499 Art. 2; Instructivo
-     * 01/2026, 4.10 a). El papel diría «Quincena 25», sin ISSS, AFP ni renta, y para esa
-     * persona sería un bono que sí los paga (Melqui: que lo frene). En cero se puede guardar,
-     * y {@see reparosParaConfirmar()} dice por qué no se genera.
+     * Que no se le ponga un monto de Quincena 25 a quien no le toca ({@see sinQuincena25()}).
+     * El papel diría «Quincena 25», sin ISSS, AFP ni renta, y para esa persona sería un bono
+     * que sí los paga (Melqui: que lo frene). En cero se puede guardar, y
+     * {@see reparosParaConfirmar()} dice por qué no se genera.
      *
      * @param  array<int, array<string, mixed>>  $lineas  ya validadas
      */
@@ -843,16 +842,13 @@ final class PrepararPlanilla
             return;
         }
 
-        $pago = $this->fechaDePago($planilla);
         $empleados = PlanillaEmpleado::whereKey(array_column($conMonto, 'planilla_empleado_id'))->orderBy('nombre')->get();
-        $mensuales = $this->sueldos->mensualesEn($empleados, $pago->toDateString());
+        $sinQuincena25 = $this->sinQuincena25($planilla, $empleados);
         $errores = [];
 
         foreach ($empleados as $empleado) {
-            $fuera = $this->prestaciones->calcular($planilla->clase, $empleado, $mensuales[$empleado->id] ?? null, $pago, $planilla->id)['fuera'];
-
-            if ($fuera !== null) {
-                $errores[] = $empleado->nombre.': '.$this->noLeTocaLaQuincena25($fuera);
+            if (isset($sinQuincena25[$empleado->id])) {
+                $errores[] = $empleado->nombre.': '.$sinQuincena25[$empleado->id];
             }
         }
 
@@ -861,9 +857,46 @@ final class PrepararPlanilla
         }
     }
 
-    private function noLeTocaLaQuincena25(string $motivo): string
+    /**
+     * Por qué no le toca la Quincena 25 a cada persona a quien no le toca, para frenarla y
+     * decirlo en su fila. Vacío fuera de la Quincena 25.
+     *
+     * - Quien no entra en la planilla ({@see entranEn()}): se fue, y lo suyo va en su
+     *   liquidación (Instructivo 01/2026, 4.12 b). Pasa si se dio de baja con el borrador
+     *   ya armado, o si alguien la manda a mano.
+     * - Quien la ley deja afuera: gana más de $1,500 al mes el día del pago o entró después
+     *   del corte (DL 499 Art. 2; Instructivo 01/2026, 4.10 a).
+     *
+     * @param  Collection<int, PlanillaEmpleado>  $empleados
+     * @return array<int, string> empleado_id => «no le toca la Quincena 25 (…). Quitala; …»
+     */
+    public function sinQuincena25(Planilla $planilla, Collection $empleados): array
     {
-        return 'no le toca la Quincena 25 ('.$motivo.'). Quitala; si le querés dar algo, va como extra en una quincena normal.';
+        if ($planilla->clase !== 'quincena25' || $empleados->isEmpty()) {
+            return [];
+        }
+
+        $pago = $this->fechaDePago($planilla);
+        $mensuales = $this->sueldos->mensualesEn($empleados, $pago->toDateString());
+        $entran = $this->entranEn(PlanillaEmpleado::whereKey($empleados->pluck('id')->all()), $planilla)->pluck('id')->all();
+        $motivos = [];
+
+        foreach ($empleados as $empleado) {
+            if (! in_array($empleado->id, $entran)) {
+                $motivos[$empleado->id] = ($empleado->baja_el === null ? 'está de baja' : 'tiene baja el '.CarbonImmutable::parse((string) $empleado->baja_el)->format('d/m/Y'))
+                    .': lo que le toque de la Quincena 25 va en su liquidación. Quitala.';
+
+                continue;
+            }
+
+            $fuera = $this->prestaciones->calcular($planilla->clase, $empleado, $mensuales[$empleado->id] ?? null, $pago, $planilla->id)['fuera'];
+
+            if ($fuera !== null) {
+                $motivos[$empleado->id] = 'no le toca la Quincena 25 ('.$fuera.'). Quitala; si le querés dar algo, va como extra en una quincena normal.';
+            }
+        }
+
+        return $motivos;
     }
 
     /**
@@ -1529,6 +1562,7 @@ final class PrepararPlanilla
         if ($this->prestaciones->es($planilla->clase)) {
             $pago = $this->fechaDePago($planilla);
             $mensuales = $this->sueldos->mensualesEn($planilla->detalles->pluck('empleado')->filter(), $pago->toDateString());
+            $sinQuincena25 = $this->sinQuincena25($planilla, $planilla->detalles->pluck('empleado')->filter());
 
             foreach ($planilla->detalles as $detalle) {
                 $calculo = $this->prestaciones->calcular($planilla->clase, $detalle->empleado, $mensuales[$detalle->planilla_empleado_id] ?? null, $pago, $planilla->id);
@@ -1542,10 +1576,10 @@ final class PrepararPlanilla
                     $reparos[] = $detalle->nombre_snapshot.': '.$calculo['fuera'].'.';
                 }
 
-                // Quincena 25 de alguien que la ley deja afuera: agregado a mano, o le subieron
-                // el sueldo después de armarla ({@see exigirQueLeToque()}).
-                if ($planilla->clase === 'quincena25' && $calculo['fuera'] !== null) {
-                    $reparos[] = $detalle->nombre_snapshot.': '.$this->noLeTocaLaQuincena25($calculo['fuera']);
+                // Quincena 25 de quien no le toca: la ley la deja afuera (agregada a mano, o le
+                // subieron el sueldo después de armarla) o se dio de baja con el borrador armado.
+                if (isset($sinQuincena25[$detalle->planilla_empleado_id])) {
+                    $reparos[] = $detalle->nombre_snapshot.': '.$sinQuincena25[$detalle->planilla_empleado_id];
                 }
 
                 // Vacaciones de alguien agregado a mano que no las tiene por cobrar: es el
