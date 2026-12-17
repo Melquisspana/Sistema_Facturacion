@@ -9369,7 +9369,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$nombre_snapshot\.$#'
 			identifier: property.notFound
-			count: 20
+			count: 22
 			path: app/Services/Planilla/PrepararPlanilla.php
 
 		-
@@ -9387,7 +9387,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$planilla_empleado_id\.$#'
 			identifier: property.notFound
-			count: 5
+			count: 6
 			path: app/Services/Planilla/PrepararPlanilla.php
 
 		-
