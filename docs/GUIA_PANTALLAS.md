@@ -296,7 +296,7 @@ Desde el 12/11/2026 (lo pidió el dueño): la mayoría de los documentos que se 
 | Hoja del pedido de la oficina y de «Por entregar» (`rutas/pedidos/hoja`), la que firma el gerente | Ocre `#7A5212` / `#9A6B1F` | HOJA DE PEDIDO |
 | PDF de Ventas por zona (`rutas/ventas/pdf`), solo Administrador y Jefatura | Grafito `#33373D` / `#4A4F58` | REPORTE DE VENTAS, con la leyenda «Documento interno · No es factura» |
 | Lista de empaque impresa (`facturacion/listas/imprimir`), la de exportación | Petróleo `#1D5560` / `#2A6F7C` | LISTA DE EMPAQUE, con la leyenda «Acompaña a la factura · Accompanies the invoice» |
-| Impresos de Planilla (`planilla/partials/membrete` e `impresos-estilo`: hoja para firma, recibos, comprobante de adelanto) y el contrato (`planilla/contrato-pdf`) | Violeta `#4A3A7A` / `#5D4C93` | El nombre de cada uno (PLANILLA PARA FIRMA, AGUINALDO 2026 PARA FIRMA con el año del pago, RECIBO DE PAGO, CONTRATO INDIVIDUAL DE TRABAJO…), con «Documento interno» o sin leyenda |
+| Impresos de Planilla (`planilla/partials/membrete` e `impresos-estilo`: hoja para firma, recibos, comprobante de adelanto) y el contrato (`planilla/contrato-pdf`) | Violeta `#4A3A7A` / `#5D4C93` | El nombre de cada uno (PLANILLA PARA FIRMA, AGUINALDO 2026 PARA FIRMA y QUINCENA 25 2027 PARA FIRMA con el año del pago, RECIBO DE PAGO, CONTRATO INDIVIDUAL DE TRABAJO…), con «Documento interno» o sin leyenda |
 | Hoja de asistencia de Producción (`asistencia/hoja`) | Terracota `#8A3F24` / `#A5512F` | HOJA DE ASISTENCIA, con la leyenda «Documento interno» |
 
 Un documento nuevo elige un acento que no esté en la tabla, lo agrega a `components/documento/estilos` y a esta tabla.

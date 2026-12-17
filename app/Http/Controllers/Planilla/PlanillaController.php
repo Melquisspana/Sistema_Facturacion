@@ -117,11 +117,14 @@ class PlanillaController extends Controller
     {
         $planilla = $generar->generar($request->user(), $request->only(self::DATOS_DEL_PERIODO));
 
-        // El aguinaldo se arma siempre en borrador: a la ficha, que es donde se imprime.
-        if ($planilla->borrador() && $planilla->clase === 'aguinaldo') {
-            return redirect()->route('planilla.show', $planilla)->with('planilla.aviso',
-                'El aguinaldo quedó armado en borrador: todavía no se debe nada. Imprimilo para revisarlo.'
-                .' Para cambiar montos, descontar un anticipo o generarlo: «Cambiar montos o generar».');
+        // El aguinaldo y la Quincena 25 se arman siempre en borrador: a la ficha, que es donde se imprime.
+        if ($planilla->borrador() && $planilla->esAguinaldoOQuincena25()) {
+            return redirect()->route('planilla.show', $planilla)->with('planilla.aviso', $planilla->clase === 'quincena25'
+                // Sin anticipos: la ley no deja descontarle nada.
+                ? 'La Quincena 25 quedó armada en borrador: todavía no se debe nada. Imprimila para revisarla.'
+                    .' Para cambiar montos o generarla: «Cambiar montos o generar».'
+                : 'El aguinaldo quedó armado en borrador: todavía no se debe nada. Imprimilo para revisarlo.'
+                    .' Para cambiar montos, descontar un anticipo o generarlo: «Cambiar montos o generar».');
         }
 
         // Con algo que revisar no se confirmó: se termina en «Preparar».
@@ -156,7 +159,7 @@ class PlanillaController extends Controller
         abort_unless($request->user()->can('planilla.salarios'), 403);
 
         $planilla->load('detalles.conceptos', 'detalles.empleado');
-        $aguinaldo = $planilla->clase === 'aguinaldo';
+        $aguinaldo = $planilla->esAguinaldoOQuincena25();
 
         $disponibles = PlanillaEmpleado::query()
             ->whereNotIn('id', $planilla->detalles->pluck('planilla_empleado_id'))
@@ -189,14 +192,17 @@ class PlanillaController extends Controller
             // Los anticipos con saldo de cada persona. Un descuento de anticipo tiene
             // que apuntar a UNO de estos: escribir la referencia no controla nada.
             'anticipos' => $this->anticiposDisponibles($anticipos, $preparar, $planilla, $disponibles),
-            // Solo en el aguinaldo: lo de ley de quien está y de quien se puede agregar, para
-            // mostrarlo bajo su monto y proponerlo al agregar (null si falta un dato), y el
-            // nombre del concepto, que en el recibo dice «Aguinaldo 2026».
+            // Solo en el aguinaldo y la Quincena 25: lo de ley de quien está y de quien se puede
+            // agregar, para mostrarlo bajo su monto y proponerlo al agregar (null si falta un
+            // dato), y el nombre del concepto, que en el recibo dice «Aguinaldo 2026».
             'deLey' => $aguinaldo ? array_map(
                 fn (?int $centavos) => $centavos === null ? null : Dinero::decimal($centavos),
                 $preparar->aguinaldosDeLey($planilla, $planilla->detalles->pluck('empleado')->filter()->merge($disponibles)),
             ) : [],
             'conceptoAguinaldo' => $aguinaldo ? $preparar->conceptoDelAguinaldo($planilla) : null,
+            // Solo en la Quincena 25: por qué no le toca a quien está o se puede agregar, para
+            // decirlo en su fila y no recién al guardar.
+            'sinQuincena25' => $preparar->sinQuincena25($planilla, $planilla->detalles->pluck('empleado')->filter()->merge($disponibles)),
         ]);
     }
 
@@ -269,9 +275,9 @@ class PlanillaController extends Controller
      * suma del navegador. Lo escrito queda guardado aunque algo frene la confirmación,
      * para no perderlo al corregir.
      *
-     * «Guardar sin generar» (`accion=guardar`, el botón del aguinaldo): guarda y vuelve a la
-     * ficha, sin mirar reparos; la ficha los muestra. No da ningún poder nuevo: esto ya
-     * guardaba sin confirmar.
+     * «Guardar sin generar» (`accion=guardar`, el botón del aguinaldo y la Quincena 25):
+     * guarda y vuelve a la ficha, sin mirar reparos; la ficha los muestra. No da ningún poder
+     * nuevo: esto ya guardaba sin confirmar.
      */
     public function guardar(Request $request, Planilla $planilla, PrepararPlanilla $preparar)
     {

@@ -152,7 +152,10 @@
                         </dl>
 
                         <div class="rounded border border-gray-100 bg-gray-50 p-3 text-xs leading-relaxed text-gray-600">
-                            <p>Incluye los anticipos que se descontaron {{ $planilla->esIndividual() ? 'en este pago' : 'en esta quincena' }}.</p>
+                            {{-- A la Quincena 25 no se le descuenta nada, ni anticipos. --}}
+                            @unless ($planilla->clase === 'quincena25')
+                                <p>Incluye los anticipos que se descontaron {{ $planilla->esIndividual() ? 'en este pago' : 'en esta quincena' }}.</p>
+                            @endunless
                             @if ($cuadre && $cuadre['cuadra'])
                                 <p class="mt-2 font-medium text-emerald-700">
                                     Cuadra: {{ Dinero::mostrar($cuadre['desembolsado']) }} desembolsados
@@ -173,14 +176,18 @@
 
             {{-- ══ Un borrador ══
                  Queda cuando había algo que decidir antes de generar (un anticipo por
-                 descontar) y siempre en el aguinaldo, que se imprime para revisarlo y se le
-                 cambian montos antes de generarlo. Se termina en su formulario o se borra. --}}
+                 descontar) y siempre en el aguinaldo y la Quincena 25, que se imprimen para
+                 revisarlos y se les cambian montos antes de generarlos. Se termina en su
+                 formulario o se borra. --}}
             @if ($planilla->borrador())
                 @can('planilla.gestionar')
                     <section class="rounded-lg border border-indigo-200 bg-indigo-50 p-4">
                         <h2 class="text-sm font-semibold text-indigo-900">{{ $planilla->esIndividual() ? 'Este pago' : 'Esta planilla' }} quedó como borrador</h2>
                         <p class="mt-1 text-sm text-indigo-900">
-                            @if ($planilla->clase === 'aguinaldo')
+                            @if ($planilla->clase === 'quincena25')
+                                Todavía no se debe nada. Imprimila para revisarla, cambiá los montos que haga falta y
+                                generala cuando esté lista. Al generar queda fija. Si no la querés, borrala abajo.
+                            @elseif ($planilla->clase === 'aguinaldo')
                                 Todavía no se debe nada. Imprimilo para revisarlo, cambiá los montos que haga falta y
                                 generalo cuando esté listo. Al generar queda fijo. Si no lo querés, borralo abajo.
                             @else
@@ -189,13 +196,13 @@
                         </p>
 
                         @if ($reparos !== [])
-                            <div class="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                            <div class="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                                 <p class="font-medium">Antes de generarla hay que resolver:</p>
                                 @include('planilla.partials.avisos-por-persona', ['lista' => $reparos])
                             </div>
                         @endif
 
-                        @if ($planilla->clase === 'aguinaldo')
+                        @if ($planilla->esAguinaldoOQuincena25())
                             {{-- Primero se imprime para revisarlo; la única acción principal es la de cambiar o generar. --}}
                             <div class="mt-3 flex flex-col gap-3 sm:flex-row">
                                 <a href="{{ route('planilla.impresos', $planilla) }}" class="{{ $boton }}">Imprimir el borrador</a>

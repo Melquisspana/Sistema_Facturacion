@@ -1,6 +1,7 @@
 @php
     use App\Models\Planilla\Planilla;
     use App\Models\Planilla\PlanillaConcepto;
+    use Illuminate\Support\Str;
 
     $campo = 'block w-full rounded border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500';
     $importe = $campo.' text-right tabular-nums';
@@ -29,14 +30,16 @@
 
     // Vacaciones o indemnización: un pago de una persona, no una quincena.
     $vacaciones = $planilla->esIndividual();
-    // El aguinaldo es distinto de una quincena (Melqui, 11/12/2026): no paga tiempo y lleva UN
-    // solo monto por persona, que la empresa puede subir sobre lo de ley. Por eso no hay «Pago
-    // del período» ni período trabajado ni extras: en su lugar va el campo «Aguinaldo» con lo de
-    // ley debajo, y se puede guardar sin generar para imprimirlo y revisarlo antes.
-    $aguinaldo = $planilla->clase === 'aguinaldo';
+    // El aguinaldo y la Quincena 25 son distintos de una quincena (Melqui, 11/12 y 14/12/2026):
+    // no pagan tiempo y llevan UN solo monto por persona, que la empresa puede subir sobre lo de
+    // ley. Por eso no hay «Pago del período» ni período trabajado ni extras: en su lugar va el
+    // campo «Aguinaldo» o «Quincena 25» con lo de ley debajo, y se puede guardar sin generar
+    // para imprimirlo y revisarlo antes. La Quincena 25 tampoco lleva descuentos: se paga entera.
+    $aguinaldo = $planilla->esAguinaldoOQuincena25();
+    $q25 = $planilla->clase === 'quincena25';
     // Sin salario a la vista: el monto es un ingreso y el salario viaja oculto en cero.
     $sinSalario = $vacaciones || $aguinaldo;
-    $deEsto = $vacaciones ? 'de este pago' : ($aguinaldo ? 'de este aguinaldo' : 'de esta quincena');
+    $deEsto = $vacaciones ? 'de este pago' : ($q25 ? 'de esta Quincena 25' : ($aguinaldo ? 'de este aguinaldo' : 'de esta quincena'));
     // En un pago individual el monto es su ingreso («Vacaciones», «Indemnización»): esa columna lo dice.
     // En el aguinaldo el monto va en su propio campo: la columna de extras queda vacía.
     $extras = $vacaciones ? Planilla::CLASES[$planilla->clase] : ($aguinaldo ? '' : 'Extras');
@@ -48,6 +51,53 @@
         'periodo_desde' => $propuestos[$e->id]['periodo_desde'] ?? '',
         'periodo_hasta' => $propuestos[$e->id]['periodo_hasta'] ?? '',
     ])->values();
+
+    // Si algo frenó «Guardar», no se guardó nada (con un reparo sí: ese se guarda igual). En el
+    // aguinaldo y la Quincena 25 las filas vuelven con lo escrito, para no tener que escribirlo
+    // otra vez: llevan un monto por persona y nada que el servidor recalcule. Solo personas que
+    // están en la planilla o se pueden agregar; lo demás se descarta.
+    $noSeGuardo = $errors->any() && ! $errors->has('reparos');
+    $escritas = $noSeGuardo && $aguinaldo && is_array(old('lineas'))
+        ? collect(old('lineas'))->filter(fn ($l) => is_array($l) && is_scalar($l['planilla_empleado_id'] ?? null))
+        : null;
+
+    if ($escritas !== null) {
+        $guardadas = $lineasIniciales->keyBy('planilla_empleado_id');
+        $porAgregar = $disponiblesJs->keyBy('id');
+        $escritas = $escritas->filter(fn (array $l) => $guardadas->has((int) $l['planilla_empleado_id']) || $porAgregar->has((int) $l['planilla_empleado_id']))
+            ->unique(fn (array $l) => (int) $l['planilla_empleado_id']);
+        $ids = $escritas->map(fn (array $l) => (int) $l['planilla_empleado_id'])->all();
+
+        $lineasIniciales = $escritas->map(function (array $l) use ($guardadas, $porAgregar) {
+            $id = (int) $l['planilla_empleado_id'];
+            $antes = $guardadas->get($id);
+            $quien = $antes ?? $porAgregar->get($id);
+
+            return [
+                'planilla_empleado_id' => $id, 'nombre' => $quien['nombre'], 'cargo' => $quien['cargo'],
+                'salario' => '0.00', 'periodo_desde' => '', 'periodo_hasta' => '', 'habitual' => $quien['habitual'],
+                'propuesto' => $antes !== null ? $antes['propuesto']
+                    : ['salario' => $quien['salario'], 'periodo_desde' => $quien['periodo_desde'], 'periodo_hasta' => $quien['periodo_hasta']],
+                'observaciones' => (string) ($l['observaciones'] ?? ''),
+                'conceptos' => collect($l['conceptos'] ?? [])->filter(fn ($x) => is_array($x))->map(fn (array $x) => [
+                    'tipo' => (string) ($x['tipo'] ?? ''), 'concepto' => (string) ($x['concepto'] ?? ''),
+                    'importe' => (string) ($x['importe'] ?? ''), 'ley' => (string) ($x['ley'] ?? ''), 'calculado' => '',
+                    'destino' => (string) ($x['destino'] ?? ''), 'tercero' => (string) ($x['tercero'] ?? ''),
+                    'referencia' => (string) ($x['referencia'] ?? ''), 'planilla_anticipo_id' => (string) ($x['planilla_anticipo_id'] ?? ''),
+                ])->values(),
+            ];
+        })->values();
+
+        // Quien estaba guardado y no venía en lo escrito se había quitado: se puede volver a agregar.
+        $disponiblesJs = $porAgregar->except($ids)->values()->merge($guardadas->except($ids)->map(fn (array $l) => [
+            'id' => $l['planilla_empleado_id'], 'nombre' => $l['nombre'], 'cargo' => $l['cargo'],
+            'salario' => ($l['propuesto']['salario'] ?? '') ?: $l['habitual'], 'habitual' => $l['habitual'],
+            'periodo_desde' => $l['propuesto']['periodo_desde'] ?? '', 'periodo_hasta' => $l['propuesto']['periodo_hasta'] ?? '',
+        ])->values());
+    }
+
+    // Por qué no le toca la Quincena 25 a quien está o se puede agregar: va en su fila.
+    $fueraDeLaQuincena25 = array_map(fn (string $motivo) => Str::ucfirst($motivo), $sinQuincena25 ?? []);
 @endphp
 
 <x-app-layout>
@@ -76,13 +126,20 @@
             @endif
             @if ($errors->any())
                 <div class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700" role="alert">
+                    @if ($noSeGuardo)
+                        {{-- El resumen de la guía de pantallas; con un reparo sí se guardó. --}}
+                        <p class="font-medium">Revisá estos datos. No se guardó nada.@if ($escritas !== null) Lo que escribiste sigue abajo.@endif</p>
+                    @endif
                     <ul class="list-inside list-disc">@foreach ($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul>
                 </div>
             @endif
 
             <p class="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
                 <strong>Esto es un borrador y no debe nada.</strong>
-                @if ($aguinaldo)
+                @if ($q25)
+                    Cambiá el monto de quien haga falta en «Quincena 25». Podés guardarla e imprimirla las
+                    veces que quieras; al generar queda fija.
+                @elseif ($aguinaldo)
                     Cambiá el monto de quien haga falta en «Aguinaldo». Podés guardarlo e imprimirlo las
                     veces que quieras; al generar queda fijo.
                 @else
@@ -103,6 +160,8 @@
                       aguinaldo: @js($aguinaldo),
                       // Lo de ley de cada persona, ya formateado (solo en el aguinaldo; null si falta un dato).
                       deLey: @js($deLey),
+                      // Por qué no le toca la Quincena 25 a quien la ley deja afuera o se dio de baja.
+                      fuera: @js($fueraDeLaQuincena25),
                       nuevo: '',
                       // Qué filas tienen el detalle abierto. Arranca vacío: la quincena
                       // normal no necesita abrir ninguna.
@@ -238,10 +297,14 @@
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('otrosIngresos'))"></dd>
                         </div>
 
-                        <div class="flex items-baseline justify-between gap-4 border-t border-gray-100 pt-1">
+                        {{-- La Quincena 25 se paga entera: sus descuentos solo se ven si quedó uno de un
+                             borrador de antes, que el reparo manda quitar. Sin terceros ni anticipos. --}}
+                        <div class="flex items-baseline justify-between gap-4 border-t border-gray-100 pt-1"
+                             @if ($q25) x-show="suma('descuentos') > 0" x-cloak @endif>
                             <dt class="text-gray-700">− Descuentos</dt>
                             <dd class="whitespace-nowrap font-semibold tabular-nums text-gray-900" x-text="m(suma('descuentos'))"></dd>
                         </div>
+                        @unless ($q25)
                         <div class="flex items-baseline justify-between gap-4 pl-4 text-xs text-gray-500">
                             <dt>Se entregan a terceros</dt>
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('bolsa', 'terceros'))"></dd>
@@ -259,6 +322,7 @@
                             <dt>Sin clasificar todavía</dt>
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('bolsa', 'pendientes'))"></dd>
                         </div>
+                        @endunless
 
                         <div class="flex items-baseline justify-between gap-4 border-t-2 border-gray-300 pt-2">
                             <dt class="font-semibold text-gray-900">= A pagar a los empleados</dt>
@@ -267,8 +331,8 @@
                     </dl>
 
                     <p class="mt-2 text-xs text-gray-500">
-                        El <strong>total de ingresos</strong> es lo que cuesta la planilla; lo que se entrega a
-                        terceros ya está dentro de los descuentos.
+                        {{-- En la Quincena 25 no hay terceros: no lleva descuentos. --}}
+                        El <strong>total de ingresos</strong> es lo que cuesta la planilla{{ $q25 ? '.' : '; lo que se entrega a terceros ya está dentro de los descuentos.' }}
                         @unless ($aguinaldo)
                             Mientras escribís, ISSS, AFP y renta quedan
                             como estaban: se recalculan al generar, y antes de confirmar ves el total que queda.
@@ -284,7 +348,7 @@
                 @endif
 
                 @if ($reparos !== [])
-                    <div class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                    <div class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="alert">
                         <p class="font-medium">Antes de confirmar hay que resolver:</p>
                         @include('planilla.partials.avisos-por-persona', ['lista' => $reparos])
                     </div>
@@ -302,9 +366,9 @@
                      dos maquetaciones, y enviaría cada dato dos veces—. --}}
                 <div class="hidden rounded-t-lg border border-b-0 border-gray-200 bg-gray-50 px-4 py-2 lg:grid lg:grid-cols-12 lg:gap-3">
                     <p class="col-span-3 text-xs font-medium uppercase tracking-wide text-gray-500">Persona</p>
-                    <p class="col-span-2 text-xs font-medium uppercase tracking-wide text-gray-500">{{ $vacaciones ? '' : ($aguinaldo ? 'Aguinaldo' : 'Pago del período') }}</p>
+                    <p class="col-span-2 text-xs font-medium uppercase tracking-wide text-gray-500">{{ $vacaciones ? '' : ($aguinaldo ? Planilla::CLASES[$planilla->clase] : 'Pago del período') }}</p>
                     <p class="col-span-2 text-right text-xs font-medium uppercase tracking-wide text-gray-500">{{ $extras }}</p>
-                    <p class="col-span-2 text-right text-xs font-medium uppercase tracking-wide text-gray-500">Descuentos</p>
+                    <p class="col-span-2 text-right text-xs font-medium uppercase tracking-wide text-gray-500">{{ $q25 ? '' : 'Descuentos' }}</p>
                     <p class="col-span-3 text-right text-xs font-medium uppercase tracking-wide text-gray-500">Total a pagar</p>
                 </div>
 
@@ -344,23 +408,27 @@
                                     <input type="hidden" :name="'lineas['+i+'][salario]'" :value="l.salario">
                                 </div>
                             @elseif ($aguinaldo)
-                                {{-- Aguinaldo: un solo campo, SIN name. Escribe en el importe del ingreso
-                                     «Aguinaldo 2026» (escondido en el detalle), que es lo que se envía:
-                                     un solo juego de campos. El salario viaja en cero (el servidor lo
-                                     fuerza igual): sumarlo pagaría sueldo más aguinaldo. --}}
+                                {{-- Aguinaldo o Quincena 25: un solo campo, SIN name. Escribe en el importe
+                                     del ingreso «Aguinaldo 2026» (escondido en el detalle), que es lo que
+                                     se envía: un solo juego de campos. El salario viaja en cero (el
+                                     servidor lo fuerza igual): sumarlo pagaría sueldo más aguinaldo. --}}
                                 <div class="mt-3 lg:col-span-2 lg:mt-0">
                                     <input type="hidden" :name="'lineas['+i+'][salario]'" value="0.00">
-                                    <label :for="'aguinaldo-'+i" class="block text-sm font-medium text-gray-700 lg:sr-only">Aguinaldo</label>
+                                    <label :for="'aguinaldo-'+i" class="block text-sm font-medium text-gray-700 lg:sr-only">{{ Planilla::CLASES[$planilla->clase] }}</label>
                                     <input :id="'aguinaldo-'+i" type="text" inputmode="decimal"
                                            :value="montoAguinaldo(l)"
                                            @input="ponerAguinaldo(l, $event.target.value)"
                                            @blur="ponerAguinaldo(l, fmt($event.target.value))"
+                                           :aria-describedby="fuera[l.planilla_empleado_id] ? 'fuera-'+i : null"
                                            placeholder="0.00" class="{{ $importe }} min-h-11">
                                     <p class="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500" x-show="deLey[l.planilla_empleado_id]" x-cloak>
                                         <span x-text="'de ley ' + deLey[l.planilla_empleado_id]"></span>
                                         <span x-show="fmt(montoAguinaldo(l)) !== deLey[l.planilla_empleado_id]"
                                               class="rounded-full border border-amber-300 px-2 py-0.5 text-[0.65rem] font-medium text-amber-800">cambiado</span>
                                     </p>
+                                    {{-- Antes de guardar, no recién en el error de arriba. --}}
+                                    <p :id="'fuera-'+i" class="mt-1 text-xs text-amber-700" x-show="fuera[l.planilla_empleado_id]" x-cloak
+                                       x-text="fuera[l.planilla_empleado_id]"></p>
                                 </div>
                             @else
                             <div class="mt-3 lg:col-span-2 lg:mt-0">
@@ -386,10 +454,13 @@
                             </div>
                             @endif
 
-                            {{-- ── Descuentos ── --}}
+                            {{-- ── Descuentos ── (en la Quincena 25, solo si quedó uno de antes; la celda
+                                 queda igual para que las columnas no se corran) --}}
                             <div class="mt-1 flex items-baseline justify-between gap-2 lg:col-span-2 lg:mt-0 lg:block lg:text-right">
-                                <span class="text-sm font-medium text-gray-700 lg:hidden">Descuentos</span>
+                                <span class="text-sm font-medium text-gray-700 lg:hidden"
+                                      @if ($q25) x-show="descuentos(l) > 0" x-cloak @endif>Descuentos</span>
                                 <span class="text-sm tabular-nums"
+                                      @if ($q25) x-show="descuentos(l) > 0" x-cloak @endif
                                       :class="descuentos(l) > 0 ? 'text-gray-900' : 'text-gray-300'"
                                       x-text="descuentos(l) > 0 ? m(descuentos(l)) : '—'"></span>
                             </div>
@@ -477,9 +548,12 @@
 
                                 {{-- ── Extras y descuentos ── --}}
                                 <div class="mt-4">
-                                    <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                                        {{ $aguinaldo ? 'Descuentos' : 'Extras y descuentos' }} {{ $deEsto }}
-                                    </p>
+                                    {{-- La Quincena 25 no lleva extras ni descuentos: su monto va en la fila. --}}
+                                    @unless ($q25)
+                                        <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                            {{ $aguinaldo ? 'Descuentos' : 'Extras y descuentos' }} {{ $deEsto }}
+                                        </p>
+                                    @endunless
                                     @unless ($aguinaldo)
                                         <p class="mt-1 text-xs text-gray-500">
                                             Los extras empiezan vacíos cada vez, a propósito: uno que se copiara solo
@@ -489,8 +563,9 @@
                                     @endunless
 
                                     <template x-for="(x, j) in l.conceptos" :key="j">
-                                        {{-- En el aguinaldo su ingreso va escondido, pero se envía: es el monto
-                                             del campo «Aguinaldo» de la fila. Un segundo ingreso sí se ve, para quitarlo. --}}
+                                        {{-- En el aguinaldo y la Quincena 25 su ingreso va escondido, pero se envía:
+                                             es el monto del campo de la fila. Un segundo ingreso sí se ve, para
+                                             quitarlo, y en la Quincena 25 un descuento que quedó de antes también. --}}
                                         <div class="mt-2 rounded-md border bg-white p-2"
                                              @if ($aguinaldo) x-show="j !== aguinaldoDe(l)" @endif
                                              :class="x.tipo === 'ingreso' ? 'border-emerald-200' : 'border-rose-200'">
@@ -600,8 +675,10 @@
                                         </div>
                                     </template>
 
+                                    {{-- En el aguinaldo va un solo monto: si la empresa da más, se sube ese.
+                                         La Quincena 25 se paga entera: la ley no deja descontarle nada. --}}
+                                    @unless ($q25)
                                     <div class="mt-2 flex flex-wrap gap-2">
-                                        {{-- En el aguinaldo va un solo monto: si la empresa da más, se sube ese. --}}
                                         @unless ($aguinaldo)
                                             <button type="button" @click="addConcepto(i, 'ingreso')" class="{{ $boton }} border-emerald-300 text-emerald-800 hover:bg-emerald-50">
                                                 Agregar extra
@@ -611,14 +688,16 @@
                                             Agregar descuento
                                         </button>
                                     </div>
+                                    @endunless
                                 </div>
 
                                 {{-- ── Nota y quitar ── --}}
                                 <div class="mt-4 flex flex-wrap items-end justify-between gap-3">
-                                    <div class="min-w-0 flex-1 sm:max-w-md">
+                                    {{-- En el celular ocupa su renglón y el botón va debajo: con flex-1 se achicaba al lado. --}}
+                                    <div class="min-w-0 w-full sm:w-auto sm:flex-1 sm:max-w-md">
                                         <label :for="'nota-'+i" class="block text-xs text-gray-500">Nota {{ $deEsto }} (opcional)</label>
                                         <input :id="'nota-'+i" type="text" :name="'lineas['+i+'][observaciones]'" x-model="l.observaciones"
-                                               maxlength="500" class="{{ $campo }} text-xs">
+                                               maxlength="500" class="{{ $campo }} min-h-11 text-xs">
                                     </div>
                                     <button type="button" @click="quitar(i)" class="{{ $boton }} text-gray-600"
                                             :aria-label="'Quitar a ' + l.nombre + ' ' + @js($deEsto)">
@@ -674,7 +753,7 @@
 
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     @if ($aguinaldo)
-                        <p class="text-xs text-gray-500">En el aguinaldo el sistema no descuenta ISSS, AFP ni renta.</p>
+                        <p class="text-xs text-gray-500">{{ $q25 ? 'La Quincena 25 se paga entera: sin ISSS, AFP, renta ni ningún otro descuento.' : 'En el aguinaldo el sistema no descuenta ISSS, AFP ni renta.' }}</p>
                         {{-- «Guardar sin generar» envía el formulario (no es un enlace): lo que después se
                              imprime ya está guardado. Va primero, así Enter en un campo guarda y no genera. --}}
                         <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
@@ -682,7 +761,7 @@
                                 Guardar sin generar
                             </button>
                             <button type="submit" class="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700 sm:w-auto">
-                                Generar el aguinaldo
+                                {{ $q25 ? 'Generar la Quincena 25' : 'Generar el aguinaldo' }}
                             </button>
                         </div>
                     @else
