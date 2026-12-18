@@ -3,6 +3,8 @@
 namespace App\Services\Dte;
 
 use App\Enums\Cobros\EstadoPagoCobro;
+use App\Enums\Cobros\EstadoVinculacionAlbaran;
+use App\Enums\Cobros\TipoEventoCobro;
 use App\Enums\EstadoDte;
 use App\Enums\TipoDte;
 use App\Enums\TipoImpuesto;
@@ -11,15 +13,22 @@ use App\Exceptions\Dte\OrdenCompraRequeridaException;
 use App\Models\Cobros\CobroDocumento;
 use App\Models\Dte;
 use App\Models\DteLinea;
+use App\Models\PpqAlbaran;
+use App\Models\PpqItem;
 use App\Models\PpqLote;
 use App\Models\User;
+use App\Observers\DteObserver;
+use App\Services\Cobros\DevolucionesAlbaran;
+use App\Services\Cobros\VinculadorAlbaranes;
 use App\Services\Ppq\NcPosterioresLotePpq;
+use App\Services\Rutas\FacturarPedido;
 use App\Support\Dinero;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Models\Activity;
+use Throwable;
 
 /**
  * REFACTURAR un CCF de un mes anterior que el cliente no pudo registrar.
@@ -35,7 +44,7 @@ use Spatie\Activitylog\Models\Activity;
  *   · REFACTURADO, en X: {ccf_nuevo_id, nc_id, motivo};
  *   · REFACTURA, en Y: {ccf_id};
  *   · ANULA, en Z: {ccf_id, ccf_nuevo_id};
- *   · COMPLETADA, en X: {albaran_id}, cuando su albarán de Cobros pasó a Y.
+ *   · COMPLETADA, en X: {albaran_id, ccf_nuevo_id, nc_id}, cuando su albarán de Cobros pasó a Y.
  * Esa bitácora ES ESTADO OPERATIVO y no se depura: sin ANULA, Z entraría sola a un PPQ.
  *
  * Los candados que cuidan la relación después de prepararla:
@@ -298,25 +307,245 @@ class Refacturacion
         return array_filter(array_map(fn (string $n) => Dinero::redondear($n), $netos), fn (string $n) => Dinero::comparar($n, '0') > 0);
     }
 
-    // ─────────────────────────── Completar (parte 2) ───────────────────────────
+    // ─────────────────────────── Completar ───────────────────────────
 
     /**
-     * Pasa el albarán de Cobros de X a Y cuando Hacienda ya aceptó a Y y a Z. Devuelve null si
-     * quedó completa, o el motivo por el que todavía no.
+     * Pasa el albarán de entrega (AC01) de X a Y cuando Hacienda ya aceptó a los dos, Y y Z.
+     * Devuelve null si quedó completa (o ya lo estaba), o el motivo por el que todavía no; en
+     * ese caso no movió nada y la ficha de X ofrece reintentarlo.
      *
-     * Lo completa la parte 2 del encargo: hoy no mueve nada.
+     * Es una excepción, a propósito, a que el albarán de un CCF presentado no se mueve
+     * ({@see VinculadorAlbaranes::albaranMovible()}): X puede estar presentado desde su mes,
+     * pero ya no vale nada (la nota lo dejó en $0.00), no tiene pagos ni pagos en revisión, ni
+     * devoluciones AC04. Y en cambio tiene que estar libre: sin presentar, sin pagos y sin otro
+     * albarán.
+     *
+     * El AC01 sale del vínculo de Cobros de X o, si no lo tiene, del único renglón de X en un
+     * PPQ. Se suelta de X con los mismos campos que la liberación de un CCF invalidado y se
+     * vincula a Y a mano ({@see VinculadorAlbaranes::vincularAMano()}), en nombre de quien
+     * refacturó, con todos sus controles. Si X no tenía AC01, queda completa igual: Y lo toma
+     * por su orden de compra en la sincronización, o a mano en «Elegir albarán». Al final, los
+     * envíos del pedido que estaban en X pasan a Y.
      */
     public function completar(Dte $ccf, ?User $usuario = null): ?string
     {
-        return 'El paso del albarán al CCF nuevo todavía no está disponible: pasalo a mano en Cobros.';
+        try {
+            $resultado = DB::transaction(fn () => $this->pasarAlbaran($ccf, $usuario));
+        } catch (ValidationException $e) {
+            // La vinculación a mano de Y no aceptó el albarán: la transacción deshizo lo de X.
+            return 'No se pudo pasar el albarán al CCF nuevo: '.implode(' ', collect($e->errors())->flatten()->all());
+        }
+
+        if (! is_array($resultado)) {
+            return $resultado;
+        }
+
+        // Lo que llegó de la fábrica para X ya está facturado en Y. Si falla, no deshace el paso
+        // del albarán: se reporta, y los envíos siguen facturados en X, a la vista.
+        try {
+            DB::transaction(fn () => FacturarPedido::pasarAlCcfQueCorrige($resultado['x'], $resultado['y'], 'refacturación', $resultado['quien']));
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return null;
     }
 
     /**
-     * Al quedar aceptado un documento: si es la Y o la Z de una refacturación, la completa.
-     *
-     * Lo completa la parte 2 del encargo (lo llama DteObserver al quedar aceptado).
+     * Al quedar aceptado un documento: si es la Y o la Z de una refacturación, intenta
+     * completarla. Lo llama {@see DteObserver} después del alta en Cobros, para que Y ya tenga
+     * su documento de cobro. Si todavía falta algo, no hace nada: la ficha de X dice qué.
      */
-    public function alAceptarse(Dte $dte): void {}
+    public function alAceptarse(Dte $dte): void
+    {
+        if (! in_array($dte->getAttribute('tipo_dte'), [TipoDte::CreditoFiscal, TipoDte::NotaCredito], true)) {
+            return;
+        }
+
+        $anotacion = $this->anotaciones($dte, [self::REFACTURA, self::ANULA])->last();
+        $x = $anotacion !== null ? Dte::find((int) ($anotacion->properties['ccf_id'] ?? 0)) : null;
+        if ($x !== null) {
+            $this->completar($x);
+        }
+    }
+
+    /**
+     * El paso en sí, dentro de la transacción de {@see completar()}.
+     *
+     * @return array{x: Dte, y: Dte, quien: ?User}|string|null lo hecho; el motivo; null si ya estaba completa
+     *
+     * @throws ValidationException si {@see VinculadorAlbaranes::vincularAMano()} no acepta el albarán
+     */
+    private function pasarAlbaran(Dte $ccf, ?User $usuario): array|string|null
+    {
+        // El candado de X pone en fila los dos avisos de aceptación (Y y Z) y el botón.
+        $x = Dte::whereKey($ccf->id)->lockForUpdate()->first();
+        $refacturacion = $x !== null ? $this->deDocumento($x) : null;
+        if ($refacturacion === null || $refacturacion['rol'] !== 'refacturado') {
+            return 'Este CCF no se está refacturando.';
+        }
+        if ($refacturacion['completada']) {
+            return null;
+        }
+
+        $y = $refacturacion['ccf_nuevo'];
+        $z = $refacturacion['nc'];
+        if ($motivo = $this->motivoParaNoCompletar($x, $y, $z)) {
+            return $motivo;
+        }
+
+        $docs = CobroDocumento::whereIn('dte_id', [$x->id, $y->id])->where('tipo_dte', TipoDte::CreditoFiscal->value)
+            ->orderBy('id')->lockForUpdate()->get();
+        $docX = $docs->firstWhere('dte_id', $x->id);
+        $docY = $docs->firstWhere('dte_id', $y->id);
+
+        $albaran = $this->albaranDe($x, $docX);
+        if (is_string($albaran)) {
+            return $albaran;
+        }
+        $quien = $usuario ?? $this->quienRefacturo($x);
+
+        if ($albaran !== null) {
+            if ($motivo = $this->motivoParaNoPasar($x, $y, $docX, $docY, $albaran)) {
+                return $motivo;
+            }
+            if ($quien === null) {
+                return 'No se sabe quién refacturó este CCF: tocá «Pasar el albarán al CCF nuevo» para hacerlo vos.';
+            }
+            /** @var CobroDocumento $docY */
+            if ($docX !== null && (int) $docX->ppq_albaran_id === (int) $albaran->id) {
+                $this->soltar($docX, $albaran, $y, $z, $quien);
+            }
+            if ((int) $docY->ppq_albaran_id !== (int) $albaran->id) {
+                app(VinculadorAlbaranes::class)->vincularAMano($docY, $albaran, $quien,
+                    'Refactura del CCF '.$x->correlativoCorto().' (NC '.$z->correlativoCorto().').');
+            }
+        }
+
+        $this->anotar($x, self::COMPLETADA, ['albaran_id' => $albaran?->id, 'ccf_nuevo_id' => $y->id, 'nc_id' => $z->id], $quien);
+
+        return ['x' => $x, 'y' => $y, 'quien' => $quien];
+    }
+
+    /** Lo que tiene que pasar en Hacienda antes de mover el albarán. */
+    private function motivoParaNoCompletar(Dte $x, ?Dte $y, ?Dte $z): ?string
+    {
+        if ($y === null || $z === null || $y->trashed() || $z->trashed()) {
+            return 'Se borró el CCF nuevo o la nota de crédito: volvé a tocar «Refacturar».';
+        }
+        foreach ([$y, $z] as $doc) {
+            if ($doc->tieneEventoInvalidacion() || ! $doc->sigueFacturado()) {
+                return 'El '.$this->nombre($doc).' ya no vale ante Hacienda (rechazado o invalidado): volvé a tocar «Refacturar».';
+            }
+        }
+        $faltan = array_values(array_filter([$y, $z], fn (Dte $doc) => ! $doc->aceptadoRealmentePorMh()));
+        if ($faltan !== []) {
+            return 'Falta que Hacienda acepte '.implode(' y ', array_map(fn (Dte $doc) => 'el '.$this->nombre($doc), $faltan))
+                .'. Cuando los acepte, el albarán pasa solo al CCF nuevo.';
+        }
+        if (Dinero::comparar($this->saldos->saldo($x), '0') !== 0) {
+            return 'La '.$this->nombre($z).' todavía no deja al '.$this->nombre($x).' en $0.00: revisá sus notas de crédito.';
+        }
+
+        return null;
+    }
+
+    /**
+     * El AC01 de X: el de su documento de Cobros o, si no tiene, el único que guardó su renglón
+     * en un PPQ. null si no tiene; el motivo (texto) si hay más de uno o no es de entrega.
+     */
+    private function albaranDe(Dte $x, ?CobroDocumento $docX): PpqAlbaran|string|null
+    {
+        $id = $docX?->ppq_albaran_id;
+        if ($id === null) {
+            $ids = PpqItem::whereHas('lote')->where('tipo_dte', TipoDte::CreditoFiscal->value)->where('dte_id', $x->id)
+                ->whereNotNull('ppq_albaran_id')->distinct()->pluck('ppq_albaran_id');
+            if ($ids->count() > 1) {
+                return 'El '.$this->nombre($x).' tiene '.$ids->count().' albaranes distintos en sus PPQ: elegí a mano en Cobros cuál va con el CCF nuevo.';
+            }
+            $id = $ids->first();
+        }
+        if ($id === null) {
+            return null;
+        }
+
+        $albaran = PpqAlbaran::whereKey($id)->lockForUpdate()->first();
+        if ($albaran === null || ! $albaran->esDeEntrega()) {
+            return 'El albarán del '.$this->nombre($x).' no es de entrega (AC01): pasalo a mano en Cobros.';
+        }
+
+        return $albaran;
+    }
+
+    /** Lo que en Cobros impide mover el AC01 de X a Y, o null si se puede. */
+    private function motivoParaNoPasar(Dte $x, Dte $y, ?CobroDocumento $docX, ?CobroDocumento $docY, PpqAlbaran $albaran): ?string
+    {
+        if ($docX !== null) {
+            $saldados = CobroDocumento::idsSaldadosConNcEntre(CobroDocumento::whereKey($docX->id));
+            if (! in_array((int) $docX->id, $saldados, true) || $docX->tienePagosEnRevision()) {
+                return 'El '.$this->nombre($x).' tiene pagos o pagos en revisión en Cobros: su albarán no se mueve. Resolvelo en Cobros.';
+            }
+            if (app(DevolucionesAlbaran::class)->vinculadas($docX)->isNotEmpty()) {
+                return 'El '.$this->nombre($x).' tiene devoluciones (AC04) vinculadas: pasá el albarán a mano en Cobros.';
+            }
+        }
+        if ($docY === null) {
+            return 'El '.$this->nombre($y).' todavía no está en Cobros: cuando entre, tocá «Pasar el albarán al CCF nuevo».';
+        }
+        if (! app(VinculadorAlbaranes::class)->albaranMovible($docY)) {
+            return 'El '.$this->nombre($y).' ya está en una solicitud o tiene pagos en Cobros: su albarán no se cambia desde acá.';
+        }
+        if ($docY->ppq_albaran_id !== null && (int) $docY->ppq_albaran_id !== (int) $albaran->id) {
+            return 'El '.$this->nombre($y).' ya tiene otro albarán en Cobros: revisá cuál es el correcto.';
+        }
+        $tercero = CobroDocumento::where('ppq_albaran_id', $albaran->id)->whereKeyNot(array_filter([$docX?->id, $docY->id]))->first();
+        if ($tercero !== null) {
+            return 'El albarán '.$albaran->numero_albaran.' ya está vinculado a '.$tercero->correlativoCorto().' en Cobros: revisalo a mano.';
+        }
+
+        return null;
+    }
+
+    /** Suelta el AC01 de X, con los mismos campos que la liberación de un CCF invalidado, y deja rastro. */
+    private function soltar(CobroDocumento $docX, PpqAlbaran $albaran, Dte $y, Dte $z, User $quien): void
+    {
+        $docX->forceFill([
+            'ppq_albaran_id' => null,
+            'vinculacion_estado' => EstadoVinculacionAlbaran::SinAlbaran->value,
+            'vinculacion_motivo' => 'Albarán pasado al CCF '.$y->correlativoCorto().': se refacturó con la NC '.$z->correlativoCorto().'.',
+            'vinculado_en' => now(),
+        ])->save();
+
+        $docX->eventos()->create([
+            'tipo' => TipoEventoCobro::Vinculacion->value,
+            'origen' => 'manual',
+            'fecha' => today()->toDateString(),
+            'detalle' => 'Albarán '.$albaran->numero_albaran.' → ninguno: pasó al CCF '.$y->correlativoCorto()
+                .', que refactura a este (NC '.$z->correlativoCorto().').',
+            'user_id' => $quien->id,
+            'datos' => [
+                'albaran_anterior_id' => $albaran->id,
+                'albaran_anterior' => $albaran->numero_albaran,
+                'albaran_id' => null,
+                'ccf_nuevo_id' => $y->id,
+                'nc_id' => $z->id,
+            ],
+        ]);
+
+        activity('cobros_vinculacion')->performedOn($docX)->causedBy($quien)
+            ->withProperties(['albaran_id' => $albaran->id, 'ccf_nuevo_id' => $y->id, 'nc_id' => $z->id])
+            ->log('pasó el albarán al CCF que refactura este CCF');
+    }
+
+    /** Quien tocó «Refacturar»: en su nombre se vincula el albarán cuando lo pasa la aceptación. */
+    private function quienRefacturo(Dte $x): ?User
+    {
+        $causante = Activity::query()->where('log_name', CopiaDeAceptadoTardio::BITACORA)
+            ->where('description', self::REFACTURADO)->where('subject_type', $x->getMorphClass())->where('subject_id', $x->id)
+            ->orderByDesc('id')->value('causer_id');
+
+        return $causante !== null ? User::find($causante) : null;
+    }
 
     // ─────────────────────────── Candados ───────────────────────────
 
@@ -377,8 +606,9 @@ class Refacturacion
     /**
      * Lo que la ficha necesita saber de este documento: qué papel tiene en una refacturación
      * (`rol`: 'refacturado' si es X, 'refactura' si es Y, 'anula' si es Z) y los otros dos.
-     * `completada` y `motivo` solo se saben desde X. Una consulta a la bitácora; otra para los
-     * documentos, solo si hay algo.
+     * `completada` y `motivo` solo se saben desde X; `completada` es de ESTE par (Y y Z): si se
+     * refacturó otra vez porque el primer par se cayó, la anterior no cuenta. Una consulta a la
+     * bitácora; otra para los documentos, solo si hay algo.
      *
      * @return array{rol: string, ccf: ?Dte, ccf_nuevo: ?Dte, nc: ?Dte, completada: bool, motivo: ?string}|null
      */
@@ -401,7 +631,9 @@ class Refacturacion
 
         return match ($ultima->description) {
             self::REFACTURADO => ['rol' => 'refacturado', 'ccf' => $dte, 'ccf_nuevo' => $doc('ccf_nuevo_id'), 'nc' => $doc('nc_id'),
-                'completada' => $anotaciones->contains('description', self::COMPLETADA), 'motivo' => $datos['motivo'] ?? null],
+                'completada' => $anotaciones->contains(fn (Activity $a) => $a->description === self::COMPLETADA
+                    && (int) ($a->properties['ccf_nuevo_id'] ?? 0) === (int) ($datos['ccf_nuevo_id'] ?? 0)),
+                'motivo' => $datos['motivo'] ?? null],
             self::REFACTURA => ['rol' => 'refactura', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $dte, 'nc' => null, 'completada' => false, 'motivo' => null],
             default => ['rol' => 'anula', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $doc('ccf_nuevo_id'), 'nc' => $dte, 'completada' => false, 'motivo' => null],
         };
@@ -413,10 +645,32 @@ class Refacturacion
         return $this->sujetos(self::ANULA);
     }
 
-    /** Subconsulta: ids de los CCF refacturados cuyo albarán ya pasó al CCF nuevo. */
+    /**
+     * Subconsulta: ids de los CCF refacturados cuyo albarán ya pasó al CCF nuevo. Para
+     * `whereNotIn('dte_id', …)`; si la columna admite NULL, junto a `whereNull`, porque un NULL
+     * fuera del NOT IN también se descarta.
+     */
     public function ccfRefacturados(): Builder
     {
         return $this->sujetos(self::COMPLETADA);
+    }
+
+    /**
+     * Si este CCF ya se refacturó del todo (su albarán pasó al CCF nuevo), el nombre del CCF
+     * nuevo para decírselo a la persona («CCF 12»); null si no. Una consulta a la bitácora.
+     */
+    public function refacturadoEn(?int $ccfId): ?string
+    {
+        $completada = $ccfId === null ? null : Activity::query()
+            ->where('log_name', CopiaDeAceptadoTardio::BITACORA)->where('description', self::COMPLETADA)
+            ->where('subject_type', (new Dte)->getMorphClass())->where('subject_id', $ccfId)
+            ->orderByDesc('id')->first(['id', 'properties']);
+        if ($completada === null) {
+            return null;
+        }
+        $nuevo = Dte::withTrashed()->find((int) ($completada->properties['ccf_nuevo_id'] ?? 0));
+
+        return $nuevo !== null ? $this->nombre($nuevo) : 'CCF nuevo';
     }
 
     /**
@@ -546,7 +800,7 @@ class Refacturacion
             && (string) $y->numero_orden_compra === (string) $x->numero_orden_compra;
     }
 
-    private function anotar(Dte $dte, string $descripcion, array $datos, User $usuario): void
+    private function anotar(Dte $dte, string $descripcion, array $datos, ?User $usuario): void
     {
         activity(CopiaDeAceptadoTardio::BITACORA)->performedOn($dte)->causedBy($usuario)->withProperties($datos)->log($descripcion);
     }

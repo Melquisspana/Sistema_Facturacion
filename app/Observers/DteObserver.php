@@ -12,6 +12,7 @@ use App\Models\Dte;
 use App\Models\DteEnvio;
 use App\Services\Cobros\AltaCobrosService;
 use App\Services\Dte\EnvioDteCorreoService;
+use App\Services\Dte\Refacturacion;
 use App\Services\Ppq\NcPosterioresLotePpq;
 use App\Support\Dinero;
 use Illuminate\Support\Facades\DB;
@@ -140,7 +141,8 @@ class DteObserver
 
     /**
      * Lo que cuelga de que Hacienda ACEPTE el documento: el alta en Seguimiento de cobros,
-     * las notas de crédito en los lotes de su CCF y el correo automático al cliente.
+     * las notas de crédito en los lotes de su CCF, el paso del albarán de una refacturación
+     * ({@see Refacturacion::alAceptarse()}) y el correo automático al cliente.
      *
      * Ocurre cuando el estado pasa a Aceptado. Lo llama además la transmisión cuando una
      * consulta le completa el sello a un documento que figuraba aceptado sin él: recién
@@ -179,6 +181,16 @@ class DteObserver
                 }
             });
         }
+        // Refacturación: con el CCF nuevo y su nota ya aceptados, el albarán del CCF viejo pasa
+        // al nuevo. Va DESPUÉS del alta en Cobros, para que el nuevo ya tenga su documento de
+        // cobro; si falla, la aceptación queda y la ficha del CCF viejo ofrece reintentarlo.
+        DB::afterCommit(function () use ($dte) {
+            try {
+                app(Refacturacion::class)->alAceptarse($dte);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        });
         if (! Ajustes::bool('correo.auto_envio', false)) {
             return;
         }

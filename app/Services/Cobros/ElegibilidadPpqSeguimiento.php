@@ -10,6 +10,7 @@ use App\Enums\EstadoDte;
 use App\Models\Cobros\CobroDocumento;
 use App\Models\Cobros\CobroEvento;
 use App\Models\PpqItem;
+use App\Services\Dte\Refacturacion;
 use App\Support\EjercicioControl;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -152,7 +153,10 @@ class ElegibilidadPpqSeguimiento
         $listos = $this->listos(CobroDocumento::whereKey($ids->all()));
         $docs = CobroDocumento::whereKey($listos->keys()->all())->with(['albaran', 'dte.clienteSucursal'])->get();
         $albaranes = $docs->pluck('ppq_albaran_id')->unique();
+        // El renglón de un CCF refacturado en su PPQ viejo no es un duplicado: su albarán pasó
+        // al CCF nuevo, que lo lleva en el próximo PPQ.
         $items = PpqItem::whereHas('lote')->whereIn('ppq_albaran_id', $albaranes)
+            ->where(fn ($q) => $q->whereNull('dte_id')->orWhereNotIn('dte_id', app(Refacturacion::class)->ccfRefacturados()))
             ->orderBy('id')->get()->groupBy('ppq_albaran_id');
         $otros = CobroDocumento::whereIn('ppq_albaran_id', $albaranes)
             ->where(fn ($q) => $q->where('pago_estado', EstadoPagoCobro::Pagado->value)
