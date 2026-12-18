@@ -8,6 +8,7 @@ use App\Enums\TipoDte;
 use App\Models\Dte;
 use App\Models\User;
 use App\Services\Dte\DteInvalidacionService;
+use App\Services\Dte\Refacturacion;
 
 class DtePolicy
 {
@@ -50,6 +51,22 @@ class DtePolicy
             && $dte->tipo_dte === TipoDte::CreditoFiscal
             && $dte->estado === EstadoDte::Aceptado
             && $dte->aceptadoRealmentePorMh();
+    }
+
+    /**
+     * Refacturar un CCF de un mes anterior que el cliente no pudo registrar ({@see Refacturacion}):
+     * deja en borrador la NC que lo anula y el CCF nuevo, y cuando Hacienda los acepta pasa su
+     * albarán de Cobros al CCF nuevo. Por eso pide
+     * `dte.gestionar` Y `ppq.gestionar`, el mismo permiso de vincular un albarán a mano. El CCF
+     * tiene que estar aceptado de verdad por Hacienda y sin invalidación.
+     */
+    public function refacturar(User $user, Dte $dte): bool
+    {
+        return $user->can('dte.gestionar')
+            && $user->can('ppq.gestionar')
+            && $dte->getAttribute('tipo_dte') === TipoDte::CreditoFiscal
+            && $dte->aceptadoRealmentePorMh()
+            && ! $dte->tieneEventoInvalidacion();
     }
 
     /**

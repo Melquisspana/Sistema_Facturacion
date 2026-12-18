@@ -210,6 +210,11 @@ class DteBorradorService
             throw ValidationException::withMessages(['duplicar' => $motivo]);
         }
 
+        // Un CCF ya refacturado tiene su CCF nuevo: otra copia sería la venta otra vez.
+        if ($motivo = app(Refacturacion::class)->motivoParaNoDuplicar($original)) {
+            throw ValidationException::withMessages(['duplicar' => $motivo]);
+        }
+
         return DB::transaction(function () use ($original, $usuario) {
             $nuevo = $this->crearBorrador([
                 'tipo_dte' => TipoDte::CreditoFiscal,

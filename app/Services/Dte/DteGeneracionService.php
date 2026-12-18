@@ -328,6 +328,11 @@ class DteGeneracionService
             throw new GeneracionException($motivo);
         }
 
+        // La nota que anula un CCF refacturado, o su CCF nuevo, editados después: ya no cuadran.
+        if ($motivo = app(Refacturacion::class)->motivoParaNoEmitir($dte)) {
+            throw new GeneracionException($motivo);
+        }
+
         if ($dte->lineas()->count() === 0) {
             throw new GeneracionException('No se puede generar un documento sin líneas.');
         }
