@@ -507,7 +507,11 @@ cada copia, y quién resolvió cada conflicto, se guarda en `activity_log` con
 `log_name = 'dte_copia'`; no hay columna para eso. Borrar esas filas quita el freno o vuelve
 a frenar lo ya resuelto. Hoy no existe ninguna depuración de `activity_log`; si se agrega
 una (por ejemplo `activitylog:clean`), tiene que excluir ese nombre. Las copias hechas antes
-de este cambio no tienen esa anotación y no quedan protegidas.
+de este cambio no tienen esa anotación y no quedan protegidas. En la misma bitácora quedan
+las cuatro anotaciones de una refacturación (`App\Services\Dte\Refacturacion`): «Se
+refacturó…» en el CCF viejo, «Refactura otro CCF.» en el nuevo, «Anula un CCF que se
+refacturó.» en la nota de crédito y «Refacturación completa…» cuando el albarán pasó.
+Borrarlas suelta los candados de esa nota y de ese CCF nuevo.
 
 **Bitácora de envíos (`dte_envio`): también es estado operativo y no se depura.** Cada envío
 de un documento a recepción queda anotado en `activity_log` con `log_name = 'dte_envio'`

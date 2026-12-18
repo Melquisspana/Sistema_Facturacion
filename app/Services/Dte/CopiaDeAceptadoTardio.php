@@ -26,6 +26,8 @@ use Spatie\Activitylog\Models\Activity;
  * ║ LA BITÁCORA `dte_copia` ES ESTADO OPERATIVO: NO SE DEPURA.                       ║
  * ║ Si se borra «se creó como copia…», el freno desaparece y la copia se puede       ║
  * ║ emitir. Si se borra «Es otra venta…», vuelve a frenarse una que ya se resolvió.  ║
+ * ║ Ahí viven también las anotaciones de una refacturación ({@see Refacturacion}):   ║
+ * ║ sin ellas, la NC que anula un CCF refacturado entraría sola a un PPQ.            ║
  * ║ Hoy nada depura `activity_log` (ni tarea programada ni `activitylog:clean`).     ║
  * ║ Quien agregue una limpieza tiene que excluir `log_name = 'dte_copia'`.           ║
  * ║ Ver docs/TRANSMISION_DTE.md, «Aceptación tardía».                                ║
