@@ -315,6 +315,14 @@ Estas reglas estaban repartidas en las revisiones fechadas de septiembre de 2026
 - Esa NC tampoco se agrega a mano desde la búsqueda, ni local ni por Gmail (por número y ejercicio). Una NC con un pago en revisión no entra por ninguna vía hasta decidir ese pago en Cobros. La regla de los CCF no cambia. Regla única: `NcPosterioresLotePpq::motivos()` (desde el 14/12/2026).
 - El pago neto cuenta también cuando la NC y su CCF viajaron como renglones de Gmail, sin el DTE vinculado: se cruzan con sus DTE locales por número y ejercicio (`NcDescontadaEnPagoNeto`). Sin DTE local de la NC no se sabe de qué CCF es y no cuenta. La búsqueda hace la misma pregunta: esa NC sale «No disponible para PPQ», sin el botón para agregarla (desde el 14/12/2026).
 
+### CCF refacturado de un mes anterior (desde el 17/12/2026)
+
+- «Refacturar», en la ficha del CCF viejo, deja el CCF nuevo y la nota de crédito («otro») que deja al viejo en $0.00, o elige los que ya existían. La relación queda en la bitácora `dte_copia`, que no se depura. Regla única: `Refacturacion`.
+- Cuando Hacienda acepta los dos (en cualquier orden), el AC01 del CCF viejo pasa solo al nuevo: se suelta del viejo con los mismos campos que la liberación de un invalidado y se vincula a mano al nuevo, en nombre de quien refacturó, con su evento y su auditoría en los dos. Si el viejo no tenía el AC01 en Cobros, se toma del único renglón suyo en un PPQ. Los envíos del pedido pasan también al nuevo.
+- No se mueve nada si el viejo tiene pagos, pagos en revisión o devoluciones AC04, si el nuevo ya está en una solicitud, tiene pagos u otro albarán, o si el AC01 lo tiene otro documento. La ficha del CCF viejo dice por qué y ofrece «Pasar el albarán al CCF nuevo» para reintentarlo. Es la única excepción a que el albarán de un CCF presentado no se mueve: el viejo ya no vale nada.
+- Después, el CCF viejo no vuelve a pedir albarán: la sincronización no lo recorre, la auditoría responde «Se refacturó en …» y el vínculo a mano lo rechaza. Tampoco le compite al nuevo por la orden de compra, su renglón del PPQ viejo no marca al nuevo como «posible duplicado» y en Rutas no deja el AC01 como vínculo contradictorio.
+- La nota que lo anula no entra sola a ningún PPQ (ni al aceptarse, ni como NC nueva de un lote, ni suelta del cliente), desde que se prepara. Agregarla a mano sigue posible, por si el cliente la pide.
+
 ### Revisión histórica y correo
 
 - Una revisión histórica abierta impide seleccionar el documento y crear la solicitud (lo valida el servidor). Cerrarla exige conclusión y referencia de evidencia. La opción por defecto mantiene el bloqueo; solo «nunca se presentó ni se cobró» habilita solicitudes, y no escribe pagos. Una sincronización posterior no la reabre.
