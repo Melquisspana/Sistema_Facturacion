@@ -16,8 +16,10 @@ use Illuminate\Validation\ValidationException;
  * ({@see Refacturacion}). Aparte de DteController, que ya es muy largo.
  *
  * Los errores vuelven a la ficha con la clave de su campo: `ccf_nuevo` (la elección del CCF
- * nuevo), `nc_existente` (la nota ya hecha), `motivo`, o `refacturar` para lo que es del CCF
- * viejo o de la nota que se arma.
+ * nuevo), `nc_existente` (la nota ya hecha), `motivo_refacturacion`, o `refacturar` para lo
+ * que es del CCF viejo o de la nota que se arma. El motivo no se llama `motivo` porque la
+ * misma ficha tiene otros tres campos con ese nombre (otra nota, invalidación y copia): su
+ * error y lo escrito saldrían también debajo de ellos.
  */
 class RefacturacionController extends Controller
 {
@@ -31,22 +33,22 @@ class RefacturacionController extends Controller
         $datos = $request->validate([
             'ccf_nuevo' => ['required', 'string', 'regex:/^(duplicar|[1-9][0-9]*)$/'],
             'nc_existente' => ['nullable', 'integer', 'min:1'],
-            'motivo' => ['required', 'string', 'min:5', 'max:300'],
+            'motivo_refacturacion' => ['required', 'string', 'min:5', 'max:300'],
         ], [
             'ccf_nuevo.required' => 'Elegí el CCF nuevo: hacerlo ahora o uno de la lista.',
             'ccf_nuevo.regex' => 'Elegí uno de los CCF de la lista, o «Hacer el CCF nuevo ahora».',
             'nc_existente.integer' => 'Elegí la nota de crédito de la lista.',
             'nc_existente.min' => 'Elegí la nota de crédito de la lista.',
-            'motivo.required' => 'Contá por qué se refactura: después nadie lo va a saber.',
-            'motivo.min' => 'El motivo tiene que decir algo: después nadie sabrá por qué se refacturó.',
-            'motivo.max' => 'El motivo admite hasta 300 caracteres.',
+            'motivo_refacturacion.required' => 'Contá por qué se refactura: después nadie lo va a saber.',
+            'motivo_refacturacion.min' => 'El motivo tiene que decir algo: después nadie sabrá por qué se refacturó.',
+            'motivo_refacturacion.max' => 'El motivo admite hasta 300 caracteres.',
         ]);
 
         try {
             $hecho = $refacturacion->preparar(
                 $dte,
                 $datos['ccf_nuevo'] === Refacturacion::DUPLICAR ? Refacturacion::DUPLICAR : (int) $datos['ccf_nuevo'],
-                $datos['motivo'],
+                $datos['motivo_refacturacion'],
                 $request->user(),
                 isset($datos['nc_existente']) ? (int) $datos['nc_existente'] : null,
             );

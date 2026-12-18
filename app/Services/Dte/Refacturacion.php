@@ -380,39 +380,15 @@ class Refacturacion
     {
         // El candado de X pone en fila los dos avisos de aceptación (Y y Z) y el botón.
         $x = Dte::whereKey($ccf->id)->lockForUpdate()->first();
-        $refacturacion = $x !== null ? $this->deDocumento($x) : null;
-        if ($refacturacion === null || $refacturacion['rol'] !== 'refacturado') {
-            return 'Este CCF no se está refacturando.';
+        $paso = $x !== null ? $this->revisar($x, $usuario, bloquear: true) : 'Este CCF no se está refacturando.';
+        if (! is_array($paso)) {
+            return $paso;
         }
-        if ($refacturacion['completada']) {
-            return null;
-        }
-
-        $y = $refacturacion['ccf_nuevo'];
-        $z = $refacturacion['nc'];
-        if ($motivo = $this->motivoParaNoCompletar($x, $y, $z)) {
-            return $motivo;
-        }
-
-        $docs = CobroDocumento::whereIn('dte_id', [$x->id, $y->id])->where('tipo_dte', TipoDte::CreditoFiscal->value)
-            ->orderBy('id')->lockForUpdate()->get();
-        $docX = $docs->firstWhere('dte_id', $x->id);
-        $docY = $docs->firstWhere('dte_id', $y->id);
-
-        $albaran = $this->albaranDe($x, $docX);
-        if (is_string($albaran)) {
-            return $albaran;
-        }
-        $quien = $usuario ?? $this->quienRefacturo($x);
+        ['y' => $y, 'z' => $z, 'docX' => $docX, 'docY' => $docY, 'albaran' => $albaran, 'quien' => $quien] = $paso;
 
         if ($albaran !== null) {
-            if ($motivo = $this->motivoParaNoPasar($x, $y, $docX, $docY, $albaran)) {
-                return $motivo;
-            }
-            if ($quien === null) {
-                return 'No se sabe quién refacturó este CCF: tocá «Pasar el albarán al CCF nuevo» para hacerlo vos.';
-            }
             /** @var CobroDocumento $docY */
+            /** @var User $quien */
             if ($docX !== null && (int) $docX->ppq_albaran_id === (int) $albaran->id) {
                 $this->soltar($docX, $albaran, $y, $z, $quien);
             }
@@ -425,6 +401,67 @@ class Refacturacion
         $this->anotar($x, self::COMPLETADA, ['albaran_id' => $albaran?->id, 'ccf_nuevo_id' => $y->id, 'nc_id' => $z->id], $quien);
 
         return ['x' => $x, 'y' => $y, 'quien' => $quien];
+    }
+
+    /**
+     * Todo lo que se revisa antes de pasar el albarán de X a Y, sin mover nada. Con `bloquear`
+     * (dentro de la transacción de {@see pasarAlbaran()}) pone candado en los documentos de
+     * Cobros y en el albarán; sin él, solo lee, para la ficha ({@see queFalta()}). Devuelve lo
+     * necesario para pasarlo, el motivo por el que no se puede, o null si ya estaba completa.
+     *
+     * @return array{y: Dte, z: Dte, docX: ?CobroDocumento, docY: ?CobroDocumento, albaran: ?PpqAlbaran, quien: ?User}|string|null
+     */
+    private function revisar(Dte $x, ?User $usuario, bool $bloquear): array|string|null
+    {
+        $refacturacion = $this->deDocumento($x);
+        if ($refacturacion === null || $refacturacion['rol'] !== 'refacturado') {
+            return 'Este CCF no se está refacturando.';
+        }
+        if ($refacturacion['completada']) {
+            return null;
+        }
+
+        $y = $refacturacion['ccf_nuevo'];
+        $z = $refacturacion['nc'];
+        if ($motivo = $this->motivoParaNoCompletar($x, $y, $z)) {
+            return $motivo;
+        }
+        /** @var Dte $y */
+        /** @var Dte $z */
+        $docs = CobroDocumento::whereIn('dte_id', [$x->id, $y->id])->where('tipo_dte', TipoDte::CreditoFiscal->value)
+            ->orderBy('id')->when($bloquear, fn (Builder $q) => $q->lockForUpdate())->get();
+        $docX = $docs->firstWhere('dte_id', $x->id);
+        $docY = $docs->firstWhere('dte_id', $y->id);
+
+        $albaran = $this->albaranDe($x, $docX, $bloquear);
+        if (is_string($albaran)) {
+            return $albaran;
+        }
+        $quien = $usuario ?? $this->quienRefacturo($x);
+
+        if ($albaran !== null) {
+            if ($motivo = $this->motivoParaNoPasar($x, $y, $docX, $docY, $albaran)) {
+                return $motivo;
+            }
+            if ($quien === null) {
+                return 'No se sabe quién refacturó este CCF: tocá «Pasar el albarán al CCF nuevo» para hacerlo vos.';
+            }
+        }
+
+        return ['y' => $y, 'z' => $z, 'docX' => $docX, 'docY' => $docY, 'albaran' => $albaran, 'quien' => $quien];
+    }
+
+    /**
+     * Por qué la refacturación de este CCF todavía no está completa, para la ficha: lo mismo
+     * que diría «Pasar el albarán al CCF nuevo», sin mover nada. null si ya está completa.
+     */
+    public function queFalta(Dte $ccf): ?string
+    {
+        $paso = $this->revisar($ccf, null, bloquear: false);
+
+        return is_array($paso)
+            ? 'El albarán todavía no pasó al CCF nuevo: tocá «Pasar el albarán al CCF nuevo».'
+            : $paso;
     }
 
     /** Lo que tiene que pasar en Hacienda antes de mover el albarán. */
@@ -454,7 +491,7 @@ class Refacturacion
      * El AC01 de X: el de su documento de Cobros o, si no tiene, el único que guardó su renglón
      * en un PPQ. null si no tiene; el motivo (texto) si hay más de uno o no es de entrega.
      */
-    private function albaranDe(Dte $x, ?CobroDocumento $docX): PpqAlbaran|string|null
+    private function albaranDe(Dte $x, ?CobroDocumento $docX, bool $bloquear = true): PpqAlbaran|string|null
     {
         $id = $docX?->ppq_albaran_id;
         if ($id === null) {
@@ -469,7 +506,7 @@ class Refacturacion
             return null;
         }
 
-        $albaran = PpqAlbaran::whereKey($id)->lockForUpdate()->first();
+        $albaran = PpqAlbaran::whereKey($id)->when($bloquear, fn (Builder $q) => $q->lockForUpdate())->first();
         if ($albaran === null || ! $albaran->esDeEntrega()) {
             return 'El albarán del '.$this->nombre($x).' no es de entrega (AC01): pasalo a mano en Cobros.';
         }

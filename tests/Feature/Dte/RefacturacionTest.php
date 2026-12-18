@@ -130,7 +130,7 @@ class RefacturacionTest extends TestCase
         return $this->actingAs($quien ?? $this->usuario())->from(route('facturacion.show', $ccf))
             ->post(route('facturacion.refacturar', $ccf), $datos + [
                 'ccf_nuevo' => 'duplicar',
-                'motivo' => 'El cliente no pudo registrar el CCF del mes pasado.',
+                'motivo_refacturacion' => 'El cliente no pudo registrar el CCF del mes pasado.',
             ]);
     }
 
@@ -373,8 +373,8 @@ class RefacturacionTest extends TestCase
     {
         $x = $this->ccfDelMesPasado();
 
-        $this->refacturar($x, ['motivo' => ''])->assertSessionHasErrors('motivo');
-        $this->refacturar($x, ['motivo' => 'mal'])->assertSessionHasErrors('motivo');
+        $this->refacturar($x, ['motivo_refacturacion' => ''])->assertSessionHasErrors('motivo_refacturacion');
+        $this->refacturar($x, ['motivo_refacturacion' => 'mal'])->assertSessionHasErrors('motivo_refacturacion');
 
         $this->assertSame(1, Dte::count());
     }
@@ -924,6 +924,134 @@ class RefacturacionTest extends TestCase
 
         $this->assertSame(['0917', '9131', 'AC01'], [$hoja->getCell('A2')->getValue(), $hoja->getCell('B2')->getValue(), $hoja->getCell('E2')->getValue()]);
         $this->assertNull($hoja->getCell('A3')->getValue());
+    }
+
+    // ─────────── La pantalla: la sección «Refacturar» y los avisos de la ficha ───────────
+
+    public function test_la_seccion_refacturar_sale_solo_con_los_dos_permisos(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $accion = 'action="'.route('facturacion.refacturar', $x).'"';
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee($accion, false)
+            ->assertSee('Anula este CCF con una nota de crédito del mismo monto y lo vuelve a hacer con fecha de hoy');
+        // Sin ppq.gestionar ve la tarjeta de reversión, pero no «Refacturar».
+        $this->actingAs($this->usuarioCon(['dte.ver', 'dte.gestionar']))->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('Revertir con nota de crédito')
+            ->assertDontSee($accion, false);
+    }
+
+    public function test_hacer_el_ccf_nuevo_ahora_viene_elegido_y_los_candidatos_salen_con_numero_fecha_y_monto(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $aceptado = $this->ccfNuevoAceptado($x);
+        $borrador = $this->borradores->duplicarCcf($x, $this->usuario());
+
+        $html = $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('Hacer el CCF nuevo ahora')
+            ->assertSee('CCF '.$aceptado->correlativoCorto().' · '.now()->format('d/m/Y').' · $181.33')
+            ->assertSee('CCF borrador #'.$borrador->id.' · '.now()->format('d/m/Y').' · $181.33')
+            // Sello de hoy: todavía se puede invalidar con reemplazo, y se avisa.
+            ->assertSee('Este CCF todavía se puede invalidar con reemplazo: es lo correcto')
+            ->assertSee('No se emite nada en este paso')
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/name="ccf_nuevo" value="duplicar"\s+checked/', $html);
+        $this->assertDoesNotMatchRegularExpression('/name="ccf_nuevo" value="'.$aceptado->id.'"\s+checked/', $html);
+        $this->assertStringNotContainsString('name="nc_existente"', $html);
+
+        // Con el plazo vencido ya no hay nada que avisar.
+        Dte::withoutEvents(fn () => $x->forceFill(['fecha_procesamiento_mh' => now()->subMonths(2)])->save());
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertDontSee('todavía se puede invalidar con reemplazo');
+    }
+
+    public function test_si_ya_hay_una_nota_que_lo_deja_en_cero_se_ofrece_usarla(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $nc = $this->notaDe($x, '161.90');
+
+        $html = $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('Usar la nota que ya hiciste ('.app(Refacturacion::class)->nombre($nc).' · ')
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/name="nc_existente" value="'.$nc->id.'"\s+checked/', $html);
+    }
+
+    public function test_los_errores_salen_debajo_de_su_campo_y_lo_elegido_se_conserva(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $y = $this->ccfNuevoAceptado($x);
+
+        $html = $this->followingRedirects()->actingAs($this->usuario())->from(route('facturacion.show', $x))
+            ->post(route('facturacion.refacturar', $x), ['ccf_nuevo' => (string) $y->id, 'motivo_refacturacion' => 'mal'])
+            ->assertOk()
+            ->assertSeeInOrder(['id="refacturar-motivo"', 'El motivo tiene que decir algo'], false)
+            ->assertSee('value="mal"', false)
+            ->getContent();
+        $this->assertMatchesRegularExpression('/name="ccf_nuevo" value="'.$y->id.'"\s+checked/', $html);
+        $this->assertDoesNotMatchRegularExpression('/name="ccf_nuevo" value="duplicar"\s+checked/', $html);
+        // El error no se repite debajo del motivo de las otras tarjetas de la ficha.
+        $this->assertSame(1, substr_count($html, 'El motivo tiene que decir algo'));
+
+        $this->followingRedirects()->actingAs($this->usuario())->from(route('facturacion.show', $x))
+            ->post(route('facturacion.refacturar', $x), ['ccf_nuevo' => '999999', 'motivo_refacturacion' => 'El cliente no pudo registrarlo.'])
+            ->assertOk()
+            ->assertSeeInOrder(['Hacer el CCF nuevo ahora', 'Elegí uno de los CCF de la lista', 'id="refacturar-motivo"'], false);
+    }
+
+    public function test_el_aviso_sale_en_el_viejo_el_nuevo_y_la_nota_con_sus_enlaces(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $nombre = fn (Dte $d) => app(Refacturacion::class)->nombre($d);
+        $enlace = fn (Dte $d) => '<a href="'.route('facturacion.show', $d).'"';
+
+        // En el viejo: con quién se refacturó y que falta emitir los dos; el formulario ya no está.
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSeeText('Refacturado en el '.$nombre($y).' con la '.$nombre($z).'.')
+            ->assertSee($enlace($y), false)->assertSee($enlace($z), false)
+            ->assertSee('Falta emitir')
+            ->assertDontSee('action="'.route('facturacion.refacturar', $x).'"', false)
+            ->assertDontSee('Pasar el albarán al CCF nuevo');
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $y))->assertOk()
+            ->assertSeeText('Refactura al '.$nombre($x).'.')
+            ->assertSee($enlace($x), false);
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $z))->assertOk()
+            ->assertSeeText('Anula al '.$nombre($x).' (refacturado en el '.$nombre($y).').')
+            ->assertSee($enlace($x), false)->assertSee($enlace($y), false);
+    }
+
+    public function test_si_el_albaran_no_pudo_pasar_la_ficha_dice_por_que_y_ofrece_reintentarlo(): void
+    {
+        [$x] = $this->presentadoConAlbaran();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $this->cobroDeDte($y)->forceFill(['presentacion_estado' => EstadoPresentacionCobro::Presentada->value])->save();
+        $this->aceptarAlEmitir($z);
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('ya está en una solicitud o tiene pagos')
+            ->assertSee('action="'.route('facturacion.refacturar.completar', $x).'"', false)
+            ->assertSee('Pasar el albarán al CCF nuevo')
+            ->assertDontSee('Falta emitir');
+    }
+
+    public function test_completa_la_ficha_lo_dice_sin_boton(): void
+    {
+        [$x, , , , $y, $z] = $this->refacturadoCompleto();
+        $nombre = fn (Dte $d) => app(Refacturacion::class)->nombre($d);
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSeeText('Refacturado en el '.$nombre($y).' con la '.$nombre($z).'.')
+            ->assertSee('La refacturación quedó completa')
+            ->assertDontSee('action="'.route('facturacion.refacturar.completar', $x).'"', false)
+            ->assertDontSee('Falta emitir');
     }
 
     private function usuarioCon(array $permisos): User

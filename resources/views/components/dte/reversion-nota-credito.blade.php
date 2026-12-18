@@ -1,4 +1,4 @@
-@props(['dte', 'salasNotaCredito' => []])
+@props(['dte', 'salasNotaCredito' => [], 'refacturacion' => null, 'refacturar' => null])
 
 {{--
     Reversión con NOTA DE CRÉDITO — atajo desde la ficha del CCF.
@@ -17,6 +17,10 @@
 
     Solo lo usa el CCF (03) aceptado: es el único tipo con reversión por NC. Quien
     decide si se muestra es la vista contenedora (x-dte.acciones-documento).
+
+    «Refacturar» (App\Services\Dte\Refacturacion) va acá y no en la barra de arriba, que no
+    lleva acciones con consecuencia fiscal. `$refacturar` (candidatos, nota ya hecha y si el
+    plazo de invalidación sigue abierto) y `$refacturacion` los calcula DteController::show.
 --}}
 
 <div class="bg-white shadow sm:rounded-lg p-6 border border-gray-200">
@@ -59,6 +63,122 @@
             </p>
         @endcan
     </div>
+
+    {{-- REFACTURAR un CCF de un mes anterior que el cliente no pudo registrar: deja en borrador
+         el CCF nuevo (o elige uno que ya exista) y la nota «otro» que deja a este en $0.00. Solo
+         con la ability `refacturar` (dte.gestionar y ppq.gestionar, CCF aceptado de verdad y sin
+         invalidar). Con una refacturación vigente no se muestra el formulario sino el estado:
+         lo que falta está en el aviso de arriba de la ficha.
+
+         Confirmación de nivel 3 de la guía de pantallas: antes del botón, qué va a pasar con
+         los datos de este CCF. El campo se llama `motivo_refacturacion` porque la ficha ya
+         tiene otros «motivo» (otra nota, invalidación): su error saldría también debajo de
+         ellos. Lo valida y lo vuelve a revisar todo el servidor. --}}
+    @can('refacturar', $dte)
+        <div id="refacturar" class="mt-5 border-t border-gray-100 pt-4 scroll-mt-6">
+            <h4 class="text-sm font-semibold text-gray-600">Refacturar</h4>
+            @if (($refacturacion['rol'] ?? null) === 'refacturado' && ($refacturacion['vigente'] ?? false))
+                @php $servicioRefacturacion = app(\App\Services\Dte\Refacturacion::class); @endphp
+                <p class="mt-1 text-sm text-gray-600">
+                    Este CCF ya se está refacturando en el
+                    <a href="{{ route('facturacion.show', $refacturacion['ccf_nuevo']) }}" class="underline font-semibold">{{ $servicioRefacturacion->nombre($refacturacion['ccf_nuevo']) }}</a>
+                    con la
+                    <a href="{{ route('facturacion.show', $refacturacion['nc']) }}" class="underline font-semibold">{{ $servicioRefacturacion->nombre($refacturacion['nc']) }}</a>.
+                    Lo que falta está en el aviso de arriba de la ficha.
+                </p>
+            @elseif ($refacturar)
+                @php
+                    $servicioRefacturacion = app(\App\Services\Dte\Refacturacion::class);
+                    $ccfElegido = (string) old('ccf_nuevo', \App\Services\Dte\Refacturacion::DUPLICAR);
+                    $notaHecha = $refacturar['nc_candidatas']->first();
+                    $comoOpcion = fn (\App\Models\Dte $doc) => $servicioRefacturacion->nombre($doc)
+                        .' · '.($doc->fecha_emision?->format('d/m/Y') ?? 'sin fecha')
+                        .' · $'.number_format((float) $doc->total_pagar, 2);
+                @endphp
+                <p class="mt-1 text-sm text-gray-500 max-w-prose">
+                    Anula este CCF con una nota de crédito del mismo monto y lo vuelve a hacer con fecha de hoy.
+                    Es para un CCF de un mes anterior que el cliente no pudo registrar.
+                </p>
+
+                @if ($refacturar['plazo_abierto'])
+                    <div class="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800" role="status">
+                        Este CCF todavía se puede invalidar con reemplazo: es lo correcto. Refacturalo solo si eso ya no sirve.
+                    </div>
+                @endif
+
+                @if ($errors->has('refacturar') || (! $notaHecha && $errors->has('nc_existente')))
+                    <div role="alert" class="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                        @foreach ([...$errors->get('refacturar'), ...($notaHecha ? [] : $errors->get('nc_existente'))] as $mensaje)
+                            <p>{{ $mensaje }}</p>
+                        @endforeach
+                    </div>
+                @endif
+
+                <form method="POST" action="{{ route('facturacion.refacturar', $dte) }}" class="mt-3 grid grid-cols-1 gap-4"
+                      x-data="{ enviando: false }" @submit="enviando = true">
+                    @csrf
+                    <fieldset>
+                        <legend class="text-sm font-medium text-gray-700">El CCF nuevo</legend>
+                        <div class="mt-2 space-y-2">
+                            <label class="flex min-h-11 items-center gap-3 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-700">
+                                <input type="radio" name="ccf_nuevo" value="{{ \App\Services\Dte\Refacturacion::DUPLICAR }}" @checked($ccfElegido === \App\Services\Dte\Refacturacion::DUPLICAR) required class="border-gray-300 text-indigo-600">
+                                <span>Hacer el CCF nuevo ahora <span class="text-gray-500">(borrador con fecha de hoy)</span></span>
+                            </label>
+                            @foreach ($refacturar['candidatos'] as $candidato)
+                                <label class="flex min-h-11 items-center gap-3 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-700">
+                                    <input type="radio" name="ccf_nuevo" value="{{ $candidato->id }}" @checked($ccfElegido === (string) $candidato->id) class="border-gray-300 text-indigo-600">
+                                    <span class="tabular-nums">{{ $comoOpcion($candidato) }}</span>
+                                </label>
+                            @endforeach
+                        </div>
+                        @if ($refacturar['candidatos']->isNotEmpty())
+                            <p class="mt-1 text-xs text-gray-500">Si ya hiciste el CCF nuevo (a mano o con «Duplicar»), elegilo: así no queda otro más.</p>
+                        @endif
+                        <x-input-error :messages="$errors->get('ccf_nuevo')" class="mt-1" />
+                    </fieldset>
+
+                    @if ($notaHecha)
+                        <fieldset>
+                            <legend class="text-sm font-medium text-gray-700">La nota de crédito</legend>
+                            <label class="mt-2 flex min-h-11 items-center gap-3 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-700">
+                                <input type="radio" name="nc_existente" value="{{ $notaHecha->id }}" checked required class="border-gray-300 text-indigo-600">
+                                <span class="tabular-nums">Usar la nota que ya hiciste ({{ $comoOpcion($notaHecha) }})</span>
+                            </label>
+                            <p class="mt-1 text-xs text-gray-500">Ya deja este CCF en $0.00: no se hace otra.</p>
+                            <x-input-error :messages="$errors->get('nc_existente')" class="mt-1" />
+                        </fieldset>
+                    @endif
+
+                    <div>
+                        <x-input-label for="refacturar-motivo" value="Por qué se refactura" />
+                        <x-text-input id="refacturar-motivo" name="motivo_refacturacion" type="text" class="mt-1 block w-full min-h-11"
+                                      minlength="5" maxlength="300" required :value="old('motivo_refacturacion')"
+                                      placeholder="Ej. El cliente no pudo registrar el CCF del mes pasado" />
+                        <p class="mt-1 text-xs text-gray-500">Queda anotado en la bitácora con tu usuario.</p>
+                        <x-input-error :messages="$errors->get('motivo_refacturacion')" class="mt-1" />
+                    </div>
+
+                    <div class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+                        <p class="font-semibold">Al tocar «Refacturar» pasa esto con el {{ $servicioRefacturacion->nombre($dte) }} (total ${{ number_format((float) $dte->total_pagar, 2) }}):</p>
+                        <ul class="mt-1 list-disc space-y-1 ps-5">
+                            @if ($notaHecha)
+                                <li>Lo anula la nota que ya hiciste ({{ $servicioRefacturacion->nombre($notaHecha) }}), que lo deja en $0.00.</li>
+                            @else
+                                <li>Queda en borrador una nota de crédito por ${{ number_format((float) $dte->total_pagar, 2) }} que lo deja en $0.00.</li>
+                            @endif
+                            <li>El CCF nuevo queda en borrador con fecha de hoy, o se usa el que elegiste.</li>
+                            <li>Cuando Hacienda acepte los dos, su albarán de entrega pasa solo al CCF nuevo en Cobros, listo para el PPQ.</li>
+                            <li><strong>No se emite nada en este paso:</strong> cada uno se emite desde su ficha.</li>
+                        </ul>
+                    </div>
+
+                    <div class="flex flex-col gap-3 sm:flex-row sm:justify-end">
+                        <x-primary-button class="min-h-11 justify-center" x-bind:disabled="enviando">Refacturar</x-primary-button>
+                    </div>
+                </form>
+            @endif
+        </div>
+    @endcan
 
     {{-- Nota de crédito parcial: las cuatro modalidades operativas.
 
