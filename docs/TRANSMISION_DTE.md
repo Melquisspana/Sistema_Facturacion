@@ -509,9 +509,10 @@ a frenar lo ya resuelto. Hoy no existe ninguna depuración de `activity_log`; si
 una (por ejemplo `activitylog:clean`), tiene que excluir ese nombre. Las copias hechas antes
 de este cambio no tienen esa anotación y no quedan protegidas. En la misma bitácora quedan
 las cuatro anotaciones de una refacturación (`App\Services\Dte\Refacturacion`): «Se
-refacturó…» en el CCF viejo, «Refactura otro CCF.» en el nuevo, «Anula un CCF que se
-refacturó.» en la nota de crédito y «Refacturación completa…» cuando el albarán pasó.
-Borrarlas suelta los candados de esa nota y de ese CCF nuevo.
+refacturó…» (`REFACTURADO`) en el CCF viejo, «Refactura otro CCF.» (`REFACTURA`) en el
+nuevo, «Anula un CCF que se refacturó.» (`ANULA`) en la nota de crédito y «Refacturación
+completa…» (`COMPLETADA`) cuando el albarán pasó. Borrarlas suelta los candados de esa nota
+y de ese CCF nuevo, deja que la nota entre sola a un PPQ y saca los avisos de las tres fichas.
 
 **Bitácora de envíos (`dte_envio`): también es estado operativo y no se depura.** Cada envío
 de un documento a recepción queda anotado en `activity_log` con `log_name = 'dte_envio'`

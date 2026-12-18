@@ -33,9 +33,11 @@ use Throwable;
  *
  *  1. **Los importes no viajan**, así que no hay nada que cuadrar dentro del archivo. El
  *     control del importe vive en el seguimiento, no acá.
- *  2. **Las notas de crédito no van.** En el formato antiguo iban como filas negativas al
- *     final; este archivo no tiene columna donde ponerlas y el circuito de NC ya tiene su
- *     propia carga masiva. Arrastrarlas acá sería descontarlas dos veces.
+ *  2. **Las notas de crédito no son renglones propios**: no se eligen ({@see faltantes()}) y
+ *     no llevan importe, que ya viaja en su propia carga masiva. Van al final, una fila por
+ *     cada NC que respaldó a un CCF de la solicitud ({@see filasDeNotas()}), con su albarán
+ *     de crédito (AC02/AC04): en el portal el quedan también las lleva (regla del usuario,
+ *     25/09/2026). Las que ya no están aceptadas o no tienen albarán legible no van.
  *
  * ═══════════════════════ Los cinco datos salen del ALBARÁN ═══════════════════════
  *
