@@ -991,13 +991,24 @@ class DteController extends Controller
                 && $nuevo->aceptadoRealmentePorMh() && $nota->aceptadoRealmentePorMh()
                 ? $refacturaciones->queFalta($dte) : null;
         }
+        if ($refacturacion !== null) {
+            // Si el CCF viejo no está en Cobros ni en un PPQ, no hay albarán que pasar: los
+            // textos no lo prometen. Ya completa, lo dice `albaran_pasado`.
+            $refacturacion['cobros'] = ! $refacturacion['completada'] && $refacturacion['ccf'] !== null
+                && $refacturaciones->llevaCobros($refacturacion['ccf']);
+        }
         $refacturar = null;
         if (! ($refacturacion['vigente'] ?? false) && auth()->user()?->can('refacturar', $dte)) {
             $refacturar = [
+                // El CCF nuevo de una vez anterior que sigue valiendo: es el único que se ofrece.
+                'ccf_nuevo_previo' => $refacturaciones->ccfNuevoVivo($dte),
                 'candidatos' => $refacturaciones->candidatos($dte),
                 'nc_candidatas' => $refacturaciones->ncCandidatas($dte),
-                // Dentro del plazo, lo correcto es invalidar con reemplazo: se avisa, no se impide.
-                'plazo_abierto' => $reglasInvalidacion->problemasDePlazo($dte) === [],
+                'cobros' => $refacturaciones->llevaCobros($dte),
+                // Si todavía se puede invalidar con reemplazo (en plazo y sin una nota vigente que
+                // lo impida), eso es lo correcto: se avisa, no se impide.
+                'plazo_abierto' => $reglasInvalidacion->problemasDePlazo($dte) === []
+                    && $reglasInvalidacion->problemasDeDependencias($dte) === [],
             ];
         }
 

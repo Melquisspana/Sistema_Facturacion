@@ -17,16 +17,18 @@
 @if ($refacturacion)
     @php
         $servicio = app(\App\Services\Dte\Refacturacion::class);
-        // Nombre con enlace a su ficha; uno borrado se nombra sin enlace (su ficha ya no abre).
+        // Nombre con enlace a su ficha (un borrador, a donde se edita y se genera, como las
+        // copias de la ficha); uno borrado se nombra sin enlace (su ficha ya no abre).
         $enlace = function (?\App\Models\Dte $doc) use ($servicio): \Illuminate\Support\HtmlString {
             if ($doc === null) {
                 return new \Illuminate\Support\HtmlString('un documento que ya no existe');
             }
             $nombre = e($servicio->nombre($doc));
+            $ruta = $doc->esEditable() ? route('facturacion.edit', $doc) : route('facturacion.show', $doc);
 
             return new \Illuminate\Support\HtmlString($doc->trashed()
                 ? $nombre.' (borrado)'
-                : '<a href="'.e(route('facturacion.show', $doc)).'" class="underline font-semibold">'.$nombre.'</a>');
+                : '<a href="'.e($ruta).'" class="underline font-semibold">'.$nombre.'</a>');
         };
         $viejo = $refacturacion['ccf'];
         $nuevo = $refacturacion['ccf_nuevo'];
@@ -41,7 +43,11 @@
         @if ($vigente && $refacturacion['completada'])
             <div class="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700">
                 <p><strong>Refacturado en el {{ $enlace($nuevo) }} con la {{ $enlace($nota) }}.</strong></p>
-                <p class="mt-1">La refacturación quedó completa: Hacienda aceptó los dos, y en Cobros el que va en el PPQ es el CCF nuevo.</p>
+                @if ($refacturacion['albaran_pasado'] ?? false)
+                    <p class="mt-1">La refacturación quedó completa: Hacienda aceptó los dos, y en Cobros el que va en el PPQ es el CCF nuevo.</p>
+                @else
+                    <p class="mt-1">La refacturación quedó completa: Hacienda aceptó los dos. Este CCF no tenía albarán en Cobros: no había nada que pasar.</p>
+                @endif
             </div>
         @elseif (! $vigente)
             <div class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800" role="status">
@@ -55,16 +61,18 @@
                     @foreach ($pendientes as $doc)
                         @php $esNuevo = $doc->is($nuevo); @endphp
                         @if ($doc->esEditable())
-                            <li>Falta emitir {{ $esNuevo ? 'el CCF nuevo' : 'la nota de crédito' }} ({{ $enlace($doc) }}): está en borrador, {{ $esNuevo ? 'emitilo' : 'emitila' }} desde su ficha.</li>
+                            <li>Falta emitir {{ $esNuevo ? 'el CCF nuevo' : 'la nota de crédito' }} ({{ $enlace($doc) }}): está en borrador, {{ $esNuevo ? 'abrilo y emitilo' : 'abrila y emitila' }}.</li>
                         @else
                             <li>Falta que Hacienda acepte {{ $esNuevo ? 'el CCF nuevo' : 'la nota de crédito' }} ({{ $enlace($doc) }}).</li>
                         @endif
                     @endforeach
                 </ul>
-                <p class="mt-1">Cuando Hacienda acepte los dos, el albarán de entrega de este CCF pasa solo al CCF nuevo en Cobros.</p>
+                @if ($refacturacion['cobros'] ?? false)
+                    <p class="mt-1">Cuando Hacienda acepte los dos, el albarán de entrega de este CCF pasa solo al CCF nuevo en Cobros.</p>
+                @endif
             </div>
         @else
-            <div class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
+            <div class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800" role="status">
                 <p><strong>Refacturado en el {{ $enlace($nuevo) }} con la {{ $enlace($nota) }}.</strong></p>
                 <p class="mt-1">Hacienda ya aceptó los dos, pero el albarán de entrega todavía no pasó al CCF nuevo. {{ $refacturacion['falta'] ?? '' }}</p>
                 @can('refacturar', $dte)
@@ -72,6 +80,8 @@
                         @csrf
                         <x-primary-button class="min-h-11 justify-center">Pasar el albarán al CCF nuevo</x-primary-button>
                     </form>
+                @else
+                    <p class="mt-1">Ese botón lo tiene quien gestiona los PPQ: pedile que lo pase.</p>
                 @endcan
             </div>
         @endif
@@ -84,7 +94,7 @@
         @php $falta = ! $dte->aceptadoRealmentePorMh(); @endphp
         <div class="rounded-md border p-3 text-sm {{ $falta ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-gray-200 bg-gray-50 text-gray-700' }}">
             <p><strong>Refactura al {{ $enlace($viejo) }}.</strong> Es la misma venta, con fecha nueva: el CCF viejo se anula con una nota de crédito.</p>
-            @if ($falta)
+            @if ($falta && ($refacturacion['cobros'] ?? false))
                 <p class="mt-1">Cuando Hacienda acepte este CCF y la nota que anula al viejo, el albarán de entrega pasa solo a este CCF en Cobros.</p>
             @endif
         </div>

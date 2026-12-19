@@ -102,6 +102,15 @@ class Refacturacion
             $this->validarCcf($x);
             $nc = $this->validarNotas($x, $ncExistente !== null ? $bloqueados->get($ncExistente) : null, $ncExistente !== null);
 
+            // El CCF nuevo de una vez anterior que sigue valiendo (por ejemplo, cayó solo la
+            // nota): es la venta, y otro la facturaría dos veces. Se usa ese o ninguno.
+            $previo = $this->ccfNuevoVivo($x);
+            if ($previo !== null && $previo->id !== $idNuevo) {
+                $this->rechazar('ccf_nuevo', 'El CCF nuevo ya existe: es el '.$this->nombre($previo)
+                    .', de cuando se empezó a refacturar. Elegilo en vez de hacer otro; si no sirve, '
+                    .($previo->esEditable() ? 'borralo' : 'invalidalo').' antes de refacturar.');
+            }
+
             $y = $idNuevo === null ? $this->duplicar($x, $usuario) : $bloqueados->get($idNuevo);
             $this->validarCcfNuevo($x, $y, $idNuevo === null);
 
@@ -140,22 +149,34 @@ class Refacturacion
             $this->rechazar('refacturar', 'Hay un borrador de nota de crédito para este CCF (#'.$borrador->getKey().'): borralo antes de refacturar.');
         }
 
-        // Lo que el cliente ya pagó, o está por decidirse, no se anula con una nota.
-        $cobros = CobroDocumento::where('dte_id', $x->id)->where('tipo_dte', TipoDte::CreditoFiscal->value)
-            ->withExists(['eventos as pago_en_revision' => fn ($e) => $e->enRevision()])->get();
-        foreach ($cobros as $cobro) {
-            if ($cobro->getAttribute('pago_estado') !== EstadoPagoCobro::Pendiente || Dinero::comparar($cobro->monto_pagado ?? '0', '0') !== 0) {
-                $this->rechazar('refacturar', 'El '.$this->nombre($x).' ya tiene un pago registrado en Cobros: no se puede anular.');
-            }
-            if ($cobro->getAttribute('pago_en_revision')) {
-                $this->rechazar('refacturar', 'El '.$this->nombre($x).' tiene un pago en revisión en Cobros: decidí ese pago primero.');
-            }
+        if ($motivo = $this->motivoPorPagos($x)) {
+            $this->rechazar('refacturar', $motivo);
         }
 
         if ($lote = $this->loteEditable($x)) {
             $this->rechazar('refacturar', 'El '.$this->nombre($x).' está en el PPQ #'.$lote->id
                 .', que todavía admite cambios: sacalo primero del PPQ #'.$lote->id.'.');
         }
+    }
+
+    /**
+     * Lo que el cliente ya pagó de X, o está por decidirse, no se anula con una nota: al
+     * refacturar y, otra vez, al emitir la nota (el pago pudo llegar en el medio). null si nada.
+     */
+    private function motivoPorPagos(Dte $x): ?string
+    {
+        $cobros = CobroDocumento::where('dte_id', $x->id)->where('tipo_dte', TipoDte::CreditoFiscal->value)
+            ->withExists(['eventos as pago_en_revision' => fn ($e) => $e->enRevision()])->get();
+        foreach ($cobros as $cobro) {
+            if ($cobro->getAttribute('pago_estado') !== EstadoPagoCobro::Pendiente || Dinero::comparar($cobro->monto_pagado ?? '0', '0') !== 0) {
+                return 'El '.$this->nombre($x).' ya tiene un pago registrado en Cobros: no se puede anular.';
+            }
+            if ($cobro->getAttribute('pago_en_revision')) {
+                return 'El '.$this->nombre($x).' tiene un pago en revisión en Cobros: decidí ese pago primero.';
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -426,6 +447,12 @@ class Refacturacion
         if ($motivo = $this->motivoParaNoCompletar($x, $y, $z)) {
             return $motivo;
         }
+        // En un PPQ que todavía se arma, X viajaría con su AC01 y el CCF nuevo también: se
+        // cobraría dos veces. La nota no lo sigue a ese PPQ (no entra sola a ninguno).
+        if ($lote = $this->loteEditable($x)) {
+            return 'El '.$this->nombre($x).' está en el PPQ #'.$lote->id.', que todavía admite cambios: sacalo del PPQ #'
+                .$lote->id.' antes de pasar el albarán al CCF nuevo.';
+        }
         /** @var Dte $y */
         /** @var Dte $z */
         $docs = CobroDocumento::whereIn('dte_id', [$x->id, $y->id])->where('tipo_dte', TipoDte::CreditoFiscal->value)
@@ -444,7 +471,7 @@ class Refacturacion
                 return $motivo;
             }
             if ($quien === null) {
-                return 'No se sabe quién refacturó este CCF: tocá «Pasar el albarán al CCF nuevo» para hacerlo vos.';
+                return 'No se sabe quién refacturó este CCF: el albarán pasa cuando alguien toque «Pasar el albarán al CCF nuevo», a su nombre.';
             }
         }
 
@@ -460,7 +487,7 @@ class Refacturacion
         $paso = $this->revisar($ccf, null, bloquear: false);
 
         return is_array($paso)
-            ? 'El albarán todavía no pasó al CCF nuevo: tocá «Pasar el albarán al CCF nuevo».'
+            ? 'El albarán todavía no pasó al CCF nuevo: falta tocar «Pasar el albarán al CCF nuevo».'
             : $paso;
     }
 
@@ -482,6 +509,9 @@ class Refacturacion
         }
         if (Dinero::comparar($this->saldos->saldo($x), '0') !== 0) {
             return 'La '.$this->nombre($z).' todavía no deja al '.$this->nombre($x).' en $0.00: revisá sus notas de crédito.';
+        }
+        if (! $this->sinNotas($y)) {
+            return 'El '.$this->nombre($y).' tiene notas de crédito: ya no vale por toda la venta. Revisá sus notas antes de pasarle el albarán.';
         }
 
         return null;
@@ -517,6 +547,11 @@ class Refacturacion
     /** Lo que en Cobros impide mover el AC01 de X a Y, o null si se puede. */
     private function motivoParaNoPasar(Dte $x, Dte $y, ?CobroDocumento $docX, ?CobroDocumento $docY, PpqAlbaran $albaran): ?string
     {
+        // Ya está en Y y no en X (una refacturación anterior con el mismo Y lo pasó): no hay
+        // nada que mover, aunque Y ya esté presentado.
+        if ($docY !== null && (int) $docY->ppq_albaran_id === (int) $albaran->id && (int) $docX?->ppq_albaran_id !== (int) $albaran->id) {
+            return null;
+        }
         if ($docX !== null) {
             $saldados = CobroDocumento::idsSaldadosConNcEntre(CobroDocumento::whereKey($docX->id));
             if (! in_array((int) $docX->id, $saldados, true) || $docX->tienePagosEnRevision()) {
@@ -527,7 +562,7 @@ class Refacturacion
             }
         }
         if ($docY === null) {
-            return 'El '.$this->nombre($y).' todavía no está en Cobros: cuando entre, tocá «Pasar el albarán al CCF nuevo».';
+            return 'El '.$this->nombre($y).' todavía no está en Cobros: cuando entre, falta tocar «Pasar el albarán al CCF nuevo».';
         }
         if (! app(VinculadorAlbaranes::class)->albaranMovible($docY)) {
             return 'El '.$this->nombre($y).' ya está en una solicitud o tiene pagos en Cobros: su albarán no se cambia desde acá.';
@@ -604,7 +639,20 @@ class Refacturacion
             return null;
         }
 
-        if ($anotacion->description === self::ANULA) {
+        // Si X se volvió a refacturar con otro par, este quedó de una vez anterior: emitirlo
+        // facturaría (o anularía) la venta dos veces. Manda la última refacturación de X.
+        $esNota = $anotacion->description === self::ANULA;
+        $actual = $this->anotaciones($x, [self::REFACTURADO])->last()?->properties[$esNota ? 'nc_id' : 'ccf_nuevo_id'] ?? null;
+        if ($actual !== null && (int) $actual !== (int) $dte->id) {
+            $otro = Dte::withTrashed()->find((int) $actual);
+            $ahora = $otro !== null ? ' (ahora es '.($esNota ? 'la ' : 'el ').$this->nombre($otro).')' : '';
+
+            return $esNota
+                ? 'Esta nota ya no es la de la refacturación del '.$this->nombre($x).$ahora.': borrala para no anularlo dos veces.'
+                : 'Este CCF ya no es el CCF nuevo de la refacturación del '.$this->nombre($x).$ahora.': borralo para no facturar la venta dos veces.';
+        }
+
+        if ($esNota) {
             if ($diferencias = $this->diferencias($dte, $x)) {
                 return 'Esta nota anula el '.$this->nombre($x).' para refacturarlo y ya no lo deja en $0.00 (cambió: '
                     .implode(', ', $diferencias).'). Borrala y volvé a tocar «Refacturar» en la ficha de ese CCF.';
@@ -612,6 +660,9 @@ class Refacturacion
             if (Dinero::comparar($this->saldos->saldo($x, $dte->id), Dinero::redondear($x->monto_total_operacion ?? '0')) !== 0) {
                 return 'Otra nota de crédito ya descuenta del '.$this->nombre($x).': esta ya no lo deja en $0.00 sola. '
                     .'Revisá las notas de ese CCF antes de emitirla.';
+            }
+            if ($motivo = $this->motivoPorPagos($x)) {
+                return $motivo.' Resolvelo en Cobros antes de emitir esta nota.';
             }
 
             return null;
@@ -629,13 +680,28 @@ class Refacturacion
         return null;
     }
 
-    /** Por qué X no se puede duplicar, o null si se puede: ya tiene su CCF nuevo. */
+    /** Por qué X no se puede duplicar, o null si se puede: ya tiene un CCF nuevo que vale. */
     public function motivoParaNoDuplicar(Dte $dte): ?string
     {
-        $vigente = $dte->exists ? $this->vigente($dte) : null;
+        $nuevo = $dte->exists ? $this->ccfNuevoVivo($dte) : null;
 
-        return $vigente === null ? null
-            : 'Este CCF ya se refacturó en el '.$this->nombre($vigente['ccf_nuevo']).': otra copia facturaría la venta dos veces.';
+        return $nuevo === null ? null
+            : 'Este CCF ya se refacturó en el '.$this->nombre($nuevo).': otra copia facturaría la venta dos veces.';
+    }
+
+    /**
+     * Por qué X no lleva otra nota de crédito, o null si puede: mientras se refactura, la que
+     * lo anula es la de la refacturación. Lo llama {@see DteBorradorService::crearNotaCredito()}.
+     */
+    public function motivoParaOtraNota(Dte $ccf): ?string
+    {
+        $vigente = $ccf->exists ? $this->vigente($ccf) : null;
+        if ($vigente === null) {
+            return null;
+        }
+
+        return 'Este CCF se está refacturando con la '.$this->nombre($vigente['nc']).': '
+            .($vigente['nc']->esEditable() ? 'seguí desde esa nota, o borrala antes de hacer otra.' : 'esa nota ya lo anula y no lleva otra.');
     }
 
     // ─────────────────────────── Lecturas ───────────────────────────
@@ -643,11 +709,13 @@ class Refacturacion
     /**
      * Lo que la ficha necesita saber de este documento: qué papel tiene en una refacturación
      * (`rol`: 'refacturado' si es X, 'refactura' si es Y, 'anula' si es Z) y los otros dos.
-     * `completada` y `motivo` solo se saben desde X; `completada` es de ESTE par (Y y Z): si se
-     * refacturó otra vez porque el primer par se cayó, la anterior no cuenta. Una consulta a la
-     * bitácora; otra para los documentos, solo si hay algo.
+     * `completada`, `albaran_pasado` y `motivo` solo se saben desde X; `completada` es de ESTE
+     * par (Y y Z, los dos): si se refacturó otra vez porque el primer par se cayó, la anterior
+     * no cuenta. `albaran_pasado`: al completarse, X tenía un albarán y pasó a Y (sin albarán,
+     * queda completa igual y no hubo nada que pasar). Una consulta a la bitácora; otra para los
+     * documentos, solo si hay algo.
      *
-     * @return array{rol: string, ccf: ?Dte, ccf_nuevo: ?Dte, nc: ?Dte, completada: bool, motivo: ?string}|null
+     * @return array{rol: string, ccf: ?Dte, ccf_nuevo: ?Dte, nc: ?Dte, completada: bool, albaran_pasado: bool, motivo: ?string}|null
      */
     public function deDocumento(Dte $dte): ?array
     {
@@ -666,13 +734,17 @@ class Refacturacion
         $docs = Dte::withTrashed()->whereKey($ids)->get()->keyBy('id');
         $doc = fn (string $clave) => $docs->get((int) ($datos[$clave] ?? 0));
 
+        $completada = $ultima->description !== self::REFACTURADO ? null
+            : $anotaciones->last(fn (Activity $a) => $a->description === self::COMPLETADA
+                && (int) ($a->properties['ccf_nuevo_id'] ?? 0) === (int) ($datos['ccf_nuevo_id'] ?? 0)
+                && (int) ($a->properties['nc_id'] ?? 0) === (int) ($datos['nc_id'] ?? 0));
+
         return match ($ultima->description) {
             self::REFACTURADO => ['rol' => 'refacturado', 'ccf' => $dte, 'ccf_nuevo' => $doc('ccf_nuevo_id'), 'nc' => $doc('nc_id'),
-                'completada' => $anotaciones->contains(fn (Activity $a) => $a->description === self::COMPLETADA
-                    && (int) ($a->properties['ccf_nuevo_id'] ?? 0) === (int) ($datos['ccf_nuevo_id'] ?? 0)),
+                'completada' => $completada !== null, 'albaran_pasado' => ($completada?->properties['albaran_id'] ?? null) !== null,
                 'motivo' => $datos['motivo'] ?? null],
-            self::REFACTURA => ['rol' => 'refactura', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $dte, 'nc' => null, 'completada' => false, 'motivo' => null],
-            default => ['rol' => 'anula', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $doc('ccf_nuevo_id'), 'nc' => $dte, 'completada' => false, 'motivo' => null],
+            self::REFACTURA => ['rol' => 'refactura', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $dte, 'nc' => null, 'completada' => false, 'albaran_pasado' => false, 'motivo' => null],
+            default => ['rol' => 'anula', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $doc('ccf_nuevo_id'), 'nc' => $dte, 'completada' => false, 'albaran_pasado' => false, 'motivo' => null],
         };
     }
 
@@ -683,31 +755,49 @@ class Refacturacion
     }
 
     /**
-     * Subconsulta: ids de los CCF refacturados cuyo albarán ya pasó al CCF nuevo. Para
-     * `whereNotIn('dte_id', …)`; si la columna admite NULL, junto a `whereNull`, porque un NULL
-     * fuera del NOT IN también se descarta.
+     * Subconsulta: ids de los CCF refacturados cuyo albarán ya pasó al CCF nuevo, mientras el
+     * CCF nuevo y la nota sigan valiendo (si se invalidan los dos, el viejo vuelve a valer solo
+     * y a llevar su albarán). Para `whereNotIn('dte_id', …)`; si la columna admite NULL, junto
+     * a `whereNull`, porque un NULL fuera del NOT IN también se descarta.
      */
     public function ccfRefacturados(): Builder
     {
-        return $this->sujetos(self::COMPLETADA);
+        return $this->sujetos(self::COMPLETADA)
+            ->whereIn('properties->ccf_nuevo_id', Dte::query()->select('id')->cuentaComoFacturado())
+            ->whereIn('properties->nc_id', Dte::query()->select('id')->cuentaComoFacturado());
     }
 
     /**
-     * Si este CCF ya se refacturó del todo (su albarán pasó al CCF nuevo), el nombre del CCF
-     * nuevo para decírselo a la persona («CCF 12»); null si no. Una consulta a la bitácora.
+     * Subconsulta: ids de los CCF que se están refacturando o ya se refacturaron, mientras su
+     * CCF nuevo siga valiendo ({@see ccfNuevoVivo()}): la venta está en el CCF nuevo, así que
+     * el viejo no entra a un PPQ. Para `whereNotIn('dte_id', …)`, como {@see ccfRefacturados()}.
+     */
+    public function ccfEnRefacturacion(): Builder
+    {
+        return $this->sujetos(self::REFACTURADO)
+            ->whereIn('properties->ccf_nuevo_id', Dte::query()->select('id')->cuentaComoFacturado());
+    }
+
+    /**
+     * Si este CCF ya se refacturó del todo (su albarán pasó al CCF nuevo, y el CCF nuevo y la
+     * nota siguen valiendo), el nombre del CCF nuevo para decírselo a la persona («CCF 12»);
+     * null si no. Una consulta a la bitácora; otra para los documentos, solo si hay algo.
      */
     public function refacturadoEn(?int $ccfId): ?string
     {
-        $completada = $ccfId === null ? null : Activity::query()
+        $completadas = $ccfId === null ? collect() : Activity::query()
             ->where('log_name', CopiaDeAceptadoTardio::BITACORA)->where('description', self::COMPLETADA)
             ->where('subject_type', (new Dte)->getMorphClass())->where('subject_id', $ccfId)
-            ->orderByDesc('id')->first(['id', 'properties']);
-        if ($completada === null) {
+            ->orderByDesc('id')->get(['id', 'properties']);
+        if ($completadas->isEmpty()) {
             return null;
         }
-        $nuevo = Dte::withTrashed()->find((int) ($completada->properties['ccf_nuevo_id'] ?? 0));
+        $ids = $completadas->flatMap(fn (Activity $a) => [(int) ($a->properties['ccf_nuevo_id'] ?? 0), (int) ($a->properties['nc_id'] ?? 0)]);
+        $vivos = Dte::whereKey($ids->filter()->unique()->all())->cuentaComoFacturado()->get()->keyBy('id');
+        $vigente = $completadas->first(fn (Activity $a) => $vivos->has((int) ($a->properties['ccf_nuevo_id'] ?? 0))
+            && $vivos->has((int) ($a->properties['nc_id'] ?? 0)));
 
-        return $nuevo !== null ? $this->nombre($nuevo) : 'CCF nuevo';
+        return $vigente !== null ? $this->nombre($vivos->get((int) $vigente->properties['ccf_nuevo_id'])) : null;
     }
 
     /**
@@ -716,7 +806,8 @@ class Refacturacion
      *   · las copias de X (anotadas al duplicarlo), en cualquier estado;
      *   · los CCF del mismo cliente, sala y orden de compra, con el mismo total a pagar,
      *     hechos después de X.
-     * Ni invalidados, ni rechazados, ni borrados, ni el CCF nuevo de otra refacturación.
+     * Ni invalidados, ni rechazados, ni borrados, ni el CCF nuevo de otra refacturación, ni
+     * uno con notas de crédito que ya le descuentan: ese no vale por toda la venta.
      *
      * @return Collection<int, Dte>
      */
@@ -728,7 +819,7 @@ class Refacturacion
             ->where('properties->original_id', $ccf->id)->whereNotNull('subject_id');
         $deOtra = $this->sujetos(self::REFACTURA)->where('properties->ccf_id', '!=', $ccf->id);
 
-        return Dte::query()
+        $candidatos = Dte::query()
             ->where('tipo_dte', TipoDte::CreditoFiscal->value)
             ->whereKeyNot($ccf->id)
             ->cuentaComoFacturado()
@@ -742,6 +833,15 @@ class Refacturacion
             ->whereNotIn('id', $deOtra)
             ->orderByDesc('id')
             ->get();
+        $saldos = $this->saldos->saldos($candidatos);
+
+        return $candidatos->filter(fn (Dte $y) => $this->sinNotas($y, $saldos[$y->id]))->values();
+    }
+
+    /** El CCF no tiene notas de crédito que le descuenten: su saldo es todo su total. */
+    private function sinNotas(Dte $ccf, ?string $saldo = null): bool
+    {
+        return Dinero::comparar($saldo ?? $this->saldos->saldo($ccf), Dinero::redondear($ccf->monto_total_operacion ?? '0')) === 0;
     }
 
     /**
@@ -817,6 +917,34 @@ class Refacturacion
         }
 
         return null;
+    }
+
+    /**
+     * El CCF nuevo de alguna refacturación de X que todavía vale (ni borrado, ni rechazado,
+     * ni invalidado), aunque su nota se haya caído: mientras exista, la venta está en él. El
+     * más reciente; null si no hay. Lo mismo que {@see ccfEnRefacturacion()}, para uno solo.
+     */
+    public function ccfNuevoVivo(Dte $x): ?Dte
+    {
+        $ids = $this->anotaciones($x, [self::REFACTURADO])
+            ->map(fn (Activity $a) => (int) ($a->properties['ccf_nuevo_id'] ?? 0))->filter();
+        if ($ids->isEmpty()) {
+            return null;
+        }
+
+        $vivos = Dte::whereKey($ids->unique()->all())->cuentaComoFacturado()->get()->keyBy('id');
+
+        return $vivos->get($ids->reverse()->first(fn (int $id) => $vivos->has($id)));
+    }
+
+    /**
+     * X está en Cobros o viajó en un PPQ: entonces tiene (o puede tener) un albarán de entrega
+     * que pasa al CCF nuevo. Un cliente sin Cobros no tiene nada que pasar. Para los textos.
+     */
+    public function llevaCobros(Dte $x): bool
+    {
+        return CobroDocumento::where('dte_id', $x->id)->where('tipo_dte', TipoDte::CreditoFiscal->value)->exists()
+            || PpqItem::whereHas('lote')->where('tipo_dte', TipoDte::CreditoFiscal->value)->where('dte_id', $x->id)->exists();
     }
 
     /** El primer PPQ que todavía admite cambios y tiene a este documento. */

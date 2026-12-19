@@ -319,6 +319,11 @@ class DteBorradorService
                 'dte_relacionado_id' => 'Solo se puede crear una nota de crédito desde un CCF ACEPTADO por Hacienda (estado actual: '.$original->estado->label().').',
             ]);
         }
+        // Un CCF que se está refacturando ya tiene la nota que lo anula: otra lo anularía de
+        // más y trabaría la refacturación. Vale para «Revertir CCF completo» y cualquier otra.
+        if ($motivo = app(Refacturacion::class)->motivoParaOtraNota($original)) {
+            throw ValidationException::withMessages(['dte_relacionado_id' => $motivo]);
+        }
         // En PRODUCCIÓN (ambiente 01) no basta el estado Aceptado genérico: el CCF debe
         // tener aceptación REAL de Hacienda (sello oficial no-mock + fecha de procesamiento
         // MH). En pruebas/mock (ambiente 00) se conserva el comportamiento actual (basta
@@ -562,6 +567,10 @@ class DteBorradorService
             throw ValidationException::withMessages([
                 'dte_relacionado_id' => 'Solo se puede relacionar un CCF ACEPTADO por Hacienda (estado actual: '.$ccf->estado->label().').',
             ]);
+        }
+        // Igual que al crear la nota (crearNotaCredito): mientras se refactura, no lleva otra.
+        if ($motivo = app(Refacturacion::class)->motivoParaOtraNota($ccf)) {
+            throw ValidationException::withMessages(['dte_relacionado_id' => $motivo]);
         }
 
         if ($clienteId !== null && (int) $ccf->cliente_id !== (int) $clienteId) {
