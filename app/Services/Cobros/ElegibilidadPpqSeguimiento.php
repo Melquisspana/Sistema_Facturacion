@@ -26,6 +26,9 @@ class ElegibilidadPpqSeguimiento
     /** Pagos de menos que el TXT puede devolver para el próximo PPQ (nota `txt-…-fuera`). */
     private const PAGOS_DEVUELTOS_POR_TXT = [EstadoPagoCobro::Parcial, EstadoPagoCobro::Diferencia];
 
+    /** @var Collection<int, int>|null ids de {@see refacturados()}, ya leídos */
+    private ?Collection $refacturados = null;
+
     /**
      * El pago no le impide entrar en un PPQ: está pendiente, o es un pago de menos que el TXT
      * devolvió para el próximo PPQ. Es la misma condición de {@see consulta()}; la usan también
@@ -124,7 +127,21 @@ class ElegibilidadPpqSeguimiento
             ->whereNotNull('ppq_albaran_id')
             ->where('revisar_historico', false)
             ->whereDoesntHave('dte', fn ($d) => $d->where('estado', EstadoDte::Invalidado->value))
+            ->where(fn ($d) => $d->whereNull('dte_id')->orWhereNotIn('dte_id', app(Refacturacion::class)->ccfEnRefacturacion()))
             ->whereDoesntHave('eventos', fn ($e) => $e->enRevision());
+    }
+
+    /**
+     * Ids de los CCF que se están refacturando o ya se refacturaron: la venta va en el CCF
+     * nuevo ({@see Refacturacion::ccfEnRefacturacion()}). Una consulta por instancia, para no
+     * hacer una por documento en {@see motivo()}.
+     *
+     * @return Collection<int, int>
+     */
+    private function refacturados(): Collection
+    {
+        return $this->refacturados ??= app(Refacturacion::class)->ccfEnRefacturacion()->pluck('subject_id')
+            ->map(fn ($id) => (int) $id)->flip();
     }
 
     /**
@@ -200,6 +217,7 @@ class ElegibilidadPpqSeguimiento
 
         return match (true) {
             $doc->estaInvalidado() => 'fue invalidado en Hacienda',
+            $doc->dte_id !== null && $this->refacturados()->has((int) $doc->dte_id) => 'se refacturó: el que va al PPQ es el CCF nuevo',
             $doc->ppq_albaran_id === null => 'no tiene albarán (no entregado)',
             ! $this->pagoAdmitePpq($doc) => 'ya tiene pago',
             $enRevision => 'tiene pagos en revisión',

@@ -12,6 +12,7 @@ use App\Models\PpqLote;
 use App\Models\PpqSala;
 use App\Rules\SinNotacionCientifica;
 use App\Services\Cobros\QuitarItemPpq;
+use App\Services\Dte\Refacturacion;
 use App\Services\Ppq\AlbaranPersistidor;
 use App\Services\Ppq\AlbaranPropioNc;
 use App\Services\Ppq\NcPosterioresLotePpq;
@@ -85,6 +86,13 @@ class PpqItemController extends Controller
         $motivo = PpqElegibilidad::motivo($dte);
         if ($motivo !== null) {
             return back()->with('error', 'Ese documento no se puede cobrar por PPQ y no se agregó al lote. '.$motivo);
+        }
+
+        // Un CCF que se está refacturando (o ya se refacturó) no va: la venta va en su CCF
+        // nuevo. La misma regla que en Cobros (ElegibilidadPpqSeguimiento::motivo).
+        if (($nuevo = app(Refacturacion::class)->ccfNuevoVivo($dte)) !== null) {
+            return back()->with('error', 'Ese CCF se refacturó en el '.app(Refacturacion::class)->nombre($nuevo)
+                .': el que va al PPQ es el CCF nuevo. No se agregó al lote.');
         }
 
         // Una NC ya descontada, o con un pago en revisión, no se presenta otra vez: la misma
