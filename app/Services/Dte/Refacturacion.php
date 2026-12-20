@@ -12,6 +12,7 @@ use App\Enums\TipoNotaCredito;
 use App\Exceptions\Dte\OrdenCompraRequeridaException;
 use App\Models\Cobros\CobroDocumento;
 use App\Models\Dte;
+use App\Models\DteAlbaran;
 use App\Models\DteLinea;
 use App\Models\PpqAlbaran;
 use App\Models\PpqItem;
@@ -33,23 +34,27 @@ use Throwable;
 /**
  * REFACTURAR un CCF de un mes anterior que el cliente no pudo registrar.
  *
- * El CCF viejo (X) se anula con una nota de crédito (Z, modalidad «otro») del MISMO monto,
- * que lo deja en $0.00, y la venta se vuelve a facturar en un CCF nuevo (Y) con fecha de hoy.
- * Acá solo se PREPARA: quedan los borradores (o se eligen los que ya existían) y la relación
- * entre los tres. No se emite nada; cada uno se emite desde su ficha, como siempre.
+ * El CCF viejo (X) se anula con una nota de crédito (Z, modalidad «otro») por LO QUE LE FALTA
+ * ({@see loQueFalta()}), que lo deja en $0.00, y la venta entera se vuelve a facturar en un CCF
+ * nuevo (Y) con fecha de hoy. Lo que falta es todo X o, si ya tiene notas parciales que el
+ * cliente descontó en Cobros, X menos esas notas, que quedan como están
+ * ({@see motivoPorNotasPrevias()}). Acá solo se PREPARA: quedan los borradores (o se eligen
+ * los que ya existían) y la relación entre los tres. No se emite nada; cada uno se emite
+ * desde su ficha, como siempre.
  *
  * DÓNDE SE GUARDA, sin columna nueva: en la bitácora de copias
  * ({@see CopiaDeAceptadoTardio::BITACORA}), una anotación por documento para leerla por su
  * subject, sin consultas JSON:
- *   · REFACTURADO, en X: {ccf_nuevo_id, nc_id, motivo};
+ *   · REFACTURADO, en X: {ccf_nuevo_id, nc_id, motivo, notas_previas} (las notas parciales
+ *     ya descontadas con las que se contó; sin la clave, ninguna);
  *   · REFACTURA, en Y: {ccf_id};
  *   · ANULA, en Z: {ccf_id, ccf_nuevo_id};
  *   · COMPLETADA, en X: {albaran_id, ccf_nuevo_id, nc_id}, cuando su albarán de Cobros pasó a Y.
  * Esa bitácora ES ESTADO OPERATIVO y no se depura: sin ANULA, Z entraría sola a un PPQ.
  *
  * Los candados que cuidan la relación después de prepararla:
- *   · {@see motivoParaNoEmitir()}: una Z o una Y en borrador que alguien editó y ya no
- *     cuadra con X no se genera;
+ *   · {@see motivoParaNoEmitir()}: una Z o una Y que alguien editó y ya no cuadra con X, o
+ *     una Z cuyas parciales dejaron de estar descontadas, no se genera, firma ni transmite;
  *   · {@see motivoParaNoDuplicar()}: un X ya refacturado no se vuelve a duplicar.
  */
 class Refacturacion
@@ -77,10 +82,11 @@ class Refacturacion
      * la nota que anula X (exacta, o una que ya existía) y las anotaciones. Todo o nada: si
      * algo no cuadra, no queda ningún documento ni anotación nueva. Si Y y Z ya estaban
      * aceptados, `completar` trae el motivo por el que el albarán no pasó (null si pasó).
+     * `notas_previas`: las parciales ya descontadas con las que se contó (vacío si ninguna).
      *
      * @param  int|string  $ccfNuevo  id de uno de {@see candidatos()} o {@see DUPLICAR}
      * @param  int|null  $ncExistente  id de {@see ncCandidatas()}, si la nota ya está hecha
-     * @return array{ccf_nuevo: Dte, nc: Dte, ccf_creado: bool, nc_creada: bool, completar: ?string}
+     * @return array{ccf_nuevo: Dte, nc: Dte, notas_previas: Collection<int, Dte>, ccf_creado: bool, nc_creada: bool, completar: ?string}
      *
      * @throws ValidationException con la clave del campo: ccf_nuevo, nc_existente o refacturar
      */
@@ -100,7 +106,7 @@ class Refacturacion
 
             $x = $bloqueados->get($ccf->id);
             $this->validarCcf($x);
-            $nc = $this->validarNotas($x, $ncExistente !== null ? $bloqueados->get($ncExistente) : null, $ncExistente !== null);
+            [$nc, $previas] = $this->validarNotas($x, $ncExistente !== null ? $bloqueados->get($ncExistente) : null, $ncExistente !== null);
 
             // El CCF nuevo de una vez anterior que sigue valiendo (por ejemplo, cayó solo la
             // nota): es la venta, y otro la facturaría dos veces. Se usa ese o ninguno.
@@ -114,13 +120,15 @@ class Refacturacion
             $y = $idNuevo === null ? $this->duplicar($x, $usuario) : $bloqueados->get($idNuevo);
             $this->validarCcfNuevo($x, $y, $idNuevo === null);
 
-            $z = $nc ?? $this->ncExacta($x, $y, $usuario);
+            $z = $nc ?? $this->ncExacta($x, $y, $previas, $usuario);
 
-            $this->anotar($x, self::REFACTURADO, ['ccf_nuevo_id' => $y->id, 'nc_id' => $z->id, 'motivo' => trim($motivo)], $usuario);
+            $this->anotar($x, self::REFACTURADO, ['ccf_nuevo_id' => $y->id, 'nc_id' => $z->id, 'motivo' => trim($motivo),
+                'notas_previas' => $previas->pluck('id')->all()], $usuario);
             $this->anotar($y, self::REFACTURA, ['ccf_id' => $x->id], $usuario);
             $this->anotar($z, self::ANULA, ['ccf_id' => $x->id, 'ccf_nuevo_id' => $y->id], $usuario);
 
-            return ['ccf_nuevo' => $y->refresh(), 'nc' => $z->refresh(), 'ccf_creado' => $idNuevo === null, 'nc_creada' => $nc === null];
+            return ['ccf_nuevo' => $y->refresh(), 'nc' => $z->refresh(), 'notas_previas' => $previas,
+                'ccf_creado' => $idNuevo === null, 'nc_creada' => $nc === null];
         });
 
         // Con los dos ya aceptados no queda nada por emitir: el albarán pasa en este mismo paso.
@@ -161,18 +169,23 @@ class Refacturacion
 
     /**
      * Lo que el cliente ya pagó de X, o está por decidirse, no se anula con una nota: al
-     * refacturar y, otra vez, al emitir la nota (el pago pudo llegar en el medio). null si nada.
+     * refacturar y, otra vez, al emitir la nota (`$alEmitir`: el pago pudo llegar en el medio).
+     * null si nada.
      */
-    private function motivoPorPagos(Dte $x): ?string
+    private function motivoPorPagos(Dte $x, bool $alEmitir = false): ?string
     {
         $cobros = CobroDocumento::where('dte_id', $x->id)->where('tipo_dte', TipoDte::CreditoFiscal->value)
             ->withExists(['eventos as pago_en_revision' => fn ($e) => $e->enRevision()])->get();
         foreach ($cobros as $cobro) {
             if ($cobro->getAttribute('pago_estado') !== EstadoPagoCobro::Pendiente || Dinero::comparar($cobro->monto_pagado ?? '0', '0') !== 0) {
-                return 'El '.$this->nombre($x).' ya tiene un pago registrado en Cobros: no se puede anular.';
+                return $alEmitir
+                    ? 'Esta nota no se emite: el '.$this->nombre($x).' ya tiene un pago registrado en Cobros y no se puede anular. Borrala.'
+                    : 'El '.$this->nombre($x).' ya tiene un pago registrado en Cobros: no se puede anular.';
             }
             if ($cobro->getAttribute('pago_en_revision')) {
-                return 'El '.$this->nombre($x).' tiene un pago en revisión en Cobros: decidí ese pago primero.';
+                return $alEmitir
+                    ? 'Esta nota no se emite todavía: el '.$this->nombre($x).' tiene un pago en revisión en Cobros. Decidí ese pago y volvé a emitir esta nota.'
+                    : 'El '.$this->nombre($x).' tiene un pago en revisión en Cobros: decidí ese pago primero.';
             }
         }
 
@@ -180,33 +193,211 @@ class Refacturacion
     }
 
     /**
-     * Las notas que X ya tiene. Sin ninguna vigente, la nota se hace ahora. Con la que ya lo
-     * deja en $0.00 y se eligió, se usa esa (y se devuelve). Cualquier otra combinación
-     * descontaría de más o dejaría saldo.
+     * Las notas que X ya tiene. Con la que lo deja en $0.00 y se eligió, se usa esa
+     * ({@see motivoNotaElegida()}). Si no, la nota se hace ahora por lo que falta: las vigentes
+     * quedan como están, y solo se puede si el cliente ya descontó cada una
+     * ({@see motivoPorNotasPrevias()}) y la nota cabe ({@see motivoPorLoQueFalta()}). Devuelve
+     * la nota elegida (null si hay que hacerla) y las notas previas.
+     *
+     * @return array{0: ?Dte, 1: Collection<int, Dte>}
      */
-    private function validarNotas(Dte $x, ?Dte $nc, bool $seEligio): ?Dte
+    private function validarNotas(Dte $x, ?Dte $nc, bool $seEligio): array
     {
-        $candidatas = $this->ncCandidatas($x);
+        $vigentes = $this->saldos->notasVigentes($x);
 
         if ($seEligio) {
-            if ($nc === null || ! $candidatas->contains('id', $nc->id)) {
-                $this->rechazar('nc_existente', 'Esa nota de crédito no deja al '.$this->nombre($x).' en $0.00 por sí sola: no sirve para refacturarlo.');
+            $motivo = $nc === null ? 'Esa nota de crédito no es la que deja al '.$this->nombre($x).' en $0.00: no sirve para refacturarlo.'
+                : $this->motivoNotaElegida($x, $nc, $vigentes);
+            if ($motivo !== null) {
+                $this->rechazar('nc_existente', $motivo);
             }
             if ($lote = $this->loteEditable($nc)) {
                 $this->rechazar('nc_existente', 'La '.$this->nombre($nc).' está en el PPQ #'.$lote->id
                     .', que todavía admite cambios: sacá la NC del PPQ #'.$lote->id.'.');
             }
 
-            return $nc;
+            return [$nc, $vigentes->reject(fn (Dte $v) => $v->id === $nc->id)->values()];
         }
 
-        if (Dinero::comparar($this->saldos->saldo($x), Dinero::redondear($x->monto_total_operacion ?? '0')) !== 0) {
-            $this->rechazar('refacturar', $candidatas->isNotEmpty()
-                ? 'Este CCF ya tiene la '.$this->nombre($candidatas->first()).', que lo deja en $0.00: elegí «Usar la nota que ya hiciste» en vez de hacer otra.'
-                : 'Este CCF ya tiene notas de crédito vigentes que no lo dejan en $0.00: una nota por el total descontaría de más. Hay que resolverlo a mano.');
+        $candidata = $this->ncCandidatas($x)->first();
+        if ($candidata !== null) {
+            $otras = $vigentes->reject(fn (Dte $v) => $v->id === $candidata->id)->values();
+            $this->rechazar('refacturar', 'Este CCF ya tiene la '.$this->nombre($candidata).', que lo deja en $0.00'
+                .($otras->isEmpty() ? '' : ' junto con '.$this->nombres($otras).', que el cliente ya descontó')
+                .': elegí «Usar la nota que ya hiciste» en vez de hacer otra.');
+        }
+
+        if ($motivo = $this->motivoPorNotasPrevias($x, $vigentes) ?? $this->motivoPorLoQueFalta($x, $vigentes)) {
+            $this->rechazar('refacturar', $motivo);
+        }
+
+        return [null, $vigentes];
+    }
+
+    /**
+     * Por qué `$nc`, ya hecha, no puede ser la nota que anula X, o null si puede. Tiene que ser
+     * la vigente MÁS NUEVA de X, aceptada de verdad, igual a lo que le falta después de las
+     * demás ({@see loQueFalta()}), con las demás ya descontadas por el cliente
+     * ({@see motivoPorNotasPrevias()}), y sin ningún pago en Cobros: el CCF nuevo va por la
+     * venta entera, así que una nota que el cliente ya descontó se le descontaría dos veces.
+     *
+     * @param  Collection<int, Dte>  $vigentes  las notas vigentes de X
+     */
+    private function motivoNotaElegida(Dte $x, Dte $nc, Collection $vigentes): ?string
+    {
+        $otras = $vigentes->reject(fn (Dte $v) => $v->id === $nc->id)->values();
+        if (! $vigentes->contains('id', $nc->id) || $otras->contains(fn (Dte $v) => $v->id > $nc->id)
+            || ! $nc->aceptadoRealmentePorMh() || $this->comparar($nc, $this->loQueFalta($x, $otras)) !== []) {
+            return 'Esa nota de crédito no es la que deja al '.$this->nombre($x).' en $0.00: no sirve para refacturarlo.';
+        }
+        if ($motivo = $this->motivoPorNotasPrevias($x, $otras) ?? $this->motivoPorLoQueFalta($x, $otras)) {
+            return $motivo;
+        }
+
+        $doc = $this->cobroDeNota($nc);
+        if ($doc?->getAttribute('pago_en_revision') || app(NcPosterioresLotePpq::class)->motivo($nc) === NcPosterioresLotePpq::PAGO_EN_REVISION) {
+            return 'La '.$this->nombre($nc).' tiene un pago en revisión en Cobros: si el cliente la descontó, no puede ser la nota que anula el CCF, '
+                .'porque el CCF nuevo va por la venta entera. Decidí ese pago primero.';
+        }
+        if (($doc !== null && ($doc->getAttribute('pago_estado') !== EstadoPagoCobro::Pendiente || Dinero::comparar($doc->monto_pagado ?? '0', '0') !== 0))
+            || app(NcPosterioresLotePpq::class)->motivo($nc) !== null) {
+            return 'El cliente ya descontó la '.$this->nombre($nc).' en Cobros: no puede ser la nota que anula el CCF, '
+                .'porque el CCF nuevo va por la venta entera y se le descontaría dos veces.';
         }
 
         return null;
+    }
+
+    /**
+     * Por qué las notas vigentes de X (sin la que lo anula) no dejan refacturarlo, o null si
+     * no tiene o si el cliente ya descontó cada una: solo así la nota de la refacturación va por
+     * lo que falta y nada se descuenta dos veces. «Ya descontada» es aceptada por Hacienda,
+     * «Pagada» en Cobros (un faltante o una diferencia no dicen cuánto descontó), dada por
+     * descontada por la regla de los PPQ ({@see NcPosterioresLotePpq::motivos()}), sin un pago
+     * en revisión y fuera de un PPQ que todavía se arma. Si X no está en Cobros no se puede
+     * saber. Al refacturar y, otra vez, al emitir la nota (`$alEmitir`: un pago pudo deshacerse
+     * en el medio), con lo que hay que hacer en cada caso.
+     *
+     * @param  Collection<int, Dte>  $previas
+     */
+    private function motivoPorNotasPrevias(Dte $x, Collection $previas, bool $alEmitir = false): ?string
+    {
+        if ($previas->isEmpty()) {
+            return null;
+        }
+        $una = $previas->count() === 1;
+        if (! CobroDocumento::where('dte_id', $x->id)->where('tipo_dte', TipoDte::CreditoFiscal->value)->exists()) {
+            return $alEmitir
+                ? 'Esta nota no se emite: el '.$this->nombre($x).' ya no está en Cobros, y no se puede saber si el cliente descontó '
+                    .$this->nombres($previas).'. Revisalo en Cobros.'
+                : 'Este CCF ya tiene '.($una ? 'una nota de crédito vigente que no lo deja' : 'notas de crédito vigentes que no lo dejan')
+                    .' en $0.00 ('.$this->nombres($previas).') y no está en Cobros: no se puede saber si el cliente ya '.($una ? 'la' : 'las')
+                    .' descontó, así que «Refacturar» no sirve. Hacelo a mano: la nota de crédito por lo que le falta en '
+                    .'«Otra nota de crédito para este CCF» y el CCF nuevo con «Duplicar».';
+        }
+
+        // Cada caso: qué pasa con la nota y qué hacer, sin repetir la instrucción.
+        $dice = fn (string $que, string $hacer) => $alEmitir
+            ? 'Esta nota no se emite todavía: '.lcfirst($que).'. '.$hacer.' y volvé a emitir esta nota.'
+            : $que.'. '.$hacer.' y volvé a tocar «Refacturar».';
+        $motivos = app(NcPosterioresLotePpq::class)->motivos($previas);
+        $docs = CobroDocumento::where('tipo_dte', TipoDte::NotaCredito->value)->whereIn('dte_id', $previas->pluck('id'))
+            ->withExists(['eventos as pago_en_revision' => fn ($e) => $e->enRevision()])->get()->keyBy('dte_id');
+        foreach ($previas->sortBy('id') as $nc) {
+            $nombre = 'La '.$this->nombre($nc);
+            $monto = ' ($'.number_format((float) $nc->total_pagar, 2).')';
+            $doc = $docs->get($nc->id);
+            if (! $nc->aceptadoRealmentePorMh()) {
+                return $dice($nombre.' de este CCF todavía está en camino a Hacienda', 'Esperá a que la acepte');
+            }
+            if ($doc?->getAttribute('pago_en_revision') || ($motivos[$nc->id] ?? null) === NcPosterioresLotePpq::PAGO_EN_REVISION) {
+                return $alEmitir ? $dice($nombre.' de este CCF tiene un pago en revisión en Cobros', 'Decidí ese pago')
+                    : $nombre.' de este CCF tiene un pago en revisión en Cobros: decidí ese pago primero.';
+            }
+            $estado = $doc?->getAttribute('pago_estado');
+            if (in_array($estado, [EstadoPagoCobro::Parcial, EstadoPagoCobro::Diferencia], true)) {
+                return $dice($nombre.$monto.' de este CCF figura en Cobros como «'.$estado->label().'», con $'
+                    .number_format((float) $doc->monto_pagado, 2).' cobrados'.($alEmitir ? ', y' : ':').' no se sabe si el cliente la descontó entera',
+                    'Resolvelo en Cobros');
+            }
+            if ($estado !== EstadoPagoCobro::Pagado || ($motivos[$nc->id] ?? null) !== NcPosterioresLotePpq::YA_DESCONTADA) {
+                if (! $alEmitir && ($noCuadra = $this->motivoNotaQueNoCuadra($x, $nc, $previas))) {
+                    return $noCuadra;
+                }
+
+                return $alEmitir
+                    ? $dice($nombre.$monto.' de este CCF todavía no la descontó el cliente en Cobros', 'Esperá a que llegue su pago en el TXT')
+                    : $nombre.$monto.' de este CCF todavía no la descontó el cliente en Cobros, y solo se refactura un CCF cuyas notas el cliente ya descontó. '
+                        .'Esperá a que llegue su pago en el TXT y volvé a tocar «Refacturar».';
+            }
+            if ($lote = $this->loteEditable($nc)) {
+                return $alEmitir
+                    ? $dice($nombre.' de este CCF está en el PPQ #'.$lote->id.', que todavía admite cambios', 'Sacala del PPQ #'.$lote->id)
+                    : $nombre.' de este CCF está en el PPQ #'.$lote->id.', que todavía admite cambios: sacala del PPQ #'.$lote->id.' primero.';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Si `$nc`, sin descontar, es la última nota de X y le falta o le sobra menos de un dólar
+     * para ser la que lo anula, no es una parcial que vaya a llegar en el TXT: es la que se hizo
+     * a mano para anularlo y no cuadra. Dice cuánto tendría que ser y qué hacer; null si no.
+     *
+     * @param  Collection<int, Dte>  $vigentes
+     */
+    private function motivoNotaQueNoCuadra(Dte $x, Dte $nc, Collection $vigentes): ?string
+    {
+        $otras = $vigentes->reject(fn (Dte $v) => $v->id === $nc->id)->values();
+        if ($otras->contains(fn (Dte $v) => $v->id > $nc->id)) {
+            return null;
+        }
+        $exacta = $this->loQueFalta($x, $otras)['total a pagar'];
+        $diferencia = Dinero::restar((string) $nc->total_pagar, $exacta);
+        if (Dinero::comparar($diferencia, '0') === 0 || Dinero::comparar(ltrim($diferencia, '-'), '1.00') > 0) {
+            return null;
+        }
+
+        return 'La '.$this->nombre($nc).' ($'.number_format((float) $nc->total_pagar, 2).') no cuadra con lo que le falta a este CCF: tendría que ser por $'
+            .number_format((float) $exacta, 2).($otras->isEmpty() ? '' : ', junto con '.$this->nombres($otras).', que el cliente ya descontó')
+            .'. Así no lo deja en $0.00: invalidala y volvé a tocar «Refacturar», que hace la nota exacta.';
+    }
+
+    /**
+     * Por qué la nota por lo que le falta a X no se puede hacer, aunque el cliente ya descontó
+     * las previas, o null si se puede: ya no le falta nada, o su retención no cabe. Cada nota
+     * retiene el 1 % de su propia base redondeado, y con la parcial y lo que falta por encima de
+     * $100 las dos pueden redondear para arriba y pasar la retención del CCF: la nota exacta no
+     * cabe, y bajarla deja un saldo que no es solo un centavo. Eso lo decide la contadora.
+     *
+     * @param  Collection<int, Dte>  $previas
+     */
+    private function motivoPorLoQueFalta(Dte $x, Collection $previas): ?string
+    {
+        if ($previas->isEmpty()) {
+            return null;
+        }
+        $falta = $this->loQueFalta($x, $previas);
+        if (Dinero::comparar($falta['total'], '0') <= 0) {
+            return 'Este CCF ya quedó en $'.number_format((float) $this->residuo($x, $previas), 2).' con '.$this->nombres($previas)
+                .', que el cliente ya descontó: no queda nada por anular ni por refacturar.';
+        }
+        $queda = $this->residuo($x, $previas, 'iva_retenido');
+        if (Dinero::comparar($falta['IVA retenido'], $queda) > 0) {
+            return 'No se puede refacturar este CCF: la nota por lo que le falta retendría $'.number_format((float) $falta['IVA retenido'], 2)
+                .' de IVA, y al CCF solo le quedan $'.number_format((float) $queda, 2).' de retención después de '.$this->nombres($previas)
+                .'. Es por el redondeo de la retención de cada nota, y así la nota no cabe en el CCF. Consultalo con la contadora antes de hacer nada a mano.';
+        }
+
+        return null;
+    }
+
+    /** El documento de Cobros de una nota, con `pago_en_revision`; null si no tiene. */
+    private function cobroDeNota(Dte $nc): ?CobroDocumento
+    {
+        return CobroDocumento::where('tipo_dte', TipoDte::NotaCredito->value)->where('dte_id', $nc->id)
+            ->withExists(['eventos as pago_en_revision' => fn ($e) => $e->enRevision()])->first();
     }
 
     /** Y: la misma venta que X (mismo cliente, sala, orden de compra y montos), aceptada o en borrador. */
@@ -248,25 +439,28 @@ class Refacturacion
     }
 
     /**
-     * La nota que deja a X en $0.00: un concepto por cada bolsa de X (gravado, exento, no
-     * sujeto) por su monto NETO, es decir después del descuento global de X.
+     * La nota que deja a X en $0.00: un concepto por cada bolsa de lo que le falta
+     * ({@see loQueFalta()}: gravado, exento, no sujeto) por su monto NETO, es decir después del
+     * descuento global.
      *
      * Si el perfil del cliente le da un porcentaje de descuento a la modalidad «otro», la nota
      * lo aplica sobre su propio subtotal; entonces cada concepto va por el neto ÷ (1 − %) y, con
      * una sola bolsa, se prueba ±5 centavos hasta que el neto quede igual (como la nota de un
-     * ajuste de Cobros). Al final tiene que cuadrar campo por campo con X y caber en su saldo;
-     * si no, nada queda creado.
+     * ajuste de Cobros). Al final tiene que cuadrar campo por campo con lo que falta y caber en
+     * el saldo de X; si no, nada queda creado.
+     *
+     * @param  Collection<int, Dte>  $previas
      */
-    private function ncExacta(Dte $x, Dte $y, User $usuario): Dte
+    private function ncExacta(Dte $x, Dte $y, Collection $previas, User $usuario): Dte
     {
-        $texto = 'Anulación total del CCF '.$this->numeroFiscal($x).': '
-            .(filled($y->numero_control) ? 'se refacturó en el CCF '.$y->numero_control : 'se refactura en un CCF nuevo');
+        $falta = $this->loQueFalta($x, $previas);
+        $texto = $this->concepto($x, $y, $previas);
 
         /** @var array<string, DteLinea> $lineas */
         $lineas = [];
         try {
             $z = $this->borradores->crearNotaCredito($x, ['tipo' => TipoNotaCredito::Otro->value, 'motivo' => $texto], $usuario);
-            foreach ($this->netosPorBolsa($x) as $impuesto => $neto) {
+            foreach ($this->netosPorBolsa($falta) as $impuesto => $neto) {
                 $lineas[$impuesto] = $this->borradores->agregarConceptoNotaCredito($z, [
                     'descripcion' => $texto, 'monto' => $neto, 'tipo_impuesto' => $impuesto,
                 ]);
@@ -278,7 +472,7 @@ class Refacturacion
         $porcentaje = (string) $z->refresh()->descuento_porcentaje_aplicado;
         if ($lineas !== [] && Dinero::comparar($porcentaje, '0') > 0) {
             $factor = Dinero::restar('1', Dinero::dividir($porcentaje, '100'));
-            foreach ($this->netosPorBolsa($x) as $impuesto => $neto) {
+            foreach ($this->netosPorBolsa($falta) as $impuesto => $neto) {
                 $lineas[$impuesto]->update(['precio_unitario' => Dinero::redondear(Dinero::dividir($neto, $factor))]);
             }
             $this->borradores->recalcular($z);
@@ -289,7 +483,7 @@ class Refacturacion
                 $linea = $lineas[array_key_first($lineas)];
                 $centro = (string) $linea->precio_unitario;
                 foreach (['-0.01', '0.01', '-0.02', '0.02', '-0.03', '0.03', '-0.04', '0.04', '-0.05', '0.05'] as $delta) {
-                    if ($this->diferencias($z, $x) === []) {
+                    if ($this->comparar($z, $falta) === []) {
                         break;
                     }
                     $linea->update(['precio_unitario' => Dinero::redondear(Dinero::sumar($centro, $delta))]);
@@ -299,33 +493,57 @@ class Refacturacion
         }
 
         $z->refresh();
-        $diferencias = $this->diferencias($z, $x);
+        $diferencias = $this->comparar($z, $falta);
         $exceso = $this->saldos->exceso($z);
         if ($lineas === [] || $diferencias !== [] || $exceso !== null) {
             $this->rechazar('refacturar', 'No se pudo armar una nota de crédito que deje el '.$this->nombre($x).' exactamente en $0.00'
                 .($diferencias !== [] ? ' (no cuadra: '.implode(', ', $diferencias).')' : '').'. '
                 .($exceso !== null ? $exceso.' ' : '')
-                .'Hacé la nota a mano desde «Nota de crédito» y después volvé a «Refacturar» para elegirla.');
+                .'Hacé la nota a mano en «Otra nota de crédito para este CCF», por $'.number_format((float) $falta['total a pagar'], 2)
+                .', y después volvé a «Refacturar» para elegirla.');
         }
 
         return $z;
     }
 
     /**
-     * Monto NETO de cada bolsa de X (lo que vale después del descuento global), solo las que
-     * tienen algo.
+     * El texto de la nota (motivo y concepto): qué anula, después de qué parciales y dónde se
+     * refactura. El concepto va en una columna de 255: con muchas parciales no se nombran una
+     * por una, se cuentan.
      *
+     * @param  Collection<int, Dte>  $previas
+     */
+    private function concepto(Dte $x, Dte $y, Collection $previas): string
+    {
+        $donde = ': '.(filled($y->numero_control) ? 'se refacturó en el CCF '.$y->numero_control : 'se refactura en un CCF nuevo');
+        if ($previas->isEmpty()) {
+            return 'Anulación total del CCF '.$this->numeroFiscal($x).$donde;
+        }
+
+        $numeros = $previas->map(fn (Dte $nc) => $this->numeroFiscal($nc))->values();
+        $texto = 'Anulación del saldo del CCF '.$this->numeroFiscal($x).', después de '
+            .($numeros->count() === 1 ? 'la NC '.$numeros->first() : 'las NC '.$numeros->slice(0, -1)->implode(', ').' y '.$numeros->last()).$donde;
+
+        return mb_strlen($texto) <= 255 ? $texto
+            : 'Anulación del saldo del CCF '.$this->numeroFiscal($x).', después de '.$numeros->count().' notas de crédito ya descontadas'.$donde;
+    }
+
+    /**
+     * Monto NETO de cada bolsa de lo que falta (lo que vale después del descuento global), solo
+     * las que tienen algo.
+     *
+     * @param  array<string, string>  $falta  {@see loQueFalta()}
      * @return array<string, string> [valor de TipoImpuesto => neto]
      */
-    private function netosPorBolsa(Dte $x): array
+    private function netosPorBolsa(array $falta): array
     {
         $netos = [
-            TipoImpuesto::Gravado->value => Dinero::restar($x->total_gravado ?? '0', $x->descuento_gravado ?? '0'),
-            TipoImpuesto::Exento->value => Dinero::restar($x->total_exento ?? '0', $x->descuento_exento ?? '0'),
-            TipoImpuesto::NoSujeto->value => Dinero::restar($x->total_no_sujeto ?? '0', $x->descuento_no_sujeto ?? '0'),
+            TipoImpuesto::Gravado->value => $falta['gravado'],
+            TipoImpuesto::Exento->value => $falta['exento'],
+            TipoImpuesto::NoSujeto->value => $falta['no sujeto'],
         ];
 
-        return array_filter(array_map(fn (string $n) => Dinero::redondear($n), $netos), fn (string $n) => Dinero::comparar($n, '0') > 0);
+        return array_filter($netos, fn (string $n) => Dinero::comparar($n, '0') > 0);
     }
 
     // ─────────────────────────── Completar ───────────────────────────
@@ -338,8 +556,8 @@ class Refacturacion
      * Es una excepción, a propósito, a que el albarán de un CCF presentado no se mueve
      * ({@see VinculadorAlbaranes::albaranMovible()}): X puede estar presentado desde su mes,
      * pero ya no vale nada (la nota lo dejó en $0.00), no tiene pagos ni pagos en revisión, ni
-     * devoluciones AC04. Y en cambio tiene que estar libre: sin presentar, sin pagos y sin otro
-     * albarán.
+     * devoluciones AC04 (salvo las de sus notas parciales ya descontadas, que se quedan con X).
+     * Y en cambio tiene que estar libre: sin presentar, sin pagos y sin otro albarán.
      *
      * El AC01 sale del vínculo de Cobros de X o, si no lo tiene, del único renglón de X en un
      * PPQ. Se suelta de X con los mismos campos que la liberación de un CCF invalidado y se
@@ -467,7 +685,7 @@ class Refacturacion
         $quien = $usuario ?? $this->quienRefacturo($x);
 
         if ($albaran !== null) {
-            if ($motivo = $this->motivoParaNoPasar($x, $y, $docX, $docY, $albaran)) {
+            if ($motivo = $this->motivoParaNoPasar($x, $y, $docX, $docY, $albaran, $refacturacion['notas_previas'])) {
                 return $motivo;
             }
             if ($quien === null) {
@@ -507,7 +725,12 @@ class Refacturacion
             return 'Falta que Hacienda acepte '.implode(' y ', array_map(fn (Dte $doc) => 'el '.$this->nombre($doc), $faltan))
                 .'. Cuando los acepte, el albarán pasa solo al CCF nuevo.';
         }
-        if (Dinero::comparar($this->saldos->saldo($x), '0') !== 0) {
+        // Lo que queda es nada o el centavo que el redondeo del IVA no deja anular: lo que
+        // tenía que dejar una nota por lo que falta después de las otras.
+        $otras = $this->saldos->notasVigentes($x)->reject(fn (Dte $nc) => $nc->id === $z->id)->values();
+        $saldo = $this->saldos->saldo($x);
+        if (Dinero::comparar($saldo, '0') < 0
+            || Dinero::comparar($saldo, Dinero::restar($this->residuo($x, $otras), $this->loQueFalta($x, $otras)['total'])) !== 0) {
             return 'La '.$this->nombre($z).' todavía no deja al '.$this->nombre($x).' en $0.00: revisá sus notas de crédito.';
         }
         if (! $this->sinNotas($y)) {
@@ -544,8 +767,14 @@ class Refacturacion
         return $albaran;
     }
 
-    /** Lo que en Cobros impide mover el AC01 de X a Y, o null si se puede. */
-    private function motivoParaNoPasar(Dte $x, Dte $y, ?CobroDocumento $docX, ?CobroDocumento $docY, PpqAlbaran $albaran): ?string
+    /**
+     * Lo que en Cobros impide mover el AC01 de X a Y, o null si se puede. Las AC04 de X que ya
+     * tienen su nota entre las parciales descontadas con las que se refacturó no frenan: esa
+     * devolución ya se acreditó y se cobró, y se queda con X.
+     *
+     * @param  list<int>  $previas  ids de esas notas
+     */
+    private function motivoParaNoPasar(Dte $x, Dte $y, ?CobroDocumento $docX, ?CobroDocumento $docY, PpqAlbaran $albaran, array $previas): ?string
     {
         // Ya está en Y y no en X (una refacturación anterior con el mismo Y lo pasó): no hay
         // nada que mover, aunque Y ya esté presentado.
@@ -557,7 +786,10 @@ class Refacturacion
             if (! in_array((int) $docX->id, $saldados, true) || $docX->tienePagosEnRevision()) {
                 return 'El '.$this->nombre($x).' tiene pagos o pagos en revisión en Cobros: su albarán no se mueve. Resolvelo en Cobros.';
             }
-            if (app(DevolucionesAlbaran::class)->vinculadas($docX)->isNotEmpty()) {
+            $devoluciones = app(DevolucionesAlbaran::class);
+            $ac04 = $devoluciones->vinculadas($docX);
+            $resueltas = $devoluciones->ncPorAlbaran($ac04)->filter(fn (DteAlbaran $a) => in_array((int) $a->dte_id, $previas, true));
+            if ($ac04->reject(fn (PpqAlbaran $a) => $resueltas->has($a->numero_albaran))->isNotEmpty()) {
                 return 'El '.$this->nombre($x).' tiene devoluciones (AC04) vinculadas: pasá el albarán a mano en Cobros.';
             }
         }
@@ -624,8 +856,11 @@ class Refacturacion
     /**
      * Por qué este documento no se puede generar, o null si se puede. Una nota que anula un
      * CCF refacturado tiene que seguir dejándolo en $0.00 sola, y el CCF nuevo en borrador
-     * tiene que seguir siendo la misma venta: alguien pudo editarlos después de prepararlos.
-     * Lo llama {@see DteGeneracionService} junto al freno de las copias.
+     * tiene que seguir siendo la misma venta: alguien pudo editarlos después de prepararlos, y
+     * un pago de Cobros pudo deshacerse o llegar otra nota después de generarlos. Lo llaman,
+     * junto al freno de las copias, la generación, la firma, la transmisión y los lotes de
+     * contingencia ({@see DteGeneracionService}, {@see DteFirmaService},
+     * {@see DteTransmisionService}, {@see DteTransmisionResiliente}, {@see LoteDteService}).
      */
     public function motivoParaNoEmitir(Dte $dte): ?string
     {
@@ -642,7 +877,8 @@ class Refacturacion
         // Si X se volvió a refacturar con otro par, este quedó de una vez anterior: emitirlo
         // facturaría (o anularía) la venta dos veces. Manda la última refacturación de X.
         $esNota = $anotacion->description === self::ANULA;
-        $actual = $this->anotaciones($x, [self::REFACTURADO])->last()?->properties[$esNota ? 'nc_id' : 'ccf_nuevo_id'] ?? null;
+        $refacturado = $this->anotaciones($x, [self::REFACTURADO])->last();
+        $actual = $refacturado?->properties[$esNota ? 'nc_id' : 'ccf_nuevo_id'] ?? null;
         if ($actual !== null && (int) $actual !== (int) $dte->id) {
             $otro = Dte::withTrashed()->find((int) $actual);
             $ahora = $otro !== null ? ' (ahora es '.($esNota ? 'la ' : 'el ').$this->nombre($otro).')' : '';
@@ -653,19 +889,26 @@ class Refacturacion
         }
 
         if ($esNota) {
-            if ($diferencias = $this->diferencias($dte, $x)) {
+            // Las otras notas vigentes de X tienen que ser las mismas que al refacturar: las
+            // parciales ya descontadas con las que se contó, o ninguna.
+            $previas = array_map('intval', $refacturado?->properties['notas_previas'] ?? []);
+            $otras = $this->saldos->notasVigentes($x)->reject(fn (Dte $nc) => $nc->id === $dte->id)->values();
+            if ($nueva = $otras->first(fn (Dte $nc) => ! in_array($nc->id, $previas, true))) {
+                return 'La '.$this->nombre($nueva).' ($'.number_format((float) $nueva->total_pagar, 2).') ya descuenta del '.$this->nombre($x)
+                    .' desde que se refacturó: esta nota ya no lo deja en $0.00. Borrala y volvé a tocar «Refacturar» en la ficha de ese CCF.';
+            }
+            if (($caida = collect($previas)->first(fn (int $id) => ! $otras->contains('id', $id))) !== null) {
+                $cayo = Dte::withTrashed()->find($caida);
+
+                return ($cayo !== null ? 'La '.$this->nombre($cayo) : 'Una nota parcial').', con la que se contó al refacturar el '.$this->nombre($x)
+                    .', ya no vale: esta nota, hecha por lo que le faltaba, ya no lo deja en $0.00. Borrala y volvé a tocar «Refacturar» en la ficha de ese CCF.';
+            }
+            if ($diferencias = $this->comparar($dte, $this->loQueFalta($x, $otras))) {
                 return 'Esta nota anula el '.$this->nombre($x).' para refacturarlo y ya no lo deja en $0.00 (cambió: '
                     .implode(', ', $diferencias).'). Borrala y volvé a tocar «Refacturar» en la ficha de ese CCF.';
             }
-            if (Dinero::comparar($this->saldos->saldo($x, $dte->id), Dinero::redondear($x->monto_total_operacion ?? '0')) !== 0) {
-                return 'Otra nota de crédito ya descuenta del '.$this->nombre($x).': esta ya no lo deja en $0.00 sola. '
-                    .'Revisá las notas de ese CCF antes de emitirla.';
-            }
-            if ($motivo = $this->motivoPorPagos($x)) {
-                return $motivo.' Resolvelo en Cobros antes de emitir esta nota.';
-            }
 
-            return null;
+            return $this->motivoPorNotasPrevias($x, $otras, alEmitir: true) ?? $this->motivoPorPagos($x, alEmitir: true);
         }
 
         if (! $this->mismaVenta($dte, $x)) {
@@ -709,13 +952,14 @@ class Refacturacion
     /**
      * Lo que la ficha necesita saber de este documento: qué papel tiene en una refacturación
      * (`rol`: 'refacturado' si es X, 'refactura' si es Y, 'anula' si es Z) y los otros dos.
-     * `completada`, `albaran_pasado` y `motivo` solo se saben desde X; `completada` es de ESTE
+     * `notas_previas` (ids de las parciales ya descontadas con las que se contó) se sabe desde X
+     * y desde la nota. `completada`, `albaran_pasado` y `motivo` solo desde X; `completada` es de ESTE
      * par (Y y Z, los dos): si se refacturó otra vez porque el primer par se cayó, la anterior
      * no cuenta. `albaran_pasado`: al completarse, X tenía un albarán y pasó a Y (sin albarán,
      * queda completa igual y no hubo nada que pasar). Una consulta a la bitácora; otra para los
      * documentos, solo si hay algo.
      *
-     * @return array{rol: string, ccf: ?Dte, ccf_nuevo: ?Dte, nc: ?Dte, completada: bool, albaran_pasado: bool, motivo: ?string}|null
+     * @return array{rol: string, ccf: ?Dte, ccf_nuevo: ?Dte, nc: ?Dte, completada: bool, albaran_pasado: bool, motivo: ?string, notas_previas: list<int>}|null
      */
     public function deDocumento(Dte $dte): ?array
     {
@@ -734,6 +978,14 @@ class Refacturacion
         $docs = Dte::withTrashed()->whereKey($ids)->get()->keyBy('id');
         $doc = fn (string $clave) => $docs->get((int) ($datos[$clave] ?? 0));
 
+        // La nota que anula: las parciales con las que se contó están en la anotación de X.
+        $previas = match ($ultima->description) {
+            self::REFACTURADO => $datos['notas_previas'] ?? [],
+            self::ANULA => $doc('ccf_id') === null ? [] : ($this->anotaciones($doc('ccf_id'), [self::REFACTURADO])
+                ->last(fn (Activity $a) => (int) ($a->properties['nc_id'] ?? 0) === (int) $dte->id)?->properties['notas_previas'] ?? []),
+            default => [],
+        };
+
         $completada = $ultima->description !== self::REFACTURADO ? null
             : $anotaciones->last(fn (Activity $a) => $a->description === self::COMPLETADA
                 && (int) ($a->properties['ccf_nuevo_id'] ?? 0) === (int) ($datos['ccf_nuevo_id'] ?? 0)
@@ -742,9 +994,9 @@ class Refacturacion
         return match ($ultima->description) {
             self::REFACTURADO => ['rol' => 'refacturado', 'ccf' => $dte, 'ccf_nuevo' => $doc('ccf_nuevo_id'), 'nc' => $doc('nc_id'),
                 'completada' => $completada !== null, 'albaran_pasado' => ($completada?->properties['albaran_id'] ?? null) !== null,
-                'motivo' => $datos['motivo'] ?? null],
-            self::REFACTURA => ['rol' => 'refactura', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $dte, 'nc' => null, 'completada' => false, 'albaran_pasado' => false, 'motivo' => null],
-            default => ['rol' => 'anula', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $doc('ccf_nuevo_id'), 'nc' => $dte, 'completada' => false, 'albaran_pasado' => false, 'motivo' => null],
+                'motivo' => $datos['motivo'] ?? null, 'notas_previas' => array_map('intval', $previas)],
+            self::REFACTURA => ['rol' => 'refactura', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $dte, 'nc' => null, 'completada' => false, 'albaran_pasado' => false, 'motivo' => null, 'notas_previas' => []],
+            default => ['rol' => 'anula', 'ccf' => $doc('ccf_id'), 'ccf_nuevo' => $doc('ccf_nuevo_id'), 'nc' => $dte, 'completada' => false, 'albaran_pasado' => false, 'motivo' => null, 'notas_previas' => array_map('intval', $previas)],
         };
     }
 
@@ -845,20 +1097,55 @@ class Refacturacion
     }
 
     /**
-     * La nota que X ya tiene y que sirve para refacturarlo: la ÚNICA vigente, aceptada de
-     * verdad, que lo deja en $0.00 por sí sola y cuadra con él. Ninguna, o esa.
+     * La nota que X ya tiene y que sirve para refacturarlo: su última vigente, si es la que lo
+     * anula ({@see motivoNotaElegida()}). Ninguna, o esa.
      *
      * @return Collection<int, Dte>
      */
     public function ncCandidatas(Dte $ccf): Collection
     {
         $vigentes = $this->saldos->notasVigentes($ccf);
-        $nc = $vigentes->count() === 1 ? $vigentes->first() : null;
+        $ultima = $vigentes->sortBy('id')->last();
 
-        return $nc !== null && $nc->aceptadoRealmentePorMh()
-            && Dinero::comparar($this->saldos->saldo($ccf), '0') === 0
-            && $this->diferencias($nc, $ccf) === []
-            ? collect([$nc]) : collect();
+        return $ultima !== null && $this->motivoNotaElegida($ccf, $ultima, $vigentes) === null ? collect([$ultima]) : collect();
+    }
+
+    /**
+     * Lo que la sección «Refacturar» de la ficha dice antes del toque, sin crear nada: las
+     * notas vigentes que quedan como están (sin la ya hecha que se ofrece, `$notaHecha`), por
+     * qué no se puede refacturar si alguna no sirve ({@see motivoPorNotasPrevias()}) o la nota
+     * no cabe ({@see motivoPorLoQueFalta()}), el total a pagar de la nota que se haría
+     * ({@see loQueFalta()}), la resta a la vista (el total a pagar de X menos el de las
+     * previas, que no es el de la nota: cada una retiene sobre su base) y lo que le queda a X
+     * después de todas (el centavo que el redondeo del IVA no deja anular, o nada).
+     *
+     * @return array{previas: Collection<int, Dte>, motivo: ?string, monto: string, resta: string, residuo: string}
+     */
+    public function notasPrevias(Dte $x, ?Dte $notaHecha): array
+    {
+        $previas = $this->saldos->notasVigentes($x)->reject(fn (Dte $nc) => $nc->id === $notaHecha?->id)->values();
+        $falta = $this->loQueFalta($x, $previas);
+
+        return [
+            'previas' => $previas,
+            // Ser candidata ya exige que las demás estén descontadas.
+            'motivo' => $notaHecha !== null ? null : ($this->motivoPorNotasPrevias($x, $previas) ?? $this->motivoPorLoQueFalta($x, $previas)),
+            'monto' => $falta['total a pagar'],
+            'resta' => $this->residuo($x, $previas, 'total_pagar'),
+            'residuo' => Dinero::redondear(Dinero::restar($this->residuo($x, $previas), $falta['total'])),
+        ];
+    }
+
+    /**
+     * Lo que le queda a X después de estas notas: en su total o en otra columna (por ejemplo,
+     * la retención).
+     *
+     * @param  Collection<int, Dte>  $notas
+     */
+    public function residuo(Dte $x, Collection $notas, string $columna = 'monto_total_operacion'): string
+    {
+        return Dinero::redondear($notas->reduce(fn (string $queda, Dte $nc) => Dinero::restar($queda, (string) ($nc->getAttribute($columna) ?? '0')),
+            (string) ($x->getAttribute($columna) ?? '0')));
     }
 
     /**
@@ -870,24 +1157,86 @@ class Refacturacion
      */
     public function diferencias(Dte $doc, Dte $ccf): array
     {
-        $campos = [
-            'gravado' => fn (Dte $d) => Dinero::restar($d->total_gravado ?? '0', $d->descuento_gravado ?? '0'),
-            'exento' => fn (Dte $d) => Dinero::restar($d->total_exento ?? '0', $d->descuento_exento ?? '0'),
-            'no sujeto' => fn (Dte $d) => Dinero::restar($d->total_no_sujeto ?? '0', $d->descuento_no_sujeto ?? '0'),
-            'IVA' => fn (Dte $d) => (string) ($d->iva ?? '0'),
-            'IVA retenido' => fn (Dte $d) => (string) ($d->iva_retenido ?? '0'),
-            'total' => fn (Dte $d) => (string) ($d->monto_total_operacion ?? '0'),
-            'total a pagar' => fn (Dte $d) => (string) ($d->total_pagar ?? '0'),
-        ];
+        return $this->comparar($doc, $this->montos($ccf));
+    }
 
-        $distintos = [];
-        foreach ($campos as $etiqueta => $monto) {
-            if (Dinero::comparar(Dinero::redondear($monto($doc)), Dinero::redondear($monto($ccf))) !== 0) {
-                $distintos[] = $etiqueta;
-            }
+    /**
+     * Lo que tiene que llevar la nota que deja X en $0.00, con las etiquetas de
+     * {@see diferencias()}: sin notas previas, X entero; con ellas, cada bolsa neta de X menos
+     * la de las notas. El IVA y la retención los calcula la nota sobre su propio gravado, como
+     * cualquier nota:
+     *   · el IVA es el 13 % de su gravado, redondeado, y no siempre da el IVA de X menos el de
+     *     las notas. Si da un centavo más, la nota pasaría el IVA que le queda a X: el gravado
+     *     baja de a un centavo hasta que no lo pase. X queda con lo que el redondeo no deja
+     *     anular (un centavo, por lo general; {@see notasPrevias()} lo dice);
+     *   · la retención no se resta: cada nota retiene por su propia base (si el CCF retuvo y la
+     *     base pasa del umbral, como en DteBorradorService), así que una parcial chica no retiene
+     *     y la nota por lo que falta retiene sobre su base. Si no cabe, no se refactura
+     *     ({@see motivoPorLoQueFalta()}).
+     * El total es la suma de las bolsas y el IVA; el total a pagar, el total menos la retención.
+     *
+     * @param  Collection<int, Dte>  $previas
+     * @return array<string, string> etiqueta => monto
+     */
+    public function loQueFalta(Dte $x, Collection $previas): array
+    {
+        $falta = $this->montos($x);
+        if ($previas->isEmpty()) {
+            return $falta;
         }
 
-        return $distintos;
+        foreach ($previas as $nc) {
+            foreach ($this->montos($nc) as $etiqueta => $monto) {
+                $falta[$etiqueta] = Dinero::redondear(Dinero::restar($falta[$etiqueta], $monto));
+            }
+        }
+        $tasa = (string) config('dte.iva_tasa', 0.13);
+        $iva = fn (string $gravado) => Dinero::redondear(Dinero::multiplicar($gravado, $tasa));
+        while (Dinero::comparar($falta['gravado'], '0') > 0 && Dinero::comparar($iva($falta['gravado']), $falta['IVA']) > 0) {
+            $falta['gravado'] = Dinero::redondear(Dinero::restar($falta['gravado'], '0.01'));
+        }
+        $falta['IVA'] = Dinero::comparar($falta['gravado'], '0') > 0 ? $iva($falta['gravado']) : '0.00';
+        $falta['total'] = Dinero::redondear(Dinero::sumar(Dinero::sumar($falta['gravado'], $falta['IVA']),
+            Dinero::sumar($falta['exento'], $falta['no sujeto'])));
+        $retiene = (bool) $x->aplica_retencion_iva
+            && Dinero::comparar($falta['gravado'], (string) config('dte.retencion_iva_umbral', 100)) > 0;
+        $falta['IVA retenido'] = $retiene
+            ? Dinero::redondear(Dinero::multiplicar($falta['gravado'], (string) config('dte.retencion_iva_tasa', 0.01)))
+            : '0.00';
+        $falta['total a pagar'] = Dinero::redondear(Dinero::restar($falta['total'], $falta['IVA retenido']));
+
+        return $falta;
+    }
+
+    /**
+     * Los montos que se comparan de un CCF o una nota, redondeados.
+     *
+     * @return array<string, string> etiqueta => monto
+     */
+    private function montos(Dte $d): array
+    {
+        return array_map(fn (string $monto) => Dinero::redondear($monto), [
+            'gravado' => Dinero::restar($d->total_gravado ?? '0', $d->descuento_gravado ?? '0'),
+            'exento' => Dinero::restar($d->total_exento ?? '0', $d->descuento_exento ?? '0'),
+            'no sujeto' => Dinero::restar($d->total_no_sujeto ?? '0', $d->descuento_no_sujeto ?? '0'),
+            'IVA' => (string) ($d->iva ?? '0'),
+            'IVA retenido' => (string) ($d->iva_retenido ?? '0'),
+            'total' => (string) ($d->monto_total_operacion ?? '0'),
+            'total a pagar' => (string) ($d->total_pagar ?? '0'),
+        ]);
+    }
+
+    /**
+     * En qué no cuadra `$doc` con los montos esperados.
+     *
+     * @param  array<string, string>  $esperado  etiqueta => monto
+     * @return list<string>
+     */
+    private function comparar(Dte $doc, array $esperado): array
+    {
+        $montos = $this->montos($doc);
+
+        return array_keys(array_filter($esperado, fn (string $monto, string $etiqueta) => Dinero::comparar($montos[$etiqueta], $monto) !== 0, ARRAY_FILTER_USE_BOTH));
     }
 
     // ─────────────────────────── Internos ───────────────────────────
@@ -1001,6 +1350,16 @@ class Refacturacion
         $tipo = $dte->getAttribute('tipo_dte') === TipoDte::NotaCredito ? 'NC' : 'CCF';
 
         return filled($dte->numero_control) ? $tipo.' '.$dte->correlativoCorto() : $tipo.' borrador #'.$dte->id;
+    }
+
+    /**
+     * «la NC 12» o «la NC 12 y la NC 13».
+     *
+     * @param  Collection<int, Dte>  $notas
+     */
+    public function nombres(Collection $notas): string
+    {
+        return $notas->map(fn (Dte $nc) => 'la '.$this->nombre($nc))->implode(' y ');
     }
 
     /** El número que va en un documento fiscal: el de control, completo. */

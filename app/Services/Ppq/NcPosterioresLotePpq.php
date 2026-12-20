@@ -28,6 +28,12 @@ use Illuminate\Support\Facades\DB;
  */
 class NcPosterioresLotePpq
 {
+    /** {@see motivos()}: el cliente ya la descontó en un pago. */
+    public const YA_DESCONTADA = 'ya la descontó Calleja en un pago: no se puede presentar otra vez.';
+
+    /** {@see motivos()}: tiene un pago en revisión. */
+    public const PAGO_EN_REVISION = 'tiene un pago en revisión: hay que decidir ese pago en Cobros primero.';
+
     /** NC aceptadas de los CCF de este lote que todavía no ocupan un PPQ vigente. */
     public function notas(PpqLote $lote): Collection
     {
@@ -250,9 +256,9 @@ class NcPosterioresLotePpq
                 || ($llave !== null && ($nc['cliente_id'] === null || (int) $doc->cliente_id === $nc['cliente_id'])
                     && EjercicioControl::llave($doc->numero_control_norm, $doc->getAttribute('ejercicio_control')) === $llave);
             if (($nc['dte_id'] !== null && isset($descontadas[$nc['dte_id']])) || $pagadas->contains($suyo)) {
-                $motivos[$clave] = 'ya la descontó Calleja en un pago: no se puede presentar otra vez.';
+                $motivos[$clave] = self::YA_DESCONTADA;
             } elseif ($enRevision->contains($suyo)) {
-                $motivos[$clave] = 'tiene un pago en revisión: hay que decidir ese pago en Cobros primero.';
+                $motivos[$clave] = self::PAGO_EN_REVISION;
             }
         }
 

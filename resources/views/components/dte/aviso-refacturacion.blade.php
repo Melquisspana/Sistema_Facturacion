@@ -1,7 +1,8 @@
 @props(['dte', 'refacturacion' => null])
 
 {{-- REFACTURACIÓN (App\Services\Dte\Refacturacion): un CCF de un mes anterior que se anula con
-     una nota de crédito del mismo monto y se vuelve a hacer con fecha de hoy. El aviso sale en
+     una nota de crédito por lo que le falta (todo, o lo que dejan sus parciales ya descontadas)
+     y se vuelve a hacer por la venta entera con fecha de hoy. El aviso sale en
      los tres documentos, siempre con enlaces a los otros dos y su número (o «borrador»):
 
        · en el CCF viejo (rol `refacturado`): con quién se refacturó y qué falta. Mientras
@@ -101,8 +102,22 @@
     @else
         @php $falta = ! $dte->aceptadoRealmentePorMh(); @endphp
         <div class="rounded-md border p-3 text-sm {{ $falta ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-gray-200 bg-gray-50 text-gray-700' }}">
+            @php
+                // Las parciales ya descontadas con las que se contó, y lo que le queda al viejo
+                // (nada, o el centavo que el redondeo del IVA no deja anular): DteController::show.
+                $previas = $refacturacion['previas'] ?? collect();
+                $residuo = $refacturacion['residuo'] ?? '0.00';
+                $junto = $previas->isEmpty() ? '' : ' junto con '.$previas->map(fn ($nc) => 'la '.$servicio->nombre($nc)
+                    .' ($'.number_format((float) $nc->total_pagar, 2).')')->implode(' y ').', que el cliente ya descontó';
+            @endphp
             <p><strong>Anula al {{ $enlace($viejo) }} (refacturado en el {{ $enlace($nuevo) }}).</strong></p>
-            <p class="mt-1">Deja al CCF viejo en $0.00. No entra sola a ningún PPQ: si el cliente la pide, se agrega a mano.</p>
+            <p class="mt-1">
+                Deja al CCF viejo en ${{ number_format((float) $residuo, 2) }}{{ $junto }}.
+                @if (\App\Support\Dinero::comparar($residuo, '0') > 0)
+                    Lo que le queda es el redondeo del IVA, que no se puede anular.
+                @endif
+                No entra sola a ningún PPQ: si el cliente la pide, se agrega a mano.
+            </p>
         </div>
     @endif
 @endif

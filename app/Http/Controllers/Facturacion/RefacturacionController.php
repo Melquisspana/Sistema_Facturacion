@@ -9,6 +9,7 @@ use App\Services\Dte\Refacturacion;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -84,13 +85,16 @@ class RefacturacionController extends Controller
     /**
      * Qué quedó y qué falta hacer, en palabras.
      *
-     * @param  array{ccf_nuevo: Dte, nc: Dte, ccf_creado: bool, nc_creada: bool, completar: ?string}  $hecho
+     * @param  array{ccf_nuevo: Dte, nc: Dte, notas_previas: Collection<int, Dte>, ccf_creado: bool, nc_creada: bool, completar: ?string}  $hecho
      */
     private function mensaje(Dte $ccf, array $hecho, Refacturacion $refacturacion): string
     {
         $y = $hecho['ccf_nuevo'];
         $z = $hecho['nc'];
-        $deja = 'que deja el CCF '.$ccf->correlativoCorto().' en $0.00';
+        // Nada, o el centavo que el redondeo del IVA no deja anular después de las parciales.
+        $queda = $refacturacion->residuo($ccf, $hecho['notas_previas']->concat([$z]));
+        $deja = 'que deja el CCF '.$ccf->correlativoCorto().' en $'.number_format((float) $queda, 2)
+            .($hecho['notas_previas']->isEmpty() ? '' : ' junto con '.$refacturacion->nombres($hecho['notas_previas']).', que el cliente ya descontó');
         $monto = '$'.number_format((float) $z->total_pagar, 2);
 
         if ($hecho['ccf_creado'] && $hecho['nc_creada']) {

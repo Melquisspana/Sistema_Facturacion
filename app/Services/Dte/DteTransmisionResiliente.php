@@ -181,7 +181,8 @@ class DteTransmisionResiliente
         // La copia de un rechazado que Hacienda después aceptó no se emite sin revisarla.
         // Va acá además de en el envío: así se frena antes de la consulta previa, sin
         // hablar con Hacienda y con el motivo de verdad en vez de «estado incierto».
-        if ($motivo = app(CopiaDeAceptadoTardio::class)->motivoParaNoEmitir($dte)) {
+        if ($motivo = app(CopiaDeAceptadoTardio::class)->motivoParaNoEmitir($dte)
+            ?? app(Refacturacion::class)->motivoParaNoEmitir($dte)) {
             throw new DteTransmisionException($motivo);
         }
 

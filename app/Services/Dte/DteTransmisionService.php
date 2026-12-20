@@ -1046,6 +1046,10 @@ class DteTransmisionService
         if ($motivo = app(CopiaDeAceptadoTardio::class)->motivoParaNoEmitir($dte)) {
             throw new DteTransmisionException($motivo);
         }
+        // La nota o el CCF nuevo de una refacturación que dejó de cuadrar después de generarse.
+        if ($motivo = app(Refacturacion::class)->motivoParaNoEmitir($dte)) {
+            throw new DteTransmisionException($motivo);
+        }
         if (blank($dte->numero_control) || blank($dte->codigo_generacion)) {
             throw new DteTransmisionException('Falta numeración oficial (numero_control / codigo_generacion).');
         }

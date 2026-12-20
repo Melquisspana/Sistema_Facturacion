@@ -144,6 +144,23 @@ class SaldoMontoCcf
     }
 
     /**
+     * Los CCF que ya anuló la nota de una refacturación aceptada por Hacienda
+     * ({@see Refacturacion::ncAnuladoras()}). En Cobros no tienen nada que cobrar aunque sus
+     * notas no sumen su total a pagar al centavo: la nota por lo que faltaba después de las
+     * parciales ya descontadas retiene sobre su propia base y su IVA redondea solo.
+     *
+     * @param  array<int, int>  $ccfIds
+     * @return list<int> los ids de esos CCF
+     */
+    public function anuladosAlRefacturar(array $ccfIds): array
+    {
+        return $ccfIds === [] ? [] : $this->notasQuePesan(Dte::query(), $ccfIds)
+            ->where('estado', EstadoDte::Aceptado->value)
+            ->whereIn('id', app(Refacturacion::class)->ncAnuladoras())
+            ->distinct()->pluck('dte_relacionado_id')->map(fn ($id) => (int) $id)->values()->all();
+    }
+
+    /**
      * Las NC que pesan sobre cada CCF: relacionadas a él, en uno de los estados dados y sin
      * invalidación real. Un sello MOCK no libera saldo. La comparten emisión y cobro.
      *

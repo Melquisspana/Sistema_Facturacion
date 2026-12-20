@@ -209,10 +209,14 @@ class CobroDocumento extends Model
             return [];
         }
 
-        $notas = app(SaldoMontoCcf::class)->descontadoEnCobro($documentos->pluck('dte_id')->unique()->values()->all());
+        $ccf = $documentos->pluck('dte_id')->unique()->values()->all();
+        $notas = app(SaldoMontoCcf::class)->descontadoEnCobro($ccf);
+        // El que anuló una refacturación queda saldado aunque sus notas no sumen su total al centavo.
+        $anulados = app(SaldoMontoCcf::class)->anuladosAlRefacturar($ccf);
 
         return $documentos
-            ->filter(fn (self $d) => Dinero::comparar(Dinero::restar($d->monto ?? '0', $notas[$d->dte_id] ?? '0'), '0') <= 0
+            ->filter(fn (self $d) => (in_array((int) $d->dte_id, $anulados, true)
+                || Dinero::comparar(Dinero::restar($d->monto ?? '0', $notas[$d->dte_id] ?? '0'), '0') <= 0)
                 && Dinero::comparar($d->monto_pagado ?? '0', '0') === 0)
             ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
     }
@@ -327,13 +331,15 @@ class CobroDocumento extends Model
      * Lo que el cliente tiene que pagar por este documento: su importe menos las notas de
      * crédito aceptadas sobre él. No hay pagos parciales: el cliente paga el CCF MENOS sus
      * NC, y la línea del CCF en el archivo de pagos llega neta (regla del negocio, issue #14).
-     * Una NC, o un documento sin DTE propio, se espera completo.
+     * Una NC, o un documento sin DTE propio, se espera completo. Un CCF que anuló la nota de
+     * una refacturación ya no se cobra: la venta se cobra en el CCF nuevo.
      */
     public function facturadoEfectivo(): string
     {
         $ccf = $this->esNc() || $this->dte_id === null ? [] : [$this->dte_id];
+        $saldos = app(SaldoMontoCcf::class);
 
-        return $this->facturadoCon(app(SaldoMontoCcf::class)->descontadoEnCobro($ccf), self::notasCobradasAparte($ccf));
+        return $this->facturadoCon($saldos->descontadoEnCobro($ccf), self::notasCobradasAparte($ccf), $saldos->anuladosAlRefacturar($ccf));
     }
 
     /**
@@ -341,12 +347,18 @@ class CobroDocumento extends Model
      *
      * @param  array<int, string>  $notas  dte_id del CCF => lo que descuentan sus NC
      * @param  array<int, string>  $aparte  dte_id del CCF => sus NC cobradas aparte
+     * @param  list<int>  $anulados  dte_id de los CCF que anuló una refacturación
      */
-    private function facturadoCon(array $notas, array $aparte): string
+    private function facturadoCon(array $notas, array $aparte, array $anulados = []): string
     {
         $monto = Dinero::redondear($this->monto ?? '0');
         if ($this->esNc() || $this->dte_id === null) {
             return $monto;
+        }
+        // La nota por lo que faltaba después de las parciales ya descontadas no suma al centavo
+        // el total a pagar (retiene sobre su propia base): sumar daba un saldo que no existe.
+        if (in_array((int) $this->dte_id, $anulados, true)) {
+            return '0.00';
         }
 
         // Calleja manda dos formatos de archivo de pagos: la línea CF NETA (CCF − NC) o la
@@ -422,8 +434,9 @@ class CobroDocumento extends Model
             ->pluck('dte_id')->unique()->values()->all();
         $notas = app(SaldoMontoCcf::class)->descontadoEnCobro($ccf);
         $aparte = self::notasCobradasAparte($ccf);
+        $anulados = app(SaldoMontoCcf::class)->anuladosAlRefacturar($ccf);
 
-        return $documentos->mapWithKeys(fn (self $d) => [$d->id => $d->saldoDe($d->facturadoCon($notas, $aparte))])->all();
+        return $documentos->mapWithKeys(fn (self $d) => [$d->id => $d->saldoDe($d->facturadoCon($notas, $aparte, $anulados))])->all();
     }
 
     private function saldoDe(string $facturado): string
