@@ -95,6 +95,15 @@ class PresentacionCajaYReceptorFexTest extends TestCase
         return $dte->refresh();
     }
 
+    /**
+     * La ficha muestra el id de la base en «ID técnico (soporte)». Si ese id
+     * sale 99 (pasa en la CI con MySQL), no es el código de unidad crudo.
+     */
+    private function sinIdTecnico(string $html): string
+    {
+        return (string) preg_replace('~(ID técnico \(soporte\)</dt><dd[^>]*>)\d+(<)~u', '$1$2', $html);
+    }
+
     private function generar(Dte $dte): Dte
     {
         app(DteGeneracionService::class)->generar($dte);
@@ -289,7 +298,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
 
         $this->assertStringContainsString('>Caja<', $html);
         $this->assertStringContainsString('Presentación', $html);
-        $this->assertStringNotContainsString('>99<', $html);
+        $this->assertStringNotContainsString('>99<', $this->sinIdTecnico($html));
     }
 
     // --- Items 21-27: bloque RECEPTOR ampliado (destino, correo, documento, actividad, dirección, teléfono) ---
