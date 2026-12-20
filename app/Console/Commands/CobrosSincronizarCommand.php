@@ -13,6 +13,7 @@ use App\Models\PpqAlbaran;
 use App\Services\Cobros\AltaCobrosService;
 use App\Services\Cobros\DevolucionesAlbaran;
 use App\Services\Cobros\VinculadorAlbaranes;
+use App\Services\Dte\Refacturacion;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -245,6 +246,9 @@ class CobrosSincronizarCommand extends Command
      * CCF de este cliente que todavía no tienen albarán vinculado. Base común del ensayo en
      * seco y de la aplicación real: mismos criterios, mismo orden de recorrido.
      *
+     * Sin los refacturados: su albarán ya pasó al CCF nuevo, y su renglón del PPQ viejo, que
+     * todavía apunta a ese albarán, los dejaría en «Revisar» en cada corrida.
+     *
      * @return Builder<CobroDocumento>
      */
     private function documentosPendientesDeAlbaran(Cliente $cliente): Builder
@@ -252,6 +256,7 @@ class CobrosSincronizarCommand extends Command
         return CobroDocumento::deCliente($cliente->id)
             ->where('tipo_dte', '03')
             ->whereDoesntHave('dte', fn ($d) => $d->where('estado', EstadoDte::Invalidado->value))
+            ->where(fn ($q) => $q->whereNull('dte_id')->orWhereNotIn('dte_id', app(Refacturacion::class)->ccfRefacturados()))
             ->whereNull('ppq_albaran_id')
             ->with(['dte:id,numero_orden_compra,estado,cliente_sucursal_id', 'dte.clienteSucursal:id,codigo']);
     }

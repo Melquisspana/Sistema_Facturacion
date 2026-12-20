@@ -71,6 +71,7 @@ use App\Services\Dte\PrecioProductoResolver;
 use App\Services\Dte\PreflightEmisionProduccion;
 use App\Services\Dte\PreflightEmisionProduccionExportacion;
 use App\Services\Dte\PreflightEmisionProduccionFactura;
+use App\Services\Dte\Refacturacion;
 use App\Services\Dte\SaldoMontoCcf;
 use App\Services\Dte\ValidadorReglasInvalidacion;
 use App\Services\Exportaciones\VincularFexALista;
@@ -974,7 +975,44 @@ class DteController extends Controller
         ['original' => $originalAceptado, 'sin_determinar' => $copiaSinDeterminar] = $copias->freno($dte);
         $copiasDelAceptado = $copias->copiasDe($dte);
 
-        return view('facturacion.show', compact('originalAceptado', 'copiaSinDeterminar', 'copiasDelAceptado', 'dte', 'esAgenteRetencion', 'tecnico', 'invalidacion', 'correosAtascados', 'emisionProduccion', 'copiaContabilidad', 'enReporteContadora', 'datosExportacion', 'datosReceptor', 'salasNotaCredito', 'confirmacionProduccion', 'ordenRecibida'));
+        // Refacturación: el aviso de arriba sale en el CCF viejo, en el nuevo y en la nota que
+        // anula al viejo. Una consulta a la bitácora en toda ficha; lo demás, solo si hace falta.
+        //  · En el viejo, `vigente` (el CCF nuevo y la nota siguen valiendo) y, con los dos ya
+        //    aceptados y el albarán sin pasar, por qué todavía no pasó (sin mover nada).
+        //  · `$refacturar` alimenta la sección «Refacturar» de la tarjeta de reversión: solo
+        //    con el permiso y sin una refacturación vigente (si la hay, se muestra esa).
+        $refacturaciones = app(Refacturacion::class);
+        $refacturacion = $refacturaciones->deDocumento($dte);
+        if ($refacturacion !== null && $refacturacion['rol'] === 'refacturado') {
+            $nuevo = $refacturacion['ccf_nuevo'];
+            $nota = $refacturacion['nc'];
+            $refacturacion['vigente'] = $nuevo?->sigueFacturado() === true && $nota?->sigueFacturado() === true;
+            $refacturacion['falta'] = $refacturacion['vigente'] && ! $refacturacion['completada']
+                && $nuevo->aceptadoRealmentePorMh() && $nota->aceptadoRealmentePorMh()
+                ? $refacturaciones->queFalta($dte) : null;
+        }
+        if ($refacturacion !== null) {
+            // Si el CCF viejo no está en Cobros ni en un PPQ, no hay albarán que pasar: los
+            // textos no lo prometen. Ya completa, lo dice `albaran_pasado`.
+            $refacturacion['cobros'] = ! $refacturacion['completada'] && $refacturacion['ccf'] !== null
+                && $refacturaciones->llevaCobros($refacturacion['ccf']);
+        }
+        $refacturar = null;
+        if (! ($refacturacion['vigente'] ?? false) && auth()->user()?->can('refacturar', $dte)) {
+            $refacturar = [
+                // El CCF nuevo de una vez anterior que sigue valiendo: es el único que se ofrece.
+                'ccf_nuevo_previo' => $refacturaciones->ccfNuevoVivo($dte),
+                'candidatos' => $refacturaciones->candidatos($dte),
+                'nc_candidatas' => $refacturaciones->ncCandidatas($dte),
+                'cobros' => $refacturaciones->llevaCobros($dte),
+                // Si todavía se puede invalidar con reemplazo (en plazo y sin una nota vigente que
+                // lo impida), eso es lo correcto: se avisa, no se impide.
+                'plazo_abierto' => $reglasInvalidacion->problemasDePlazo($dte) === []
+                    && $reglasInvalidacion->problemasDeDependencias($dte) === [],
+            ];
+        }
+
+        return view('facturacion.show', compact('originalAceptado', 'copiaSinDeterminar', 'copiasDelAceptado', 'dte', 'esAgenteRetencion', 'tecnico', 'invalidacion', 'correosAtascados', 'emisionProduccion', 'copiaContabilidad', 'enReporteContadora', 'datosExportacion', 'datosReceptor', 'salasNotaCredito', 'confirmacionProduccion', 'ordenRecibida', 'refacturacion', 'refacturar'));
     }
 
     /**

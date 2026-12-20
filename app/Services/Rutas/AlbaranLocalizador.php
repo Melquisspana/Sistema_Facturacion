@@ -5,6 +5,7 @@ namespace App\Services\Rutas;
 use App\Models\Cobros\CobroDocumento;
 use App\Models\PpqAlbaran;
 use App\Models\PpqItem;
+use App\Services\Dte\Refacturacion;
 use App\Support\Albaran;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -84,6 +85,10 @@ class AlbaranLocalizador
         // unido por ellos: el de Seguimiento (`cobro_documentos.ppq_albaran_id`) y el renglón
         // del CCF en un PPQ vigente (`ppq_items`). Van unidos a la MISMA consulta de los
         // albaranes: el tablero llama a este método varias veces y no suma consultas.
+        //
+        // El renglón de un CCF refacturado en su PPQ viejo no cuenta: su AC01 pasó al CCF
+        // nuevo ({@see Refacturacion::completar()}), y contarlo pintaría «vínculo contradictorio».
+        $refacturados = app(Refacturacion::class)->ccfRefacturados();
         $otrosVinculos = $dteIds === [] ? null : CobroDocumento::query()->toBase()
             ->whereIn('dte_id', $dteIds)
             ->whereNotNull('ppq_albaran_id')
@@ -93,6 +98,7 @@ class AlbaranLocalizador
                 ->where('tipo_dte', '03')
                 ->where('sin_albaran', false)
                 ->whereIn('dte_id', $dteIds)
+                ->whereNotIn('dte_id', $refacturados)
                 ->whereNotNull('ppq_albaran_id')
                 ->toBase()
                 ->select(['dte_id', 'ppq_albaran_id']));
@@ -103,11 +109,13 @@ class AlbaranLocalizador
         $vinculosDelAlbaran = [
             'seguimiento' => CobroDocumento::query()->toBase()
                 ->whereColumn('cobro_documentos.ppq_albaran_id', 'ppq_albaranes.id'),
+            // Un renglón sin dte_id no suma al MIN/MAX: perderlo en el NOT IN no cambia nada.
             'ppq' => PpqItem::query()
                 ->whereHas('lote')
                 ->where('ppq_items.tipo_dte', '03')
                 ->where('ppq_items.sin_albaran', false)
                 ->whereColumn('ppq_items.ppq_albaran_id', 'ppq_albaranes.id')
+                ->whereNotIn('ppq_items.dte_id', $refacturados)
                 ->toBase(),
         ];
 

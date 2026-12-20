@@ -48,6 +48,9 @@
 
             <x-dte.aviso-copia-de-aceptado :dte="$dte" :original="$originalAceptado" :sin-determinar="$copiaSinDeterminar" />
 
+            {{-- Refacturación: en el CCF viejo, en el nuevo y en la nota que anula al viejo. --}}
+            <x-dte.aviso-refacturacion :dte="$dte" :refacturacion="$refacturacion ?? null" />
+
             {{-- El aviso GRANDE de modo DTE ya no va en la ficha. El mismo dato —modo activo y
                  si una emisión real a producción es posible— lo da el indicador COMPACTO del
                  layout superior (<x-app-layout> → navigation), visible en todas las pantallas
@@ -459,7 +462,9 @@
                 :invalidacion="$invalidacion ?? null"
                 :mostrarReversion="$mostrarReversion"
                 :salasNotaCredito="$salasNotaCredito ?? []"
-                :ordenRecibida="$ordenRecibida ?? null" />
+                :ordenRecibida="$ordenRecibida ?? null"
+                :refacturacion="$refacturacion ?? null"
+                :refacturar="$refacturar ?? null" />
 
             {{-- EMITIR EN PRODUCCIÓN — tarjeta única para los cuatro tipos (01/03/05/11).
                  Antes esto era un modal propio de "Emitir a Hacienda" que solo veían CCF,

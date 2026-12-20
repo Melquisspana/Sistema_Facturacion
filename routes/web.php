@@ -44,6 +44,7 @@ use App\Http\Controllers\Facturacion\OrdenCompraRecibidaController;
 use App\Http\Controllers\Facturacion\PedidoWebController;
 use App\Http\Controllers\Facturacion\PorFacturarController;
 use App\Http\Controllers\Facturacion\PreparacionProduccionController;
+use App\Http\Controllers\Facturacion\RefacturacionController;
 use App\Http\Controllers\Facturacion\TiendaNuevaController;
 use App\Http\Controllers\ManifiestoWebController;
 use App\Http\Controllers\Ppq\NcExportacionController;
@@ -429,6 +430,11 @@ Route::middleware('auth')->group(function () {
         // CCF (saldo acreditable disponible). No emite/firma/transmite ni toca el CCF.
         // Autorización fina en DtePolicy::revertirConNotaCredito (vía RevertirConNotaCreditoRequest).
         Route::post('{dte}/nota-credito/revertir', [DteController::class, 'revertirConNotaCredito'])->name('nota-credito.revertir');
+        // Refacturar un CCF de un mes anterior: deja en borrador el CCF nuevo y la NC que deja al
+        // viejo en $0.00 (o elige los que ya existían). No emite nada. `completar` reintenta pasar
+        // el albarán de Cobros al CCF nuevo. Autorización en DtePolicy::refacturar.
+        Route::post('{dte}/refacturar', [RefacturacionController::class, 'store'])->name('refacturar');
+        Route::post('{dte}/refacturar/completar', [RefacturacionController::class, 'completar'])->name('refacturar.completar');
         Route::post('{dte}/conceptos', [DteController::class, 'agregarConceptoNc'])->name('conceptos.store');
         // NC por avería: agregar producto libre del catálogo (no limitado al CCF original).
         Route::post('{dte}/averia', [DteController::class, 'agregarProductoAveria'])->name('averia.store');

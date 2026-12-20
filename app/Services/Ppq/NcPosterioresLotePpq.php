@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Cobros\CrearPpqDesdeSeguimiento;
 use App\Services\Cobros\ElegibilidadPpqSeguimiento;
 use App\Services\Cobros\NcDescontadaEnPagoNeto;
+use App\Services\Dte\Refacturacion;
 use App\Support\EjercicioControl;
 use App\Support\IdentidadPpq;
 use Illuminate\Support\Collection;
@@ -112,10 +113,20 @@ class NcPosterioresLotePpq
      * Las que pueden entrar: sin ocupar un lote vigente (por id o número normalizado, incluso en
      * items sin DTE vinculado) y sin pago registrado ({@see sinPagoRegistrado()}).
      *
+     * Tampoco la que anula un CCF refacturado ({@see Refacturacion}), desde que se prepara y
+     * aunque todavía no esté aceptada: el CCF viejo y su nota se cancelan entre sí y la venta va
+     * en el CCF nuevo. Agregarla a mano sigue posible, por si el cliente la pide.
+     *
      * @param  array<int, array<int, int>>  $devueltaDe  lotes que ya no retienen cada NC ({@see devueltasPorTxt()})
      */
     private function disponibles(Collection $notas, array $devueltaDe = []): Collection
     {
+        if ($notas->isEmpty()) {
+            return $notas;
+        }
+        $anuladoras = app(Refacturacion::class)->ncAnuladoras()->whereIn('subject_id', $notas->pluck('id')->all())
+            ->pluck('subject_id')->map(fn ($id) => (int) $id)->flip();
+        $notas = $notas->reject(fn (Dte $nc) => $anuladoras->has($nc->id))->values();
         if ($notas->isEmpty()) {
             return $notas;
         }

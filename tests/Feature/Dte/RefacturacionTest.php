@@ -1,0 +1,1388 @@
+<?php
+
+namespace Tests\Feature\Dte;
+
+use App\Enums\Cobros\EstadoEventoCobro;
+use App\Enums\Cobros\EstadoPagoCobro;
+use App\Enums\Cobros\EstadoPresentacionCobro;
+use App\Enums\Cobros\EstadoVinculacionAlbaran;
+use App\Enums\Cobros\OrigenCobroDocumento;
+use App\Enums\Cobros\TipoEventoCobro;
+use App\Enums\EstadoDte;
+use App\Enums\EstadoPedidoSala;
+use App\Enums\OrigenDescuentoNc;
+use App\Enums\TipoDte;
+use App\Enums\TipoImpuesto;
+use App\Enums\TipoNotaCredito;
+use App\Exceptions\Dte\GeneracionException;
+use App\Models\Cliente;
+use App\Models\ClientePerfilDocumento;
+use App\Models\ClientePerfilTipoNc;
+use App\Models\ClienteSucursal;
+use App\Models\Cobros\CobroDocumento;
+use App\Models\Cobros\CobroEvento;
+use App\Models\Dte;
+use App\Models\PedidoSala;
+use App\Models\PedidoSalaEnvio;
+use App\Models\PpqAlbaran;
+use App\Models\PpqItem;
+use App\Models\PpqLote;
+use App\Models\Producto;
+use App\Models\User;
+use App\Services\Cobros\CrearPpqDesdeSeguimiento;
+use App\Services\Cobros\ElegibilidadPpqSeguimiento;
+use App\Services\Cobros\VinculadorAlbaranes;
+use App\Services\Dte\CopiaDeAceptadoTardio;
+use App\Services\Dte\DteGeneracionService;
+use App\Services\Dte\PerfilDocumentoResolver;
+use App\Services\Dte\Refacturacion;
+use App\Services\Ppq\NcPosterioresLotePpq;
+use App\Services\Ppq\QuedanCallejaExporter;
+use App\Services\Rutas\AlbaranLocalizador;
+use App\Services\Rutas\FacturarPedido;
+use App\Services\Rutas\ResolucionAlbaran;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use Spatie\Activitylog\Models\Activity;
+use Tests\Concerns\DocumentosParaEmitir;
+use Tests\TestCase;
+
+/**
+ * REFACTURAR UN CCF DE UN MES ANTERIOR QUE EL CLIENTE NO PUDO REGISTRAR.
+ *
+ * Un toque en la ficha del CCF viejo (X) deja dos borradores: el CCF nuevo (Y, la misma venta
+ * con fecha de hoy) y la nota de crédito (Z, modalidad «otro») que deja a X en $0.00 al
+ * centavo. Si el CCF nuevo o la nota ya existen, se eligen en vez de hacer otros. No se emite
+ * nada en este paso, y lo que no cuadra no se crea.
+ */
+class RefacturacionTest extends TestCase
+{
+    use DocumentosParaEmitir;
+    use RefreshDatabase;
+
+    private Cliente $cliente;
+
+    private ClienteSucursal $sala;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // El DTE toma la fecha de El Salvador (UTC-6): a mediodía UTC es el mismo día.
+        $this->travelTo(now()->setTime(12, 0));
+        $this->prepararEmisor();
+
+        $this->cliente = Cliente::factory()->contribuyente()->create([
+            'nombre' => 'Cliente de prueba', 'descuento_global_default' => 5, 'es_agente_retencion' => true,
+        ]);
+        $this->sala = ClienteSucursal::factory()->create(['cliente_id' => $this->cliente->id, 'nombre' => 'Sala de prueba Norte']);
+    }
+
+    /**
+     * El CCF del mes pasado, aceptado de verdad. Por defecto: 3 × $37.37 y 7 × $8.33 gravados
+     * ($170.42), con el 5 % del cliente ($8.52): gravado neto $161.90, IVA $21.05, retención
+     * $1.62, total $182.95 y a pagar $181.33.
+     *
+     * @param  array<int, array{0: string, 1: int, 2?: TipoImpuesto}>  $lineas  [precio, cantidad, impuesto]
+     */
+    private function ccfDelMesPasado(array $lineas = [['37.37', 3], ['8.33', 7]]): Dte
+    {
+        $dte = $this->borradores->crearBorrador([
+            'tipo_dte' => TipoDte::CreditoFiscal,
+            'cliente_id' => $this->cliente->id,
+            'cliente_sucursal_id' => $this->sala->id,
+            'establecimiento_id' => $this->estab->id,
+            'punto_venta_id' => $this->pv->id,
+            'numero_orden_compra' => '26110917009131',
+        ]);
+        foreach ($lineas as $l) {
+            $producto = Producto::factory()->create([
+                'precio_unitario' => $l[0], 'tipo_impuesto' => ($l[2] ?? TipoImpuesto::Gravado)->value,
+            ]);
+            $this->borradores->agregarLineaDesdeProducto($dte, $producto, cantidad: $l[1]);
+        }
+        app(DteGeneracionService::class)->generar($dte);
+        $this->aceptar($dte->refresh());
+
+        $dte->fecha_emision = now()->subMonth()->toDateString();
+        Dte::withoutEvents(fn () => $dte->save());
+
+        return $dte->refresh();
+    }
+
+    /** Hacienda lo acepta de verdad: sello real y fecha de procesamiento. */
+    private function aceptar(Dte $dte): Dte
+    {
+        $dte->sello_recepcion = '2026SELLOREAL'.Str::upper(Str::random(27));
+        $dte->respuesta_mh = ['estado' => 'PROCESADO'];
+        $dte->fecha_procesamiento_mh = now();
+        $dte->estado = EstadoDte::Aceptado;
+        Dte::withoutEvents(fn () => $dte->save());
+
+        return $dte->refresh();
+    }
+
+    private function refacturar(Dte $ccf, array $datos = [], ?User $quien = null): TestResponse
+    {
+        return $this->actingAs($quien ?? $this->usuario())->from(route('facturacion.show', $ccf))
+            ->post(route('facturacion.refacturar', $ccf), $datos + [
+                'ccf_nuevo' => 'duplicar',
+                'motivo_refacturacion' => 'El cliente no pudo registrar el CCF del mes pasado.',
+            ]);
+    }
+
+    /** @return array{0: Dte, 1: Dte} el CCF nuevo y la nota que dejó la refacturación de X */
+    private function parDe(Dte $ccf): array
+    {
+        $y = Dte::where('tipo_dte', TipoDte::CreditoFiscal->value)->whereKeyNot($ccf->id)->sole();
+        $z = Dte::where('tipo_dte', TipoDte::NotaCredito->value)->sole();
+
+        return [$y, $z];
+    }
+
+    private function anotacion(Dte $dte, string $descripcion): Activity
+    {
+        return Activity::where('log_name', CopiaDeAceptadoTardio::BITACORA)->where('description', $descripcion)
+            ->where('subject_type', $dte->getMorphClass())->where('subject_id', $dte->id)->sole();
+    }
+
+    // ─────────── El toque principal: dos borradores ───────────
+
+    public function test_refacturar_deja_el_ccf_nuevo_y_la_nota_que_deja_al_viejo_en_cero(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $quien = $this->usuario();
+
+        $this->refacturar($x, [], $quien)
+            ->assertRedirect(route('facturacion.show', $x))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Listo. Quedaron dos borradores: el CCF nuevo y la nota de crédito por $181.33 que deja el CCF '
+                .$x->correlativoCorto().' en $0.00. Emitilos desde su ficha.');
+
+        [$y, $z] = $this->parDe($x);
+        // El CCF nuevo: la misma venta, con fecha de hoy, en borrador.
+        $this->assertSame(EstadoDte::Borrador, $y->estado);
+        $this->assertSame(now()->toDateString(), $y->fecha_emision->toDateString());
+        $this->assertSame('181.33', (string) $y->total_pagar);
+        // La nota: «otro», relacionada a X, en borrador y al centavo de X.
+        $this->assertSame(EstadoDte::Borrador, $z->estado);
+        $this->assertSame(TipoNotaCredito::Otro, $z->tipo_nota_credito);
+        $this->assertSame($x->id, $z->dte_relacionado_id);
+        $this->assertSame('161.90', (string) $z->baseGravadaNeta());
+        $this->assertSame('21.05', (string) $z->iva);
+        $this->assertSame('1.62', (string) $z->iva_retenido);
+        $this->assertSame('182.95', (string) $z->monto_total_operacion);
+        $this->assertSame('181.33', (string) $z->total_pagar);
+        $this->assertSame('Anulación total del CCF '.$x->numero_control.': se refactura en un CCF nuevo', $z->motivo);
+        $this->assertSame(['Anulación total del CCF '.$x->numero_control.': se refactura en un CCF nuevo'], $z->lineas->pluck('descripcion')->all());
+
+        // Quedan las tres anotaciones, con quién y por qué.
+        $refacturado = $this->anotacion($x, Refacturacion::REFACTURADO);
+        $this->assertSame($y->id, $refacturado->properties['ccf_nuevo_id']);
+        $this->assertSame($z->id, $refacturado->properties['nc_id']);
+        $this->assertSame('El cliente no pudo registrar el CCF del mes pasado.', $refacturado->properties['motivo']);
+        $this->assertSame($quien->id, $refacturado->causer_id);
+        $this->assertSame($x->id, $this->anotacion($y, Refacturacion::REFACTURA)->properties['ccf_id']);
+        $anula = $this->anotacion($z, Refacturacion::ANULA);
+        $this->assertSame($x->id, $anula->properties['ccf_id']);
+        $this->assertSame($y->id, $anula->properties['ccf_nuevo_id']);
+        // Nada se emitió: X sigue igual.
+        $this->assertSame(EstadoDte::Aceptado, $x->fresh()->estado);
+    }
+
+    // ─────────── La nota cuadra al centavo ───────────
+
+    /** El perfil le da a «otro» el % del CCF: la nota lleva su propio 5 % y el mismo neto. */
+    public function test_con_el_descuento_del_ccf_en_la_nota_igual_deja_el_mismo_neto(): void
+    {
+        $this->perfilParaOtro(OrigenDescuentoNc::Ccf);
+        $x = $this->ccfDelMesPasado();
+
+        $this->refacturar($x)->assertSessionHasNoErrors();
+
+        [, $z] = $this->parDe($x);
+        $this->assertSame('5.00', (string) $z->descuento_porcentaje_aplicado);
+        $this->assertSame('170.42', (string) $z->total_gravado);
+        $this->assertSame('8.52', (string) $z->descuento_gravado);
+        $this->assertSame('161.90', (string) $z->baseGravadaNeta());
+        $this->assertSame('21.05', (string) $z->iva);
+        $this->assertSame('1.62', (string) $z->iva_retenido);
+        $this->assertSame('182.95', (string) $z->monto_total_operacion);
+        $this->assertSame('181.33', (string) $z->total_pagar);
+    }
+
+    /** Sin retención y con una línea exenta: una línea por bolsa, cada una por su neto. */
+    public function test_sin_retencion_y_con_exento_cuadra_bolsa_por_bolsa(): void
+    {
+        $this->cliente->update(['es_agente_retencion' => false]);
+        $x = $this->ccfDelMesPasado([['37.37', 3], ['12.50', 2, TipoImpuesto::Exento]]);
+        $this->assertSame('0.00', (string) $x->iva_retenido);
+
+        $this->refacturar($x)->assertSessionHasNoErrors();
+
+        [, $z] = $this->parDe($x);
+        $this->assertSame([], app(Refacturacion::class)->diferencias($z, $x));
+        $this->assertSame('0.00', (string) $z->iva_retenido);
+        $this->assertSame((string) $x->total_pagar, (string) $z->total_pagar);
+        $this->assertEqualsCanonicalizing([TipoImpuesto::Gravado, TipoImpuesto::Exento], $z->lineas->pluck('tipo_impuesto')->all());
+    }
+
+    /** Base neta justo en el umbral ($100.00): ni el CCF ni la nota retienen. */
+    public function test_con_la_base_neta_en_el_umbral_ninguno_retiene(): void
+    {
+        $x = $this->ccfDelMesPasado([['105.26', 1]]);
+        $this->assertSame('100.00', (string) $x->baseGravadaNeta());
+        $this->assertSame('0.00', (string) $x->iva_retenido);
+
+        $this->refacturar($x)->assertSessionHasNoErrors();
+
+        [, $z] = $this->parDe($x);
+        $this->assertSame('100.00', (string) $z->baseGravadaNeta());
+        $this->assertSame('13.00', (string) $z->iva);
+        $this->assertSame('0.00', (string) $z->iva_retenido);
+        $this->assertSame('113.00', (string) $z->total_pagar);
+    }
+
+    /**
+     * Con un 10 % propio para «otro», la nota tendría que llevar más gravado que el CCF para
+     * llegar al mismo neto: Hacienda la rechazaría. No queda nada creado, ni el CCF nuevo.
+     */
+    public function test_si_la_nota_no_puede_cuadrar_no_queda_nada_creado(): void
+    {
+        $this->perfilParaOtro(OrigenDescuentoNc::TasaPropia, '10');
+        $x = $this->ccfDelMesPasado();
+        $antes = Dte::count();
+
+        $this->refacturar($x)->assertSessionHasErrors('refacturar');
+
+        $this->assertStringContainsString('exactamente en $0.00', session('errors')->first('refacturar'));
+        $this->assertSame($antes, Dte::count());
+        $this->assertSame(0, Activity::where('log_name', CopiaDeAceptadoTardio::BITACORA)
+            ->whereIn('description', [Refacturacion::REFACTURADO, Refacturacion::REFACTURA, Refacturacion::ANULA])->count());
+    }
+
+    // ─────────── Lo que el servidor no deja, uno por prueba ───────────
+
+    public function test_sin_permiso_de_gestionar_documentos_no_se_puede(): void
+    {
+        $x = $this->ccfDelMesPasado();
+
+        $this->refacturar($x, [], $this->usuarioCon(['dte.ver', 'ppq.gestionar']))->assertForbidden();
+
+        $this->assertSame(1, Dte::count());
+    }
+
+    public function test_sin_permiso_de_gestionar_ppq_no_se_puede(): void
+    {
+        $x = $this->ccfDelMesPasado();
+
+        $this->refacturar($x, [], $this->usuarioCon(['dte.ver', 'dte.gestionar']))->assertForbidden();
+
+        $this->assertSame(1, Dte::count());
+    }
+
+    public function test_reintentar_el_paso_del_albaran_pide_los_mismos_permisos(): void
+    {
+        $x = $this->ccfDelMesPasado();
+
+        $this->actingAs($this->usuarioCon(['dte.ver', 'dte.gestionar']))
+            ->post(route('facturacion.refacturar.completar', $x))->assertForbidden();
+        $this->actingAs($this->usuarioCon(['dte.ver', 'ppq.gestionar']))
+            ->post(route('facturacion.refacturar.completar', $x))->assertForbidden();
+    }
+
+    public function test_un_ccf_sin_aceptacion_real_no_se_refactura(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $x->sello_recepcion = 'MOCK-SELLO-DE-PRUEBA';
+        Dte::withoutEvents(fn () => $x->save());
+
+        $this->refacturar($x)->assertForbidden();
+    }
+
+    public function test_un_ccf_con_invalidacion_no_se_refactura(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $x->sello_invalidacion = 'SELLO-INVALIDACION-DE-PRUEBA';
+        Dte::withoutEvents(fn () => $x->save());
+
+        $this->refacturar($x)->assertForbidden();
+    }
+
+    public function test_con_una_nota_parcial_vigente_no_se_anula_con_otra_por_el_total(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->notaDe($x, '10.00');
+
+        $this->refacturar($x)->assertSessionHasErrors('refacturar');
+
+        $this->assertStringContainsString('no lo dejan en $0.00', session('errors')->first('refacturar'));
+        $this->assertSame(0, Dte::where('estado', EstadoDte::Borrador->value)->count());
+    }
+
+    public function test_con_un_borrador_de_nota_pendiente_pide_borrarlo_primero(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $borrador = $this->notaDe($x, '10.00', aceptada: false);
+
+        $this->refacturar($x)->assertSessionHasErrors([
+            'refacturar' => 'Hay un borrador de nota de crédito para este CCF (#'.$borrador->id.'): borralo antes de refacturar.',
+        ]);
+
+        $this->assertSame(2, Dte::count());
+    }
+
+    public function test_con_un_pago_registrado_en_cobros_no_se_anula(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x)->forceFill(['monto_pagado' => '50.00', 'pago_estado' => EstadoPagoCobro::Parcial->value])->save();
+
+        $this->refacturar($x)->assertSessionHasErrors('refacturar');
+
+        $this->assertStringContainsString('ya tiene un pago registrado', session('errors')->first('refacturar'));
+        $this->assertSame(1, Dte::count());
+    }
+
+    public function test_con_un_pago_en_revision_en_cobros_pide_decidirlo_primero(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        CobroEvento::create(['cobro_documento_id' => $this->cobroDe($x)->id, 'tipo' => TipoEventoCobro::Pago->value, 'origen' => 'txt',
+            'estado' => EstadoEventoCobro::EnRevision->value, 'monto' => '181.33', 'fecha' => today(), 'evidencia_nombre' => 'pago-de-prueba.txt']);
+
+        $this->refacturar($x)->assertSessionHasErrors('refacturar');
+
+        $this->assertStringContainsString('pago en revisión', session('errors')->first('refacturar'));
+        $this->assertSame(1, Dte::count());
+    }
+
+    public function test_dentro_de_un_ppq_que_todavia_se_arma_pide_sacarlo_primero(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $lote = $this->loteCon($x);
+
+        $this->refacturar($x)->assertSessionHasErrors('refacturar');
+
+        $this->assertStringContainsString('sacalo primero del PPQ #'.$lote->id, session('errors')->first('refacturar'));
+        $this->assertSame(1, Dte::count());
+    }
+
+    /** Rechazado, vuelve a la ficha ya parado en «Refacturar», donde se ve el error: no arriba de todo y sin mensaje. */
+    public function test_rechazado_vuelve_a_la_seccion_refacturar_de_la_ficha(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x)->forceFill(['monto_pagado' => '50.00', 'pago_estado' => EstadoPagoCobro::Parcial->value])->save();
+        $seccion = route('facturacion.show', $x).'#refacturar';
+
+        $this->refacturar($x)->assertRedirect($seccion)->assertSessionHasErrors('refacturar');
+        $this->refacturar($x, ['motivo_refacturacion' => ''])->assertRedirect($seccion)->assertSessionHasErrors('motivo_refacturacion');
+        $this->assertSame('duplicar', session()->getOldInput('ccf_nuevo'));
+    }
+
+    public function test_sin_motivo_o_con_uno_muy_corto_no_se_hace(): void
+    {
+        $x = $this->ccfDelMesPasado();
+
+        $this->refacturar($x, ['motivo_refacturacion' => ''])->assertSessionHasErrors('motivo_refacturacion');
+        $this->refacturar($x, ['motivo_refacturacion' => 'mal'])->assertSessionHasErrors('motivo_refacturacion');
+
+        $this->assertSame(1, Dte::count());
+    }
+
+    public function test_un_ccf_nuevo_que_no_esta_entre_los_candidatos_se_rechaza(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        // Del mismo cliente, sala y OC, pero por otro total: no es la misma venta.
+        $otro = $this->ccfDelMesPasado([['20.00', 1]]);
+
+        $this->refacturar($x, ['ccf_nuevo' => (string) $otro->id])
+            ->assertSessionHasErrors(['ccf_nuevo' => 'Elegí uno de los CCF de la lista, o «Hacer el CCF nuevo ahora».']);
+        $this->refacturar($x, ['ccf_nuevo' => '999999'])->assertSessionHasErrors('ccf_nuevo');
+        $this->refacturar($x, ['ccf_nuevo' => 'otra-cosa'])->assertSessionHasErrors('ccf_nuevo');
+
+        $this->assertSame(0, Dte::where('tipo_dte', TipoDte::NotaCredito->value)->count());
+    }
+
+    public function test_una_copia_editada_que_ya_no_cuadra_se_rechaza(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $copia = $this->borradores->duplicarCcf($x, $this->usuario());
+        $this->borradores->actualizarLinea($copia->lineas()->first(), ['cantidad' => '1']);
+
+        $this->refacturar($x, ['ccf_nuevo' => (string) $copia->id])->assertSessionHasErrors('ccf_nuevo');
+
+        $this->assertStringContainsString('no tiene los mismos montos', session('errors')->first('ccf_nuevo'));
+        $this->assertSame(0, Dte::where('tipo_dte', TipoDte::NotaCredito->value)->count());
+    }
+
+    public function test_un_ccf_nuevo_rechazado_o_invalidado_no_es_candidato(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $rechazado = $this->ccfNuevoAceptado($x);
+        Dte::withoutEvents(fn () => $rechazado->forceFill(['estado' => EstadoDte::Rechazado->value])->save());
+        $invalidado = $this->ccfNuevoAceptado($x);
+        Dte::withoutEvents(fn () => $invalidado->forceFill(['estado' => EstadoDte::Invalidado->value])->save());
+
+        $this->assertSame([], app(Refacturacion::class)->candidatos($x)->pluck('id')->all());
+        $this->refacturar($x, ['ccf_nuevo' => (string) $rechazado->id])->assertSessionHasErrors('ccf_nuevo');
+        $this->refacturar($x, ['ccf_nuevo' => (string) $invalidado->id])->assertSessionHasErrors('ccf_nuevo');
+    }
+
+    public function test_el_ccf_nuevo_de_otra_refacturacion_no_se_puede_usar_otra_vez(): void
+    {
+        // Dos CCF viejos del mismo cliente, sala, OC y total; Y ya refacturó al segundo.
+        $x = $this->ccfDelMesPasado();
+        $otroViejo = $this->ccfDelMesPasado();
+        $y = $this->ccfNuevoAceptado($x);
+        $this->refacturar($otroViejo, ['ccf_nuevo' => (string) $y->id])->assertSessionHasNoErrors();
+
+        $this->assertNotContains($y->id, app(Refacturacion::class)->candidatos($x)->pluck('id')->all());
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id])->assertSessionHasErrors('ccf_nuevo');
+    }
+
+    public function test_una_nota_ya_hecha_dentro_de_un_ppq_que_se_arma_pide_sacarla(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $nc = $this->notaDe($x, '161.90');
+        $lote = $this->loteCon($nc);
+
+        $this->refacturar($x, ['nc_existente' => (string) $nc->id])->assertSessionHasErrors('nc_existente');
+
+        $this->assertStringContainsString('sacá la NC del PPQ #'.$lote->id, session('errors')->first('nc_existente'));
+        $this->assertSame(2, Dte::count());
+    }
+
+    public function test_dos_toques_seguidos_dejan_un_solo_par(): void
+    {
+        $x = $this->ccfDelMesPasado();
+
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        $this->refacturar($x)->assertSessionHasErrors('refacturar');
+
+        $this->assertStringContainsString('ya se está refacturando', session('errors')->first('refacturar'));
+        $this->parDe($x);
+        $this->assertSame(1, Activity::where('description', Refacturacion::REFACTURADO)->count());
+    }
+
+    // ─────────── Lo que ya existía se elige ───────────
+
+    public function test_elegir_un_ccf_nuevo_ya_aceptado_crea_solo_la_nota(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $y = $this->ccfNuevoAceptado($x);
+
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Listo. Quedó el borrador de la nota de crédito por $181.33 que deja el CCF '
+                .$x->correlativoCorto().' en $0.00. Emitila desde su ficha.');
+
+        $this->assertSame(2, Dte::where('tipo_dte', TipoDte::CreditoFiscal->value)->count());
+        [, $z] = $this->parDe($x);
+        $this->assertSame('Anulación total del CCF '.$x->numero_control.': se refacturó en el CCF '.$y->numero_control, $z->motivo);
+        $this->assertSame($y->id, $this->anotacion($x, Refacturacion::REFACTURADO)->properties['ccf_nuevo_id']);
+        $this->assertSame($x->id, $this->anotacion($y, Refacturacion::REFACTURA)->properties['ccf_id']);
+    }
+
+    public function test_elegir_la_nota_ya_hecha_y_el_ccf_nuevo_no_crea_nada(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $y = $this->ccfNuevoAceptado($x);
+        $nc = $this->notaDe($x, '161.90');
+        $this->assertSame([$nc->id], app(Refacturacion::class)->ncCandidatas($x)->pluck('id')->all());
+        $antes = Dte::count();
+
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id, 'nc_existente' => (string) $nc->id])->assertSessionHasNoErrors();
+
+        $this->assertSame($antes, Dte::count());
+        $anula = $this->anotacion($nc, Refacturacion::ANULA);
+        $this->assertSame($x->id, $anula->properties['ccf_id']);
+        $this->assertSame($y->id, $anula->properties['ccf_nuevo_id']);
+        $this->assertSame($nc->id, $this->anotacion($x, Refacturacion::REFACTURADO)->properties['nc_id']);
+    }
+
+    public function test_elegir_la_nota_ya_hecha_y_duplicar_crea_solo_el_ccf_nuevo(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $nc = $this->notaDe($x, '161.90');
+
+        $this->refacturar($x, ['nc_existente' => (string) $nc->id])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, Dte::where('tipo_dte', TipoDte::NotaCredito->value)->count());
+        [$y] = $this->parDe($x);
+        $this->assertSame(EstadoDte::Borrador, $y->estado);
+        $this->assertSame($y->id, $this->anotacion($nc, Refacturacion::ANULA)->properties['ccf_nuevo_id']);
+    }
+
+    public function test_si_ya_hay_una_nota_que_lo_deja_en_cero_pide_elegirla_en_vez_de_otra(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->notaDe($x, '161.90');
+
+        $this->refacturar($x)->assertSessionHasErrors('refacturar');
+
+        $this->assertStringContainsString('Usar la nota que ya hiciste', session('errors')->first('refacturar'));
+        $this->assertSame(1, Dte::where('tipo_dte', TipoDte::NotaCredito->value)->count());
+    }
+
+    // ─────────── Los candados de después ───────────
+
+    public function test_la_nota_y_el_ccf_nuevo_sin_tocar_se_generan(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+
+        app(DteGeneracionService::class)->generar($z);
+        app(DteGeneracionService::class)->generar($y);
+
+        $this->assertSame(EstadoDte::Generado, $z->fresh()->estado);
+        $this->assertSame(EstadoDte::Generado, $y->fresh()->estado);
+    }
+
+    public function test_una_nota_editada_que_ya_no_deja_al_ccf_en_cero_no_se_genera(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [, $z] = $this->parDe($x);
+        $this->borradores->actualizarLinea($z->lineas()->first(), ['cantidad' => '1', 'precio_unitario' => '100.00']);
+
+        try {
+            app(DteGeneracionService::class)->generar($z->refresh());
+            $this->fail('Una nota que ya no anula el CCF entero no se emite.');
+        } catch (GeneracionException $e) {
+            $this->assertStringContainsString('ya no lo deja en $0.00', $e->getMessage());
+        }
+
+        $this->assertSame(EstadoDte::Borrador, $z->fresh()->estado);
+    }
+
+    public function test_un_ccf_nuevo_editado_con_otro_total_no_se_genera(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y] = $this->parDe($x);
+        $this->borradores->actualizarLinea($y->lineas()->first(), ['cantidad' => '1']);
+
+        try {
+            app(DteGeneracionService::class)->generar($y->refresh());
+            $this->fail('Un CCF nuevo que ya no es la misma venta no se emite.');
+        } catch (GeneracionException $e) {
+            $this->assertStringContainsString('ya no tiene sus mismos montos', $e->getMessage());
+        }
+
+        $this->assertSame(EstadoDte::Borrador, $y->fresh()->estado);
+    }
+
+    public function test_un_ccf_ya_refacturado_no_se_vuelve_a_duplicar(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y] = $this->parDe($x);
+
+        try {
+            $this->borradores->duplicarCcf($x->refresh(), $this->usuario());
+            $this->fail('Otra copia del CCF refacturado facturaría la venta dos veces.');
+        } catch (ValidationException $e) {
+            $this->assertSame('Este CCF ya se refacturó en el CCF borrador #'.$y->id.': otra copia facturaría la venta dos veces.',
+                $e->errors()['duplicar'][0]);
+        }
+
+        $this->actingAs($this->usuario())->from(route('facturacion.show', $x))
+            ->post(route('facturacion.duplicar', $x))
+            ->assertSessionHas('error');
+        $this->assertSame(2, Dte::where('tipo_dte', TipoDte::CreditoFiscal->value)->count());
+    }
+
+    // ─────────── El albarán pasa al CCF nuevo cuando Hacienda acepta los dos ───────────
+
+    public function test_al_aceptarse_la_nota_con_el_ccf_nuevo_ya_aceptado_el_albaran_pasa_al_nuevo(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran();
+        $quien = $this->usuario();
+        $this->refacturar($x, [], $quien)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+
+        $this->aceptarAlEmitir($y);
+        // Con la nota todavía en borrador no se mueve nada.
+        $this->assertSame($ac01->id, $docX->fresh()->ppq_albaran_id);
+        $this->assertSame(0, $this->completadas($x));
+
+        $this->aceptarAlEmitir($z);
+
+        $this->assertAlbaranPasado($x, $y, $z, $ac01, $quien);
+    }
+
+    public function test_al_aceptarse_el_ccf_nuevo_con_la_nota_ya_aceptada_el_albaran_pasa_al_nuevo(): void
+    {
+        [$x, , $ac01] = $this->presentadoConAlbaran();
+        $quien = $this->usuario();
+        $this->refacturar($x, [], $quien)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+
+        $this->aceptarAlEmitir($z);
+        $this->assertSame(0, $this->completadas($x));
+        $this->aceptarAlEmitir($y);
+
+        $this->assertAlbaranPasado($x, $y, $z, $ac01, $quien);
+    }
+
+    public function test_con_el_ccf_nuevo_y_la_nota_ya_aceptados_el_albaran_pasa_en_el_mismo_toque(): void
+    {
+        [$x, , $ac01] = $this->presentadoConAlbaran();
+        $quien = $this->usuario();
+        $y = $this->aceptarAlEmitir($this->borradores->duplicarCcf($x, $quien));
+        $nc = $this->notaDe($x, '161.90');
+
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id, 'nc_existente' => (string) $nc->id], $quien)
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Listo. Quedó anotado: el '.app(Refacturacion::class)->nombre($y).' refactura al CCF '
+                .$x->correlativoCorto().' y la '.app(Refacturacion::class)->nombre($nc).' lo anula. El albarán pasó al CCF nuevo.');
+
+        $this->assertAlbaranPasado($x, $y, $nc, $ac01, $quien);
+    }
+
+    public function test_si_el_paso_del_albaran_falla_la_aceptacion_queda(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y] = $this->parDe($x);
+        app(DteGeneracionService::class)->generar($y);
+        $this->mock(Refacturacion::class, fn ($mock) => $mock->shouldReceive('alAceptarse')->once()->andThrow(new \RuntimeException('Fallo simulado')));
+
+        DB::transaction(fn () => $y->refresh()->forceFill([
+            'estado' => EstadoDte::Aceptado->value, 'sello_recepcion' => '2026SELLOREAL'.Str::upper(Str::random(27)),
+            'respuesta_mh' => ['estado' => 'PROCESADO'], 'fecha_procesamiento_mh' => now(),
+        ])->save());
+
+        $this->assertSame(EstadoDte::Aceptado, $y->fresh()->estado);
+    }
+
+    public function test_completarla_otra_vez_no_duplica_nada(): void
+    {
+        [$x, $docX] = $this->presentadoConAlbaran();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+        $docY = $this->cobroDeDte($y);
+
+        $refacturacion = app(Refacturacion::class);
+        $this->assertNull($refacturacion->completar($x->fresh(), $this->usuario()));
+        $refacturacion->alAceptarse($z->fresh());
+        $refacturacion->alAceptarse($y->fresh());
+
+        $this->assertSame(1, $this->completadas($x));
+        $this->assertSame(1, $docX->eventos()->count());
+        $this->assertSame(1, $docY->eventos()->count());
+        $this->assertSame(2, Activity::where('log_name', 'cobros_vinculacion')->count());
+    }
+
+    public function test_sin_albaran_en_cobros_toma_el_que_guardo_su_renglon_del_ppq(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran(albaranEnCobros: false);
+        $quien = $this->usuario();
+        $this->refacturar($x, [], $quien)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+
+        $docY = $this->cobroDeDte($y);
+        $this->assertSame($ac01->id, $docY->ppq_albaran_id);
+        $this->assertSame($quien->id, $docY->vinculado_por);
+        // X no tenía nada que soltar: no le queda evento de vinculación.
+        $this->assertSame(0, $docX->eventos()->count());
+        $this->assertSame($ac01->id, $this->anotacion($x, Refacturacion::COMPLETADA)->properties['albaran_id']);
+    }
+
+    public function test_si_el_ccf_viejo_no_tenia_albaran_queda_completa_igual(): void
+    {
+        $this->conCobros();
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+
+        $this->assertNull($this->anotacion($x, Refacturacion::COMPLETADA)->properties['albaran_id']);
+        $this->assertNull($this->cobroDeDte($y)->ppq_albaran_id);
+    }
+
+    public function test_con_el_ccf_nuevo_ya_presentado_no_se_mueve_nada_y_dice_por_que(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $this->cobroDeDte($y)->forceFill(['presentacion_estado' => EstadoPresentacionCobro::Presentada->value])->save();
+
+        $this->aceptarAlEmitir($z);
+
+        $this->assertNadaSeMovio($x, $docX, $ac01, 'ya está en una solicitud o tiene pagos');
+    }
+
+    public function test_con_el_ccf_nuevo_con_un_pago_no_se_mueve_nada(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $this->cobroDeDte($y)->forceFill(['monto_pagado' => '50.00', 'pago_estado' => EstadoPagoCobro::Parcial->value])->save();
+
+        $this->aceptarAlEmitir($z);
+
+        $this->assertNadaSeMovio($x, $docX, $ac01, 'ya está en una solicitud o tiene pagos');
+    }
+
+    public function test_con_una_devolucion_ac04_del_ccf_viejo_no_se_mueve_nada(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran();
+        PpqAlbaran::create(['numero_albaran' => 'AC04/0917/00/7001', 'tipo_codigo' => 'AC04', 'fecha_albaran' => $x->fecha_emision,
+            'monto_albaran' => '5.00', 'sala_codigo' => '0917', 'numero_orden_compra' => $x->numero_orden_compra, 'dte_id' => $x->id]);
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+
+        $this->assertNadaSeMovio($x, $docX, $ac01, 'devoluciones (AC04)');
+    }
+
+    public function test_si_otro_documento_ya_tiene_el_albaran_no_se_mueve_nada(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran(albaranEnCobros: false);
+        $tercero = CobroDocumento::create(['cliente_id' => $this->cliente->id, 'origen' => OrigenCobroDocumento::Externo->value,
+            'tipo_dte' => '03', 'numero_control' => 'DTE-03-M001P001-000000000009999', 'fecha_emision' => today(), 'monto' => '181.33',
+            'ppq_albaran_id' => $ac01->id]);
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+
+        $this->assertSame($ac01->id, $tercero->fresh()->ppq_albaran_id);
+        $this->assertNadaSeMovio($x, $docX, null, 'ya está vinculado a');
+    }
+
+    public function test_reintentar_con_el_boton_lo_completa_cuando_se_resolvio_lo_que_faltaba(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran();
+        $quien = $this->usuario();
+        $this->refacturar($x, [], $quien)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $docY = $this->cobroDeDte($y);
+        $docY->forceFill(['presentacion_estado' => EstadoPresentacionCobro::Preparada->value])->save();
+        $this->aceptarAlEmitir($z);
+
+        $this->actingAs($quien)->post(route('facturacion.refacturar.completar', $x))
+            ->assertRedirect(route('facturacion.show', $x))->assertSessionHasErrors('refacturar');
+        $this->assertSame($ac01->id, $docX->fresh()->ppq_albaran_id);
+
+        $docY->forceFill(['presentacion_estado' => EstadoPresentacionCobro::SinPresentar->value])->save();
+        $this->actingAs($quien)->post(route('facturacion.refacturar.completar', $x))
+            ->assertRedirect(route('facturacion.show', $x))->assertSessionHas('status', 'Listo. El albarán pasó al CCF nuevo.');
+
+        $this->assertAlbaranPasado($x, $y, $z, $ac01, $quien);
+    }
+
+    public function test_lo_que_llego_del_pedido_pasa_al_ccf_nuevo(): void
+    {
+        [$x] = $this->presentadoConAlbaran();
+        $quien = $this->usuario();
+        $envio = $this->envioFacturadoEn($x);
+        $this->refacturar($x, [], $quien)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        // Mientras no se complete, lo que llegó sigue facturado en X.
+        $this->aceptarAlEmitir($y);
+        $this->assertSame($x->id, $envio->fresh()->dte_id);
+
+        $this->aceptarAlEmitir($z);
+
+        $this->assertSame($y->id, $envio->fresh()->dte_id);
+        $this->assertTrue($envio->fresh()->estaFacturado());
+        $log = Activity::where('description', FacturarPedido::PASO_AL_QUE_CORRIGE)->sole();
+        $this->assertSame($x->id, $log->properties['dte_anterior']);
+        $this->assertSame('refacturación', $log->properties['como']);
+        $this->assertSame($quien->id, $log->causer_id);
+    }
+
+    // ─────────── Después del paso, nada lo pisa ───────────
+
+    public function test_la_sincronizacion_de_cobros_no_le_devuelve_el_albaran_al_ccf_viejo_ni_lo_deja_en_revisar(): void
+    {
+        [$x, $docX, $ac01, , $y] = $this->refacturadoCompleto();
+        $motivo = $docX->fresh()->vinculacion_motivo;
+        config(['cobros.vinculacion.automatica' => true]);
+
+        $this->artisan('cobros:sincronizar', ['--cliente' => $this->cliente->id, '--vincular' => true, '--aplicar' => true])
+            ->assertExitCode(0);
+
+        $docX->refresh();
+        $this->assertNull($docX->ppq_albaran_id);
+        $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, $docX->vinculacion_estado);
+        $this->assertSame($motivo, $docX->vinculacion_motivo);
+        $this->assertSame($ac01->id, $this->cobroDeDte($y)->ppq_albaran_id);
+    }
+
+    public function test_el_ccf_viejo_no_se_vuelve_a_vincular_ni_a_mano(): void
+    {
+        [$x, $docX, , , $y] = $this->refacturadoCompleto();
+        $otro = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/9140', 'tipo_codigo' => 'AC01', 'fecha_albaran' => $x->fecha_emision,
+            'monto_albaran' => $x->total_pagar, 'sala_codigo' => '0917', 'numero_orden_compra' => $x->numero_orden_compra]);
+        $vinculador = app(VinculadorAlbaranes::class);
+
+        $veredicto = $vinculador->auditar($docX->fresh());
+        $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, $veredicto['estado']);
+        $this->assertSame('Se refacturó en el CCF '.$y->correlativoCorto().': su albarán pasó a ese CCF.', $veredicto['motivo']);
+
+        try {
+            $vinculador->vincularAMano($docX->fresh(), $otro, $this->usuario(), 'Prueba');
+            $this->fail('El CCF refacturado ya no lleva albarán.');
+        } catch (ValidationException $e) {
+            $this->assertSame('El CCF se refacturó en el CCF '.$y->correlativoCorto().': vinculá el albarán al CCF '.$y->correlativoCorto().'.',
+                $e->errors()['ppq_albaran_id'][0]);
+        }
+        $this->assertNull($docX->fresh()->ppq_albaran_id);
+    }
+
+    /** Sin albarán al refacturar: cuando llega el AC01, el CCF nuevo lo toma solo por su OC. */
+    public function test_el_ccf_viejo_no_le_compite_al_nuevo_por_la_orden_de_compra(): void
+    {
+        $this->conCobros();
+        $x = $this->ccfDelMesPasado();
+        $docX = $this->cobroDe($x);
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+        $ac01 = PpqAlbaran::create(['numero_albaran' => 'AC01/0917/00/9131', 'tipo_codigo' => 'AC01', 'fecha_albaran' => $x->fecha_emision,
+            'monto_albaran' => $x->total_pagar, 'sala_codigo' => '0917', 'numero_orden_compra' => $x->numero_orden_compra]);
+        config(['cobros.vinculacion.automatica' => true]);
+
+        $this->artisan('cobros:sincronizar', ['--cliente' => $this->cliente->id, '--vincular' => true, '--aplicar' => true])
+            ->assertExitCode(0);
+
+        $docY = $this->cobroDeDte($y);
+        $this->assertSame(EstadoVinculacionAlbaran::Vinculado, $docY->vinculacion_estado, (string) $docY->vinculacion_motivo);
+        $this->assertSame($ac01->id, $docY->ppq_albaran_id);
+        $this->assertNull($docX->fresh()->ppq_albaran_id);
+    }
+
+    public function test_la_nota_que_anula_no_entra_sola_a_ningun_ppq(): void
+    {
+        [$x, , , $loteViejo] = $this->presentadoConAlbaran();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        // Alguien mete a X en un PPQ que todavía se arma, después de refacturarlo.
+        $abierto = $this->loteCon($x);
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+
+        $lotes = app(NcPosterioresLotePpq::class);
+        // Ni al aceptarse, ni como «NC nueva» del PPQ abierto, ni suelta para el próximo.
+        $this->assertSame(0, PpqItem::where('dte_id', $z->id)->count());
+        $this->assertSame([], $lotes->notas($abierto)->pluck('id')->all());
+        $this->assertSame(0, $lotes->agregar($abierto));
+        $this->assertNotContains($z->id, $lotes->sueltasDelCliente($this->cliente)->pluck('id')->all());
+        $this->assertSame(1, $loteViejo->items()->count());
+
+        // Armar el PPQ desde Cobros lleva al CCF nuevo, sin la nota.
+        $nuevo = app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, [$this->cobroDeDte($y)->id]);
+        $this->assertSame([$y->id], $nuevo->items()->pluck('dte_id')->all());
+
+        // Si el cliente la pide, se agrega a mano como cualquier otra. (El emisor de prueba
+        // emite en el ambiente de pruebas, que PPQ no acepta: la nota pasa a producción.)
+        $this->assertNull($lotes->motivo($z->fresh()));
+        Dte::withoutEvents(fn () => $z->forceFill(['ambiente' => '01'])->save());
+        $this->actingAs($this->usuario())->post(route('ppq.lotes.items.store', $abierto), ['dte_id' => $z->id, 'sin_albaran' => 1])
+            ->assertSessionMissing('error');
+        $this->assertSame(1, $abierto->items()->where('dte_id', $z->id)->count());
+    }
+
+    public function test_el_ccf_nuevo_no_sale_como_posible_duplicado_y_se_puede_seleccionar(): void
+    {
+        [, , , , $y] = $this->refacturadoCompleto();
+        $docY = $this->cobroDeDte($y);
+        $elegibilidad = app(ElegibilidadPpqSeguimiento::class);
+
+        $this->assertNull($elegibilidad->avisos(collect([$docY->id]))[$docY->id]['duplicado']);
+        $this->assertTrue($elegibilidad->listos(CobroDocumento::whereKey($docY->id))->has($docY->id));
+    }
+
+    public function test_en_rutas_el_albaran_no_queda_como_vinculo_contradictorio(): void
+    {
+        [, , $ac01, , $y] = $this->refacturadoCompleto();
+
+        $resolucion = app(AlbaranLocalizador::class)->paraUno($y->id, $y->numero_orden_compra);
+
+        $this->assertNotSame(ResolucionAlbaran::VINCULO_CONTRADICTORIO, $resolucion->estado);
+        $this->assertTrue($resolucion->estaVinculado());
+        $this->assertSame($ac01->id, $resolucion->albaran?->id);
+    }
+
+    public function test_el_ppq_nuevo_con_el_ccf_nuevo_sale_en_el_quedan_con_su_ac01(): void
+    {
+        [, , , , $y] = $this->refacturadoCompleto();
+        $lote = app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, [$this->cobroDeDte($y)->id]);
+
+        $ruta = app(QuedanCallejaExporter::class)->generar($lote->fresh());
+        $hoja = IOFactory::load($ruta)->getActiveSheet();
+        @unlink($ruta);
+
+        $this->assertSame(['0917', '9131', 'AC01'], [$hoja->getCell('A2')->getValue(), $hoja->getCell('B2')->getValue(), $hoja->getCell('E2')->getValue()]);
+        $this->assertNull($hoja->getCell('A3')->getValue());
+    }
+
+    // ─────────── La pantalla: la sección «Refacturar» y los avisos de la ficha ───────────
+
+    public function test_la_seccion_refacturar_sale_solo_con_los_dos_permisos(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $accion = 'action="'.route('facturacion.refacturar', $x).'"';
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee($accion, false)
+            ->assertSee('Anula este CCF con una nota de crédito del mismo monto y lo vuelve a hacer con fecha de hoy');
+        // Sin ppq.gestionar ve la tarjeta de reversión, pero no «Refacturar».
+        $this->actingAs($this->usuarioCon(['dte.ver', 'dte.gestionar']))->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('Revertir con nota de crédito')
+            ->assertDontSee($accion, false);
+    }
+
+    public function test_hacer_el_ccf_nuevo_ahora_viene_elegido_y_los_candidatos_salen_con_numero_fecha_y_monto(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $aceptado = $this->ccfNuevoAceptado($x);
+        $borrador = $this->borradores->duplicarCcf($x, $this->usuario());
+
+        $html = $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('Hacer el CCF nuevo ahora')
+            ->assertSee('CCF '.$aceptado->correlativoCorto().' · '.now()->format('d/m/Y').' · $181.33')
+            ->assertSee('CCF borrador #'.$borrador->id.' · '.now()->format('d/m/Y').' · $181.33')
+            // Sello de hoy: todavía se puede invalidar con reemplazo, y se avisa.
+            ->assertSee('Este CCF todavía se puede invalidar con reemplazo: es lo correcto')
+            ->assertSee('No se emite nada en este paso')
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/name="ccf_nuevo" value="duplicar"\s+checked/', $html);
+        $this->assertDoesNotMatchRegularExpression('/name="ccf_nuevo" value="'.$aceptado->id.'"\s+checked/', $html);
+        $this->assertStringNotContainsString('name="nc_existente"', $html);
+
+        // Con el plazo vencido ya no hay nada que avisar.
+        Dte::withoutEvents(fn () => $x->forceFill(['fecha_procesamiento_mh' => now()->subMonths(2)])->save());
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertDontSee('todavía se puede invalidar con reemplazo');
+    }
+
+    public function test_si_ya_hay_una_nota_que_lo_deja_en_cero_se_ofrece_usarla(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $nc = $this->notaDe($x, '161.90');
+
+        $html = $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('Usar la nota que ya hiciste ('.app(Refacturacion::class)->nombre($nc).' · ')
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/name="nc_existente" value="'.$nc->id.'"\s+checked/', $html);
+        // Con esa nota vigente el CCF ya no se puede invalidar, aunque el plazo siga abierto:
+        // no se aconseja invalidar con reemplazo.
+        $this->assertStringNotContainsString('todavía se puede invalidar con reemplazo', $html);
+    }
+
+    public function test_los_errores_salen_debajo_de_su_campo_y_lo_elegido_se_conserva(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $y = $this->ccfNuevoAceptado($x);
+
+        $html = $this->followingRedirects()->actingAs($this->usuario())->from(route('facturacion.show', $x))
+            ->post(route('facturacion.refacturar', $x), ['ccf_nuevo' => (string) $y->id, 'motivo_refacturacion' => 'mal'])
+            ->assertOk()
+            ->assertSeeInOrder(['id="refacturar-motivo"', 'El motivo tiene que decir algo'], false)
+            ->assertSee('value="mal"', false)
+            ->getContent();
+        $this->assertMatchesRegularExpression('/name="ccf_nuevo" value="'.$y->id.'"\s+checked/', $html);
+        $this->assertDoesNotMatchRegularExpression('/name="ccf_nuevo" value="duplicar"\s+checked/', $html);
+        // El error no se repite debajo del motivo de las otras tarjetas de la ficha.
+        $this->assertSame(1, substr_count($html, 'El motivo tiene que decir algo'));
+
+        $this->followingRedirects()->actingAs($this->usuario())->from(route('facturacion.show', $x))
+            ->post(route('facturacion.refacturar', $x), ['ccf_nuevo' => '999999', 'motivo_refacturacion' => 'El cliente no pudo registrarlo.'])
+            ->assertOk()
+            ->assertSeeInOrder(['Hacer el CCF nuevo ahora', 'Elegí uno de los CCF de la lista', 'id="refacturar-motivo"'], false);
+    }
+
+    public function test_el_aviso_sale_en_el_viejo_el_nuevo_y_la_nota_con_sus_enlaces(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $nombre = fn (Dte $d) => app(Refacturacion::class)->nombre($d);
+        $enlace = fn (Dte $d) => '<a href="'.route('facturacion.show', $d).'"';
+        // Un borrador se abre donde se genera: su pantalla de edición, no la ficha.
+        $enlaceBorrador = fn (Dte $d) => '<a href="'.route('facturacion.edit', $d).'"';
+
+        // En el viejo: con quién se refacturó y que falta emitir los dos; el formulario ya no está.
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSeeText('Refacturado en el '.$nombre($y).' con la '.$nombre($z).'.')
+            ->assertSee($enlaceBorrador($y), false)->assertSee($enlaceBorrador($z), false)
+            ->assertDontSee($enlace($y), false)->assertDontSee($enlace($z), false)
+            ->assertSee('Falta emitir')
+            ->assertSeeText('está en borrador, abrilo y emitilo.')
+            ->assertDontSee('action="'.route('facturacion.refacturar', $x).'"', false)
+            ->assertDontSee('Pasar el albarán al CCF nuevo');
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $y))->assertOk()
+            ->assertSeeText('Refactura al '.$nombre($x).'.')
+            ->assertSee($enlace($x), false);
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $z))->assertOk()
+            ->assertSeeText('Anula al '.$nombre($x).' (refacturado en el '.$nombre($y).').')
+            ->assertSee($enlace($x), false)->assertSee($enlaceBorrador($y), false);
+    }
+
+    public function test_si_el_albaran_no_pudo_pasar_la_ficha_dice_por_que_y_ofrece_reintentarlo(): void
+    {
+        [$x] = $this->presentadoConAlbaran();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $this->cobroDeDte($y)->forceFill(['presentacion_estado' => EstadoPresentacionCobro::Presentada->value])->save();
+        $this->aceptarAlEmitir($z);
+
+        $html = $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('ya está en una solicitud o tiene pagos')
+            ->assertSee('action="'.route('facturacion.refacturar.completar', $x).'"', false)
+            ->assertSee('Pasar el albarán al CCF nuevo')
+            ->assertDontSee('Falta emitir')
+            ->getContent();
+
+        // No falló: falta un paso. Caja ámbar de espera, que se anuncia como estado y no como alerta.
+        $this->assertMatchesRegularExpression('/<div class="[^"]*bg-amber-50[^"]*" role="status">\s*<p><strong>Refacturado en el/', $html);
+    }
+
+    /** Quien no tiene el botón (sin «Gestionar PPQ») no lee que lo toque: lee a quién pedírselo. */
+    public function test_sin_el_boton_de_pasar_el_albaran_la_ficha_dice_a_quien_pedirselo(): void
+    {
+        [$x] = $this->presentadoConAlbaran();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $this->cobroDeDte($y)->delete();
+        $this->aceptarAlEmitir($z);
+
+        $this->actingAs($this->usuarioCon(['dte.ver', 'dte.gestionar']))->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('todavía no está en Cobros')
+            ->assertDontSee('action="'.route('facturacion.refacturar.completar', $x).'"', false)
+            ->assertDontSee('tocá «Pasar el albarán al CCF nuevo»')
+            ->assertSee('Ese botón lo tiene quien gestiona los PPQ: pedile que lo pase.');
+    }
+
+    public function test_completa_la_ficha_lo_dice_sin_boton(): void
+    {
+        [$x, , , , $y, $z] = $this->refacturadoCompleto();
+        $nombre = fn (Dte $d) => app(Refacturacion::class)->nombre($d);
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSeeText('Refacturado en el '.$nombre($y).' con la '.$nombre($z).'.')
+            ->assertSee('La refacturación quedó completa')
+            ->assertDontSee('action="'.route('facturacion.refacturar.completar', $x).'"', false)
+            ->assertDontSee('Falta emitir');
+    }
+
+    /**
+     * La nota se invalida después de completar y se refactura otra vez con el mismo CCF nuevo:
+     * la ficha no dice «completa» con la nota nueva en borrador, y al aceptarse esa nota queda
+     * completa otra vez aunque el CCF nuevo ya esté presentado (el albarán ya estaba en él).
+     */
+    public function test_rehecha_con_el_mismo_ccf_nuevo_y_otra_nota_no_dice_completa_hasta_aceptar_la_nota(): void
+    {
+        [$x, , $ac01, , $y, $z] = $this->refacturadoCompleto();
+        DB::transaction(fn () => $z->refresh()->forceFill([
+            'estado' => EstadoDte::Invalidado->value, 'sello_invalidacion' => '2026SELLOINVALIDACION'.Str::upper(Str::random(20)),
+        ])->save());
+
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id])->assertSessionHasNoErrors();
+        $z2 = Dte::where('tipo_dte', TipoDte::NotaCredito->value)->whereKeyNot($z->id)->sole();
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertDontSee('La refacturación quedó completa')
+            ->assertSee('Falta emitir la nota de crédito');
+
+        $this->cobroDeDte($y)->forceFill(['presentacion_estado' => EstadoPresentacionCobro::Presentada->value])->save();
+        $this->aceptarAlEmitir($z2);
+
+        $this->assertSame(2, $this->completadas($x));
+        $this->assertSame($ac01->id, $this->cobroDeDte($y)->ppq_albaran_id);
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('La refacturación quedó completa');
+    }
+
+    /** Una copia ya anulada con su propia nota no vale por la venta: no se ofrece ni se acepta. */
+    public function test_un_ccf_anulado_con_una_nota_no_puede_ser_el_ccf_nuevo(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $copia = $this->ccfNuevoAceptado($x);
+        $this->notaDe($copia, '161.90');
+
+        $this->assertSame([], app(Refacturacion::class)->candidatos($x)->pluck('id')->all());
+        $this->refacturar($x, ['ccf_nuevo' => (string) $copia->id])->assertSessionHasErrors('ccf_nuevo');
+
+        $this->assertNull(app(Refacturacion::class)->deDocumento($x->fresh()));
+    }
+
+    /** Si al CCF nuevo le hacen una nota después de elegirlo, el albarán no pasa: ya no vale por toda la venta. */
+    public function test_con_una_nota_en_el_ccf_nuevo_el_albaran_no_pasa(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran();
+        $y = $this->ccfNuevoAceptado($x);
+        $this->cobroDe($y);
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id])->assertSessionHasNoErrors();
+        [, $z] = $this->parDe($x);
+        $this->notaDe($y, '10.00');
+
+        $this->aceptarAlEmitir($z);
+
+        $this->assertNadaSeMovio($x, $docX, $ac01, 'tiene notas de crédito');
+    }
+
+    /**
+     * Completa, y después se invalidan el CCF nuevo y la nota: el CCF viejo vuelve a valer
+     * solo, así que vuelve a llevar su albarán (la sincronización se lo da) y nada lo trata
+     * como refacturado.
+     */
+    public function test_con_el_ccf_nuevo_y_la_nota_invalidados_el_viejo_vuelve_a_llevar_su_albaran(): void
+    {
+        [$x, $docX, $ac01, , $y, $z] = $this->refacturadoCompleto();
+        foreach ([$y, $z] as $doc) {
+            DB::transaction(fn () => $doc->refresh()->forceFill([
+                'estado' => EstadoDte::Invalidado->value, 'sello_invalidacion' => '2026SELLOINVALIDACION'.Str::upper(Str::random(20)),
+            ])->save());
+        }
+        config(['cobros.vinculacion.automatica' => true]);
+
+        $this->artisan('cobros:sincronizar', ['--cliente' => $this->cliente->id, '--vincular' => true, '--aplicar' => true])
+            ->assertExitCode(0);
+
+        $this->assertNull(app(Refacturacion::class)->refacturadoEn($x->id));
+        $this->assertStringNotContainsString('Se refacturó', (string) app(VinculadorAlbaranes::class)->auditar($docX->fresh())['motivo']);
+        $this->assertSame($ac01->id, $docX->fresh()->ppq_albaran_id);
+    }
+
+    /** Un cliente sin Cobros: no hay albarán que pasar, y ni la ficha ni los mensajes dicen que pasó. */
+    public function test_sin_cobros_no_dice_que_el_albaran_paso(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $y = $this->ccfNuevoAceptado($x);
+        $nc = $this->notaDe($x, '161.90');
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('Usar la nota que ya hiciste')
+            ->assertDontSee('albarán de entrega pasa solo');
+
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id, 'nc_existente' => (string) $nc->id])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', fn (string $status) => ! str_contains($status, 'El albarán pasó')
+                && str_contains($status, 'Este CCF no tenía albarán en Cobros: no había nada que pasar.'));
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('La refacturación quedó completa')
+            ->assertSee('no tenía albarán en Cobros')
+            ->assertDontSee('el que va en el PPQ es el CCF nuevo');
+        $this->actingAs($this->usuario())->post(route('facturacion.refacturar.completar', $x))
+            ->assertSessionHas('status', 'Listo. La refacturación quedó completa: este CCF no tenía albarán en Cobros, así que no había nada que pasar.');
+    }
+
+    private function usuarioCon(array $permisos): User
+    {
+        return User::factory()->create()->givePermissionTo($permisos);
+    }
+
+    /** El cliente lleva Cobros: perfil activo y alta al aceptarse, como en producción. */
+    private function conCobros(): void
+    {
+        config()->set('cobros.alta.automatica', true);
+        ClientePerfilDocumento::create([
+            'cliente_id' => $this->cliente->id, 'activo' => true, 'codigo_proveedor' => '000123',
+            'formato_export' => 'carga_masiva_nc_v1', 'exige_albaran_en_nc' => false, 'tolerancia_albaran' => 0,
+        ]);
+        app(PerfilDocumentoResolver::class)->olvidar();
+    }
+
+    /**
+     * El CCF del mes pasado como lo deja el día a día: en Cobros con su AC01 y presentado en
+     * un PPQ que ya no admite cambios.
+     *
+     * @return array{0: Dte, 1: CobroDocumento, 2: PpqAlbaran, 3: PpqLote}
+     */
+    private function presentadoConAlbaran(bool $albaranEnCobros = true): array
+    {
+        $this->conCobros();
+        $x = $this->ccfDelMesPasado();
+        $ac01 = PpqAlbaran::create([
+            'numero_albaran' => 'AC01/0917/00/9131', 'tipo_codigo' => 'AC01', 'fecha_albaran' => $x->fecha_emision,
+            'monto_albaran' => $x->total_pagar, 'sala_codigo' => '0917', 'numero_orden_compra' => $x->numero_orden_compra,
+        ]);
+        $docX = $this->cobroDe($x);
+        $docX->forceFill([
+            'ppq_albaran_id' => $albaranEnCobros ? $ac01->id : null,
+            'vinculacion_estado' => ($albaranEnCobros ? EstadoVinculacionAlbaran::Vinculado : EstadoVinculacionAlbaran::SinAlbaran)->value,
+            'presentacion_estado' => EstadoPresentacionCobro::Presentada->value,
+        ])->save();
+        $lote = PpqLote::create(['referencia' => 'PPQ del mes pasado', 'fecha' => $x->fecha_emision, 'estado' => 'enviado', 'cliente_id' => $x->cliente_id]);
+        $lote->forceFill(['created_at' => $x->fecha_emision])->save();
+        $lote->items()->create([
+            'dte_id' => $x->id, 'origen' => 'local', 'tipo_dte' => '03', 'numero_control' => $x->numero_control,
+            'fecha_documento' => $x->fecha_emision, 'monto_dte' => $x->total_pagar, 'numero_orden_compra' => $x->numero_orden_compra,
+            'ppq_albaran_id' => $ac01->id, 'monto_albaran' => $ac01->monto_albaran, 'sin_albaran' => false,
+        ]);
+
+        return [$x, $docX->refresh(), $ac01, $lote];
+    }
+
+    /**
+     * Refacturado de punta a punta: X presentado con su AC01, Y y Z emitidos y aceptados, y el
+     * albarán ya en Y.
+     *
+     * @return array{0: Dte, 1: CobroDocumento, 2: PpqAlbaran, 3: PpqLote, 4: Dte, 5: Dte}
+     */
+    private function refacturadoCompleto(): array
+    {
+        [$x, $docX, $ac01, $lote] = $this->presentadoConAlbaran();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x);
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+        $this->assertSame($ac01->id, $this->cobroDeDte($y)->ppq_albaran_id);
+
+        return [$x, $docX, $ac01, $lote, $y, $z];
+    }
+
+    /** Se emite y Hacienda lo acepta de verdad, con todo lo que cuelga de la aceptación. */
+    private function aceptarAlEmitir(Dte $dte): Dte
+    {
+        app(DteGeneracionService::class)->generar($dte->refresh());
+        $dte->refresh();
+        DB::transaction(fn () => $dte->forceFill([
+            'estado' => EstadoDte::Aceptado->value, 'sello_recepcion' => '2026SELLOREAL'.Str::upper(Str::random(27)),
+            'respuesta_mh' => ['estado' => 'PROCESADO'], 'fecha_procesamiento_mh' => now(),
+        ])->save());
+
+        return $dte->refresh();
+    }
+
+    private function completadas(Dte $x): int
+    {
+        return Activity::where('log_name', CopiaDeAceptadoTardio::BITACORA)->where('description', Refacturacion::COMPLETADA)
+            ->where('subject_type', $x->getMorphClass())->where('subject_id', $x->id)->count();
+    }
+
+    private function cobroDeDte(Dte $dte): CobroDocumento
+    {
+        return CobroDocumento::where('dte_id', $dte->id)->where('tipo_dte', '03')->sole();
+    }
+
+    /** El CCF viejo conserva su albarán, no queda completa y el botón de reintentar dice por qué. */
+    private function assertNadaSeMovio(Dte $x, CobroDocumento $docX, ?PpqAlbaran $ac01, string $motivo): void
+    {
+        $this->assertSame($ac01?->id, $docX->fresh()->ppq_albaran_id);
+        $this->assertSame(0, $docX->eventos()->count());
+        $this->assertSame(0, $this->completadas($x));
+        $this->assertStringContainsString($motivo, (string) app(Refacturacion::class)->completar($x->fresh(), $this->usuario()));
+        $this->assertSame(0, Activity::where('log_name', 'cobros_vinculacion')->count());
+    }
+
+    /** Un envío de la fábrica facturado en ese CCF, como lo deja «Facturar» el pedido. */
+    private function envioFacturadoEn(Dte $dte): PedidoSalaEnvio
+    {
+        $pedido = PedidoSala::create([
+            'cliente_sucursal_id' => $this->sala->id, 'registrado_por' => $this->usuario()->id,
+            'fecha' => $dte->fecha_emision, 'estado' => EstadoPedidoSala::Enviado,
+        ]);
+
+        return $pedido->envios()->create([
+            'numero' => 1, 'clave' => (string) Str::uuid(), 'fecha' => $dte->fecha_emision, 'registrado_por' => $pedido->registrado_por, 'dte_id' => $dte->id,
+        ]);
+    }
+
+    /** X quedó sin albarán y con el motivo; Y, con el AC01 a mano de quien refacturó; todo con rastro. */
+    private function assertAlbaranPasado(Dte $x, Dte $y, Dte $z, PpqAlbaran $ac01, User $quien): void
+    {
+        $docX = $this->cobroDeDte($x);
+        $this->assertNull($docX->ppq_albaran_id);
+        $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, $docX->vinculacion_estado);
+        $this->assertSame('Albarán pasado al CCF '.$y->correlativoCorto().': se refacturó con la NC '.$z->correlativoCorto().'.', $docX->vinculacion_motivo);
+        $eventoX = $docX->eventos()->where('tipo', TipoEventoCobro::Vinculacion->value)->sole();
+        $this->assertSame($quien->id, $eventoX->user_id);
+        $this->assertSame($ac01->id, $eventoX->datos['albaran_anterior_id']);
+        $this->assertSame(1, Activity::where('log_name', 'cobros_vinculacion')->whereMorphedTo('subject', $docX)->count());
+
+        $docY = $this->cobroDeDte($y);
+        $this->assertSame($ac01->id, $docY->ppq_albaran_id);
+        $this->assertSame(EstadoVinculacionAlbaran::Vinculado, $docY->vinculacion_estado);
+        $this->assertSame($quien->id, $docY->vinculado_por);
+        $this->assertStringContainsString('Refactura del CCF '.$x->correlativoCorto().' (NC '.$z->correlativoCorto().')', $docY->vinculacion_motivo);
+        $this->assertSame(1, $docY->eventos()->where('tipo', TipoEventoCobro::Vinculacion->value)->count());
+        $this->assertSame(1, Activity::where('log_name', 'cobros_vinculacion')->whereMorphedTo('subject', $docY)->count());
+
+        $this->assertSame($ac01->id, $this->anotacion($x, Refacturacion::COMPLETADA)->properties['albaran_id']);
+        $this->assertNull(app(Refacturacion::class)->completar($x->fresh()));
+    }
+
+    /** El CCF nuevo de X, ya emitido y aceptado. */
+    private function ccfNuevoAceptado(Dte $x): Dte
+    {
+        $y = $this->borradores->duplicarCcf($x, $this->usuario());
+        app(DteGeneracionService::class)->generar($y);
+
+        return $this->aceptar($y->refresh());
+    }
+
+    /** Una nota «otro» de X por un concepto gravado; aceptada de verdad, o en borrador. */
+    private function notaDe(Dte $x, string $monto, bool $aceptada = true): Dte
+    {
+        $nc = $this->borradores->crearNotaCredito($x, ['tipo' => TipoNotaCredito::Otro->value, 'motivo' => 'Nota de prueba']);
+        $this->borradores->agregarConceptoNotaCredito($nc, ['descripcion' => 'Ajuste de prueba', 'monto' => $monto]);
+        if (! $aceptada) {
+            return $nc->refresh();
+        }
+        app(DteGeneracionService::class)->generar($nc->refresh());
+
+        return $this->aceptar($nc->refresh());
+    }
+
+    private function cobroDe(Dte $ccf): CobroDocumento
+    {
+        return CobroDocumento::create([
+            'cliente_id' => $ccf->cliente_id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $ccf->id,
+            'tipo_dte' => '03', 'numero_control' => $ccf->numero_control, 'fecha_emision' => $ccf->fecha_emision, 'monto' => $ccf->total_pagar,
+        ]);
+    }
+
+    /** Un PPQ que todavía se arma, con este documento adentro. */
+    private function loteCon(Dte $dte): PpqLote
+    {
+        $lote = PpqLote::create(['referencia' => 'PPQ de prueba', 'fecha' => today(), 'estado' => 'borrador', 'cliente_id' => $dte->cliente_id]);
+        $lote->items()->create([
+            'dte_id' => $dte->id, 'origen' => 'local', 'tipo_dte' => $dte->tipo_dte->value, 'numero_control' => $dte->numero_control,
+            'fecha_documento' => $dte->fecha_emision, 'monto_dte' => $dte->total_pagar, 'sin_albaran' => true,
+        ]);
+
+        return $lote;
+    }
+
+    private function perfilParaOtro(OrigenDescuentoNc $origen, ?string $tasa = null): void
+    {
+        $perfil = ClientePerfilDocumento::create([
+            'cliente_id' => $this->cliente->id, 'activo' => true, 'codigo_proveedor' => '000123',
+            'formato_export' => 'carga_masiva_nc_v1', 'exige_albaran_en_nc' => false, 'tolerancia_albaran' => 0,
+        ]);
+        ClientePerfilTipoNc::create([
+            'cliente_perfil_documento_id' => $perfil->id, 'tipo_nota_credito' => TipoNotaCredito::Otro->value,
+            'codigo_externo' => 'AC09', 'etiqueta_externa' => 'Otro', 'descuento_origen' => $origen->value, 'descuento_tasa' => $tasa,
+        ]);
+        app(PerfilDocumentoResolver::class)->olvidar();
+    }
+}

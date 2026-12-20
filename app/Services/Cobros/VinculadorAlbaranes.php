@@ -12,6 +12,7 @@ use App\Models\PpqAlbaran;
 use App\Models\PpqItem;
 use App\Models\PpqLote;
 use App\Models\User;
+use App\Services\Dte\Refacturacion;
 use App\Support\Albaran;
 use App\Support\Dinero;
 use App\Support\EjercicioControl;
@@ -94,6 +95,16 @@ class VinculadorAlbaranes
                 'estado' => EstadoVinculacionAlbaran::SinAlbaran,
                 'albaran_id' => null,
                 'motivo' => 'El CCF fue invalidado en Hacienda; no se le vincula albarán.',
+                'candidatos' => [],
+            ];
+        }
+        // Refacturado: su albarán ya pasó al CCF nuevo ({@see Refacturacion::completar()}). Su
+        // renglón del PPQ viejo todavía apunta al AC01, pero ya no le corresponde.
+        if (($nuevo = app(Refacturacion::class)->refacturadoEn($documento->dte_id)) !== null) {
+            return [
+                'estado' => EstadoVinculacionAlbaran::SinAlbaran,
+                'albaran_id' => null,
+                'motivo' => 'Se refacturó en el '.$nuevo.': su albarán pasó a ese CCF.',
                 'candidatos' => [],
             ];
         }
@@ -431,10 +442,12 @@ class VinculadorAlbaranes
         // los aún no vinculados. El importe no decide cuál de dos facturas es la buena.
         $oc = OrdenCompra::normalizar($albaran->numero_orden_compra);
         if ($oc !== '') {
+            // Un CCF refacturado tampoco compite: su venta la factura ahora el CCF nuevo.
             $competidores = CobroDocumento::where('tipo_dte', '03')
                 ->where('id', '!=', $documento->id)
                 ->whereHas('dte', fn ($q) => $q->whereRaw("REPLACE(REPLACE(numero_orden_compra, '-', ''), ' ', '') = ?", [$oc])
                     ->where('estado', '!=', EstadoDte::Invalidado->value))
+                ->whereNotIn('dte_id', app(Refacturacion::class)->ccfRefacturados())
                 ->pluck('numero_control');
             if ($competidores->isNotEmpty()) {
                 $contradicciones[] = 'otros CCF comparten la orden de compra: '.$competidores->implode(', ');
@@ -671,6 +684,9 @@ class VinculadorAlbaranes
             $documento = CobroDocumento::lockForUpdate()->findOrFail($documento->id);
             if ($documento->estaInvalidado()) {
                 throw ValidationException::withMessages(['ppq_albaran_id' => 'El CCF fue invalidado en Hacienda: vincule el albarán al CCF que lo reemplazó.']);
+            }
+            if (($nuevo = app(Refacturacion::class)->refacturadoEn($documento->dte_id)) !== null) {
+                throw ValidationException::withMessages(['ppq_albaran_id' => 'El CCF se refacturó en el '.$nuevo.': vinculá el albarán al '.$nuevo.'.']);
             }
             if (trim((string) $nota) === '') {
                 throw ValidationException::withMessages(['nota' => 'Indique la evidencia que respalda esta vinculación.']);

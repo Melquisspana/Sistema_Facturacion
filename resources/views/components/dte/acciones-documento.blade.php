@@ -4,6 +4,8 @@
     'mostrarReversion' => false,
     'salasNotaCredito' => [],
     'ordenRecibida' => null,
+    'refacturacion' => null,
+    'refacturar' => null,
 ])
 
 {{--
@@ -16,7 +18,8 @@
 
       · `invalidacion`      → null cuando la ability `verInvalidacion` no aplica;
       · `mostrarReversion`  → solo el CCF aceptado tiene reversión con NC;
-      · `salasNotaCredito`  → solo alimenta el selector de sala del bloque de NC.
+      · `salasNotaCredito`  → solo alimenta el selector de sala del bloque de NC;
+      · `refacturacion` y `refacturar` → solo alimentan la sección «Refacturar» del CCF.
 
     La barra de arriba reúne las acciones NO destructivas sobre el documento —ver,
     descargar, imprimir, correo, editar y duplicar—; debajo van las tarjetas con el
@@ -159,7 +162,8 @@
         <div class="grid grid-cols-1 {{ $dosBloques ? 'xl:grid-cols-2' : '' }} gap-4 items-start">
             @if ($mostrarReversion)
                 <div id="reversion-nota-credito" class="scroll-mt-6">
-                    <x-dte.reversion-nota-credito :dte="$dte" :salasNotaCredito="$salasNotaCredito" />
+                    <x-dte.reversion-nota-credito :dte="$dte" :salasNotaCredito="$salasNotaCredito"
+                        :refacturacion="$refacturacion" :refacturar="$refacturar" />
                 </div>
             @endif
 

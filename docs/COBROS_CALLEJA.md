@@ -79,7 +79,7 @@ Se marcan las facturas completas y se pulsa **«Crear PPQ con lo marcado»**. An
 archivo es el formato de **carga masiva de quedan** del portal: cinco columnas —sala,
 número, año, mes y tipo—, **todas del albarán**, no de la factura.
 
-- No entran notas de crédito: no hay columna para ellas y tienen su propio circuito.
+- Las notas de crédito no se marcan como renglón propio. Las de los CCF marcados van al final del archivo, una fila por nota con su albarán de crédito (AC02 o AC04): en el portal el quedan también las lleva (regla del 25/09/2026). Su carga en el formato de notas tiene que estar registrada antes; si falta alguna, no se prepara nada. Las que ya no están aceptadas o no tienen un albarán legible no van.
 - No se exporta ninguna fila incompleta; el sistema dice antes qué falta.
 - Los cinco datos quedan **congelados** en la solicitud: si mañana se corrige el albarán, el
   archivo ya presentado sigue siendo el que se presentó.
@@ -270,7 +270,7 @@ Estas reglas estaban repartidas en las revisiones fechadas de septiembre de 2026
 
 ### Formatos del portal
 
-- Son dos cargas distintas. **Quedan:** XLSX de cinco columnas, una fila por CCF con los datos de su albarán de entrega, sin notas. **Notas de crédito:** otra operación, con su propio archivo de 8 columnas; el anterior de 17 se conserva para los lotes viejos, que guardan su formato. El porcentaje de pronto pago se escribe aparte en el portal.
+- Son dos cargas distintas. **Quedan:** XLSX de cinco columnas, una fila por CCF con los datos de su albarán de entrega y, al final, una por cada nota de esos CCF con su albarán de crédito (AC02 o AC04). **Notas de crédito:** otra operación, con su propio archivo de 8 columnas; el anterior de 17 se conserva para los lotes viejos, que guardan su formato. El porcentaje de pronto pago se escribe aparte en el portal.
 - El archivo de quedan parte de la plantilla del cliente, guardada sin cambios en `resources/templates/`. Antes de generar se validan la hoja y los cinco encabezados; si falta o difiere, se detiene y no inventa otro formato. Al ejecutar no se lee nada fuera del proyecto.
 - El archivo de quedan también se descarga desde el lote PPQ (`ppq.lotes.quedan`). Datos faltantes, sala o tipo contradictorios, otro tipo de documento o un albarán duplicado bloquean la descarga completa, con su motivo. Generarlo no cambia estados.
 
@@ -314,6 +314,17 @@ Estas reglas estaban repartidas en las revisiones fechadas de septiembre de 2026
 - Una NC que el cliente ya descontó no vuelve sola a ningún PPQ (al armarlo desde Cobros, suelta del cliente ni al completar un lote): su documento en Cobros tiene pago registrado (la regla de los CCF, `pagoAdmitePpq()`) o el TXT neto la descontó en la línea de su CCF, aunque ese lote se haya borrado. Las que el TXT devolvió por no descontadas sí entran. Regla única: `NcPosterioresLotePpq::sinPagoRegistrado()`.
 - Esa NC tampoco se agrega a mano desde la búsqueda, ni local ni por Gmail (por número y ejercicio). Una NC con un pago en revisión no entra por ninguna vía hasta decidir ese pago en Cobros. La regla de los CCF no cambia. Regla única: `NcPosterioresLotePpq::motivos()` (desde el 14/12/2026).
 - El pago neto cuenta también cuando la NC y su CCF viajaron como renglones de Gmail, sin el DTE vinculado: se cruzan con sus DTE locales por número y ejercicio (`NcDescontadaEnPagoNeto`). Sin DTE local de la NC no se sabe de qué CCF es y no cuenta. La búsqueda hace la misma pregunta: esa NC sale «No disponible para PPQ», sin el botón para agregarla (desde el 14/12/2026).
+
+### CCF refacturado de un mes anterior (desde el 17/12/2026)
+
+- Es para un CCF de un mes anterior que el cliente no pudo registrar: se anula con una nota de crédito («otro») del mismo monto y la venta se vuelve a facturar en un CCF nuevo con fecha de hoy. Si el plazo para invalidar con reemplazo sigue abierto, la pantalla lo avisa: eso es lo correcto.
+- **Recorrido.** En la ficha del CCF viejo, tarjeta «Revertir con nota de crédito», sección «Refacturar» (pide `dte.gestionar` y `ppq.gestionar`). Viene elegido «Hacer el CCF nuevo ahora»; debajo salen los CCF que ya podrían ser el nuevo (sus copias, o los del mismo cliente, sala, orden de compra y total hechos después), con número o «borrador», fecha y monto. Si el CCF ya tiene la única nota que lo deja en $0.00, se ofrece «Usar la nota que ya hiciste» en vez de hacer otra. Se escribe el motivo, se lee el resumen de lo que va a pasar y se toca «Refacturar». Quedan los borradores, o se eligen los que ya existían; no se emite nada. Cada uno se emite desde su ficha.
+- Las tres fichas avisan la relación, con enlaces: el CCF viejo dice con qué CCF y nota se refacturó y qué falta emitir; el nuevo, a quién refactura; la nota, a quién anula. La relación queda en la bitácora `dte_copia`, que no se depura. Regla única: `Refacturacion`.
+- No se refactura un CCF sin aceptación real o invalidado, con pagos o pagos en revisión en Cobros, dentro de un PPQ que todavía admite cambios, con notas vigentes que no lo dejan en $0.00 o con un borrador de nota pendiente. Una nota ya hecha que está en un PPQ que todavía admite cambios hay que sacarla primero. El CCF nuevo o la nota que alguien editó y ya no cuadran con el viejo no se dejan emitir, y un CCF ya refacturado no se vuelve a duplicar.
+- Cuando Hacienda acepta los dos (en cualquier orden), el AC01 del CCF viejo pasa solo al nuevo: se suelta del viejo con los mismos campos que la liberación de un invalidado y se vincula a mano al nuevo, en nombre de quien refacturó, con su evento y su auditoría en los dos. Si el viejo no tenía el AC01 en Cobros, se toma del único renglón suyo en un PPQ. Los envíos del pedido pasan también al nuevo.
+- No se mueve nada si el viejo tiene pagos, pagos en revisión o devoluciones AC04, si el nuevo ya está en una solicitud, tiene pagos u otro albarán, o si el AC01 lo tiene otro documento. La ficha del CCF viejo dice por qué y ofrece «Pasar el albarán al CCF nuevo» para reintentarlo. Es la única excepción a que el albarán de un CCF presentado no se mueve: el viejo ya no vale nada.
+- Después, el CCF viejo no vuelve a pedir albarán: la sincronización no lo recorre, la auditoría responde «Se refacturó en …» y el vínculo a mano lo rechaza. Tampoco le compite al nuevo por la orden de compra, su renglón del PPQ viejo no marca al nuevo como «posible duplicado» y en Rutas no deja el AC01 como vínculo contradictorio.
+- La nota que lo anula no entra sola a ningún PPQ (ni al aceptarse, ni como NC nueva de un lote, ni suelta del cliente), desde que se prepara. Agregarla a mano sigue posible, por si el cliente la pide.
 
 ### Revisión histórica y correo
 

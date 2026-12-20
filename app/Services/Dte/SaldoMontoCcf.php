@@ -38,6 +38,11 @@ class SaldoMontoCcf
      * Regla única del saldo: Rechazado es terminal y no reserva, esté archivado o no.
      * Borrador no existe para Hacienda; el candado al generar lo vuelve a medir.
      * Una invalidación MOCK es simulada: la NC sigue vigente para Hacienda.
+     *
+     * @template TModelo of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TModelo>  $consulta
+     * @return Builder<TModelo>
      */
     private function notasQuePesan(Builder $consulta, array $ccfIds, ?int $excluirNcId = null): Builder
     {
@@ -75,6 +80,16 @@ class SaldoMontoCcf
         EstadoDte::Enviado,
         EstadoDte::Aceptado,
     ];
+
+    /**
+     * Las notas de crédito que hoy pesan sobre el CCF: las mismas que descuenta {@see saldo()}.
+     *
+     * @return Collection<int, Dte>
+     */
+    public function notasVigentes(Dte $ccf): Collection
+    {
+        return $this->notasQuePesan(Dte::query(), [$ccf->id])->orderBy('id')->get();
+    }
 
     public function saldo(Dte $ccf, ?int $excluirNcId = null): string
     {
