@@ -15,8 +15,9 @@
          salió es un problema de verdad. --}}
 {{-- Se recibe de quien incluye la parte; si no lo dice, lo dice la planilla. --}}
 @php($esBorrador = $esBorrador ?? (isset($planilla) && $planilla->borrador()))
-{{-- Aguinaldo: no paga tiempo. Dice el año (el de la fecha de pago, como su concepto), no un período. --}}
-@php($aguinaldoDe = isset($planilla) && $planilla->clase === 'aguinaldo' ? ($planilla->fecha_pago ?? $planilla->hasta)->year : null)
+{{-- Aguinaldo y Quincena 25: no pagan tiempo. Dicen el año (el de la fecha de pago, como su concepto), no un período. --}}
+@php($aguinaldoDe = isset($planilla) && $planilla->esAguinaldoOQuincena25() ? ($planilla->fecha_pago ?? $planilla->hasta)->year : null)
+@php($q25 = isset($planilla) && $planilla->clase === 'quincena25')
 
 @foreach ($lineas as $l)
     {{-- Vacaciones: el recibo dice qué se paga y de qué año de servicio, para que se firme. --}}
@@ -33,7 +34,7 @@
 
         @include('planilla.partials.membrete', [
             'documento' => $esBorrador
-                ? ($ind ? 'Detalle del pago' : ($vac ? 'Detalle de vacaciones' : ($aguinaldoDe ? 'Detalle del aguinaldo' : 'Detalle de la quincena')))
+                ? ($ind ? 'Detalle del pago' : ($vac ? 'Detalle de vacaciones' : ($q25 ? 'Detalle de la Quincena 25' : ($aguinaldoDe ? 'Detalle del aguinaldo' : 'Detalle de la quincena'))))
                 : ($ind['titulo'] ?? ($vac ? 'Recibo de vacaciones' : 'Recibo de pago')),
             'folio' => $esBorrador ? 'Sin número · impreso el '.e($cabecera['hoy']) : e($l['folio']),
             'leyenda' => ($vac || $ind) && ! $esBorrador ? '' : 'Documento interno',
@@ -79,7 +80,7 @@
                     <span class="et">Año de servicio</span>
                     <span class="val mono">{{ $anioTxt }}</span>
                 @elseif ($aguinaldoDe)
-                    <span class="et">Aguinaldo</span>
+                    <span class="et">{{ \App\Models\Planilla\Planilla::CLASES[$planilla->clase] }}</span>
                     <span class="val mono">del año {{ $aguinaldoDe }}</span>
                 @else
                     <span class="et">Período pagado</span>
@@ -187,6 +188,10 @@
             @if ($ind)
                 Control interno de remuneraciones con importes revisados. Este documento no sustituye
                 la Planilla Única. No incluye aguinaldo ni vacaciones proporcionales.
+            @elseif ($q25)
+                Control interno de remuneraciones con importes revisados.
+                La Quincena 25 se paga entera: el sistema no descuenta ISSS, AFP, renta ni ningún otro concepto.
+                Este documento no sustituye la Planilla Única.
             @elseif ($aguinaldoDe)
                 Control interno de remuneraciones con importes revisados.
                 En el aguinaldo el sistema no descuenta ISSS, AFP ni renta.

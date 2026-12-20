@@ -4,11 +4,13 @@
 
     $d = $totales->enDecimal($resumen);
     $secundario = 'inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50';
-    // El aguinaldo es distinto: «Generar» no lo genera, lo arma en borrador para imprimirlo
-    // y cambiarle el monto a quien la empresa le da más que lo de ley (Melqui, 11/12/2026).
-    // Lo genera recién la confirmación final, la que viene de «Preparar» (con `accion`).
-    $aguinaldo = $planilla->clase === 'aguinaldo';
+    // El aguinaldo y la Quincena 25 son distintos: «Generar» no los genera, los arma en
+    // borrador para imprimirlos y cambiarle el monto a quien la empresa le da más que lo de
+    // ley (Melqui, 11/12 y 14/12/2026). Los genera recién la confirmación final, la que viene
+    // de «Preparar» (con `accion`).
+    $aguinaldo = $planilla->esAguinaldoOQuincena25();
     $armaAguinaldo = $aguinaldo && ! isset($accion);
+    $q25 = $planilla->clase === 'quincena25';
 @endphp
 
 <x-app-layout>
@@ -87,7 +89,8 @@
                 {{-- Si queda en borrador no se debe nada: lo dice el aviso de abajo. --}}
                 @unless ($por_preparar || $armaAguinaldo)
                     <p class="mt-3 text-sm text-indigo-900">
-                        Queda lo que se le debe a cada persona y a los terceros, y sale la hoja para imprimir y firmar.
+                        {{-- La Quincena 25 no lleva descuentos: no le debe nada a terceros. --}}
+                        Queda lo que se le debe a cada persona{{ $q25 ? '' : ' y a los terceros' }}, y sale la hoja para imprimir y firmar.
                         Si hay que corregirla, se puede borrar mientras sea la última.
                         @if ($aguinaldo)
                             Al generar, los importes ya no se cambian.
@@ -113,10 +116,13 @@
 
             {{-- Con un anticipo por descontar o un importe por revisar no se genera en un
                  paso: eso se elige en «Preparar». Los motivos van arriba, en los avisos.
-                 El aguinaldo tampoco: se arma en borrador para imprimirlo y cambiar montos. --}}
+                 El aguinaldo y la Quincena 25 tampoco: se arman en borrador para imprimirlos y cambiar montos. --}}
             @if ($por_preparar)
                 <div class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
-                    @if ($armaAguinaldo)
+                    @if ($armaAguinaldo && $q25)
+                        <p class="font-medium">La Quincena 25 queda en borrador.</p>
+                        <p>La imprimís para revisarla, cambiás los montos que haga falta y recién ahí la generás. Mientras tanto no se debe nada.</p>
+                    @elseif ($armaAguinaldo)
                         <p class="font-medium">El aguinaldo queda en borrador.</p>
                         <p>Lo imprimís para revisarlo, cambiás los montos que haga falta y recién ahí lo generás. Mientras tanto no se debe nada.</p>
                     @else
@@ -161,7 +167,8 @@
                     : route('planilla.create', ['tipo' => $datos['tipo_periodo'] ?? null]))) }}" class="{{ $secundario }}">Cancelar</a>
                 @if ($por_preparar)
                     <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
-                        {{ $armaAguinaldo ? 'Armar el aguinaldo en borrador' : ($planilla->esIndividual() ? 'Seguir a revisar el pago' : 'Seguir a revisar la planilla') }}
+                        {{ $armaAguinaldo ? ($q25 ? 'Armar la Quincena 25 en borrador' : 'Armar el aguinaldo en borrador')
+                            : ($planilla->esIndividual() ? 'Seguir a revisar el pago' : 'Seguir a revisar la planilla') }}
                     </button>
                 @elseif ($reparos === [])
                     <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">

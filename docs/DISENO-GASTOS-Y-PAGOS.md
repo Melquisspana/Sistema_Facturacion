@@ -1044,7 +1044,9 @@ mantener sincronizados ni dos sitios donde agregar una fila.
 
 ## Aguinaldo y Quincena 25
 
-Son clases de planilla (`aguinaldo`, `quincena25`), no un módulo aparte: usan el mismo preparar, confirmar, pagar y recibos. Cada persona lleva una línea con salario en cero y el monto como ingreso, que se puede corregir a mano. No llevan ISSS, AFP ni renta, y entran quienes van con y sin descuentos.
+Son clases de planilla (`aguinaldo`, `quincena25`), no un módulo aparte: usan el mismo preparar, confirmar, pagar y recibos. Cada persona lleva una línea con salario en cero y un solo monto como ingreso, que se puede corregir a mano. No llevan ISSS, AFP ni renta, y entran quienes van con y sin descuentos.
+
+Las dos se arman en borrador (`Planilla::esAguinaldoOQuincena25()`): se imprimen para revisarlas, se guardan sin generar las veces que haga falta y recién después se generan. La Quincena 25 no lleva ningún descuento, ni anticipos: la ley la manda pagar entera (DL 499 Arts. 1 y 4; Instructivo 01/2026, 4.1), y el anticipo queda para la quincena que sigue. A quien la ley deja afuera (más de $1,500 al mes o ingreso después del 14 de enero) no se le puede poner un monto.
 
 `PrestacionAnual` calcula con `config/planilla_prestaciones.php`. El aguinaldo tiene una versión por año, porque su exención de renta es transitoria: si falta el año, no se abre. Sin fecha de ingreso o sin sueldo, esa línea queda vacía y frena la confirmación. No cubre el proporcional de quien se va antes del pago (Código de Trabajo Art. 202 y Ley Quincena 25 Art. 3): eso va en la liquidación.
 

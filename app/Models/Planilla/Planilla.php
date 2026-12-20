@@ -147,6 +147,16 @@ class Planilla extends Model
     }
 
     /**
+     * Aguinaldo o Quincena 25: no pagan tiempo y llevan UN solo monto por persona. Se arman
+     * en borrador para imprimirlas, cambiar el monto a quien la empresa le da más que lo de
+     * ley y recién ahí generarlas (Melqui, 11/12 y 14/12/2026).
+     */
+    public function esAguinaldoOQuincena25(): bool
+    {
+        return in_array($this->clase, ['aguinaldo', 'quincena25'], true);
+    }
+
+    /**
      * Cómo se nombra en pantalla: «Pago de vacaciones de Ana», «Pago de indemnización de
      * Ana», «Prestación por renuncia de Ana» o «Planilla 2026-11-Q1».
      */

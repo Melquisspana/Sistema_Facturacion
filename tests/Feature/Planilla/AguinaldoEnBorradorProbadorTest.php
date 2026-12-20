@@ -538,20 +538,21 @@ class AguinaldoEnBorradorProbadorTest extends TestCase
         $this->assertSame(0, Gasto::count());
     }
 
-    public function test_quincena_25_sigue_en_un_paso_por_pantalla(): void
+    public function test_quincena_25_tambien_se_arma_en_borrador_por_pantalla(): void
     {
         $datos = ['tipo_periodo' => 'mensual', 'fecha' => '2027-01-20', 'clase' => 'quincena25', 'moneda' => 'USD', 'fecha_pago' => '2027-01-20'];
 
         $this->actingAs($this->actor)->get(route('planilla.revisar', $datos))
-            ->assertOk()->assertSee('Sí, generar la planilla')->assertDontSee('Armar el aguinaldo en borrador');
-        $this->actingAs($this->actor)->post(route('planilla.store'), $datos)
-            ->assertSessionHasNoErrors()->assertRedirect();
+            ->assertOk()->assertSee('Armar la Quincena 25 en borrador')
+            ->assertDontSee('Sí, generar la planilla')->assertDontSee('Armar el aguinaldo en borrador');
+        $this->actingAs($this->actor)->post(route('planilla.store'), $datos)->assertSessionHasNoErrors();
 
         $q25 = Planilla::where('clase', 'quincena25')->sole();
-        $this->assertSame('confirmada', $q25->estado);
-        $this->assertSame(1, Gasto::count());
+        $this->assertSame('borrador', $q25->estado);
+        $this->assertSame(0, Gasto::count());
         $this->actingAs($this->actor)->get(route('planilla.impresos', $q25))
-            ->assertOk()->assertSee('Planilla para firma', false)->assertDontSee('Aguinaldo 2027 para firma', false);
+            ->assertOk()->assertSee('Quincena 25 2027 para firma', false)
+            ->assertDontSee('Planilla para firma', false)->assertDontSee('Aguinaldo 2027 para firma', false);
     }
 
     // ── Permisos ──────────────────────────────────────────────────────────
