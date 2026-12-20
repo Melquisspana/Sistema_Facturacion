@@ -26,6 +26,7 @@ use App\Models\PpqLote;
 use App\Models\Producto;
 use App\Models\User;
 use App\Services\Cobros\ElegibilidadPpqSeguimiento;
+use App\Services\Cobros\EstadoCobroDesdeInicio;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\PerfilDocumentoResolver;
 use App\Services\Dte\Refacturacion;
@@ -256,6 +257,15 @@ class RefacturacionPuntaAPuntaTest extends TestCase
         $this->actingAs($this->gestor)->get(route('facturacion.show', $x))->assertOk()
             ->assertSee('La refacturación quedó completa');
 
+        // En Cobros el viejo ya no tiene nada por cobrar, y la parcial sigue contando como
+        // descontada: no pasa a «no aplica» en la puesta al día.
+        $this->assertSame('0.00', $docX->fresh()->saldo());
+        $this->actingAs($this->gestor)->get(route('cobros.documentos.show', $docX))->assertOk()
+            ->assertSee('<dt class="text-gray-500">Saldo</dt><dd class="font-mono font-semibold">$0.00</dd>', false);
+        $estado = app(EstadoCobroDesdeInicio::class)->generar($this->cliente);
+        $this->assertSame('descontada', collect($estado['nc'])->first(fn (array $fila) => $fila['nc']->is($parcial))['estado'] ?? null);
+        $this->assertNotContains($parcial->numero_control, collect($estado['no_aplican'])->pluck('numero')->all());
+
         // El PPQ nuevo desde Cobros lleva solo el CCF nuevo: ni la parcial ni la nota que anula.
         $this->actingAs($this->gestor)->post(route('cobros.ppq.crear', $this->cliente), ['documentos' => [$docY->id]])
             ->assertSessionHasNoErrors();
@@ -264,6 +274,61 @@ class RefacturacionPuntaAPuntaTest extends TestCase
     }
 
     // ─────────── Lo que se intentó para romperlo, y el sistema frenó ───────────
+
+    /**
+     * La nota se genera con la parcial descontada y, antes de «Firmar y transmitir», el pago de
+     * la parcial se descarta en Cobros: la nota no sale a Hacienda, el albarán se queda en el
+     * viejo y la parcial no queda como si el CCF ya estuviera anulado.
+     */
+    public function test_si_el_pago_de_la_parcial_se_descarta_entre_generar_y_transmitir_la_nota_no_sale(): void
+    {
+        [$x, $docX, $ac01] = $this->ccfPresentadoDelMesPasado();
+        $parcial = $this->notaAMano($x, '6.00');
+        $docParcial = $this->pagarPorTxt($parcial);
+        $this->actingAs($this->gestor)->post(route('facturacion.duplicar', $x))->assertSessionMissing('error');
+        $y = $this->emitir(Dte::where('tipo_dte', TipoDte::CreditoFiscal->value)->whereKeyNot($x->id)->sole());
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id])->assertSessionHasNoErrors();
+        [, $z] = $this->parDe($x);
+        $this->generar($z)->assertSessionHasNoErrors();
+        $this->assertSame(EstadoDte::Generado, $z->fresh()->estado);
+
+        $this->revertirPago($docParcial);
+        $this->haciendaAcepta($z->refresh());
+        $this->actingAs($this->gestor)->post(route('facturacion.firmar-transmitir', $z))
+            ->assertSessionHas('error', fn (string $error) => str_contains($error, 'todavía no la descontó el cliente en Cobros'));
+
+        $this->assertFalse($z->refresh()->aceptadoRealmentePorMh());
+        $this->assertSame($ac01->id, $docX->fresh()->ppq_albaran_id);
+        $this->assertNotSame($ac01->id, $this->cobroDe($y)->ppq_albaran_id);
+    }
+
+    /** Otra nota del CCF viejo que Hacienda acepta con la de la refacturación ya generada: esa ya no se transmite. */
+    public function test_otra_nota_aceptada_entre_generar_y_transmitir_frena_la_de_la_refacturacion(): void
+    {
+        [$x] = $this->ccfPresentadoDelMesPasado();
+        $this->pagarPorTxt($this->notaAMano($x, '6.00'));
+        // Una nota que salió rechazada antes de refacturar: no pesa.
+        $this->actingAs($this->gestor)->from(route('facturacion.show', $x))
+            ->post(route('facturacion.nota-credito.store', $x), ['tipo' => TipoNotaCredito::Otro->value, 'motivo' => 'Otra nota'])
+            ->assertSessionHasNoErrors();
+        $otra = Dte::where('tipo_dte', TipoDte::NotaCredito->value)->latest('id')->firstOrFail();
+        $this->actingAs($this->gestor)->from(route('facturacion.edit', $otra))
+            ->post(route('facturacion.conceptos.store', $otra), ['descripcion' => 'Ajuste', 'monto' => '3.00'])->assertSessionHasNoErrors();
+        $this->rechazar($otra);
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [, $z] = $this->parDe($x);
+        $this->generar($z)->assertSessionHasNoErrors();
+        // Hacienda termina aceptando la rechazada.
+        Dte::withoutEvents(fn () => $otra->refresh()->forceFill(['estado' => EstadoDte::Aceptado->value,
+            'sello_recepcion' => '2026SELLOPRUEBA'.Str::upper(Str::random(25)), 'fecha_procesamiento_mh' => now()])->save());
+
+        $this->haciendaAcepta($z->refresh());
+        $this->actingAs($this->gestor)->post(route('facturacion.firmar-transmitir', $z))
+            ->assertSessionHas('error', fn (string $error) => str_contains($error, 'La '.$this->nombre($otra).' ($')
+                && str_contains($error, 'ya descuenta del '.$this->nombre($x)));
+
+        $this->assertFalse($z->refresh()->aceptadoRealmentePorMh());
+    }
 
     public function test_dos_toques_seguidos_dejan_un_solo_par(): void
     {
@@ -666,6 +731,27 @@ class RefacturacionPuntaAPuntaTest extends TestCase
     }
 
     // ─────────── Helpers: el recorrido por pantalla ───────────
+
+    /** El TXT de pagos trae la línea de la nota y Cobros la deja pagada. */
+    private function pagarPorTxt(Dte $nc): CobroDocumento
+    {
+        $doc = CobroDocumento::where('dte_id', $nc->id)->where('tipo_dte', '05')->sole();
+        CobroEvento::create(['cobro_documento_id' => $doc->id, 'tipo' => TipoEventoCobro::Pago->value, 'origen' => 'txt',
+            'estado' => EstadoEventoCobro::Aplicado->value, 'monto' => $doc->monto, 'fecha' => today(), 'evidencia_nombre' => 'pagos-de-prueba.txt']);
+        $doc->recalcularPago();
+        $this->assertSame(EstadoPagoCobro::Pagado, $doc->fresh()->pago_estado);
+
+        return $doc->fresh();
+    }
+
+    /** Se decide que ese pago no corresponde: queda descartado y la nota vuelve a pendiente. */
+    private function revertirPago(CobroDocumento $doc): void
+    {
+        CobroEvento::where('cobro_documento_id', $doc->id)->where('tipo', TipoEventoCobro::Pago->value)
+            ->update(['estado' => EstadoEventoCobro::Descartado->value]);
+        $doc->fresh()->recalcularPago();
+        $this->assertSame(EstadoPagoCobro::Pendiente, $doc->fresh()->pago_estado);
+    }
 
     /** «Generar» y «Firmar y transmitir» desde la ficha; Hacienda lo rechaza. */
     private function rechazar(Dte $dte): void

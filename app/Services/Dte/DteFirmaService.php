@@ -481,6 +481,10 @@ class DteFirmaService
         if ($motivo = app(CopiaDeAceptadoTardio::class)->motivoParaNoEmitir($dte)) {
             throw new DteFirmaException($motivo);
         }
+        // La nota o el CCF nuevo de una refacturación que dejó de cuadrar después de generarse.
+        if ($motivo = app(Refacturacion::class)->motivoParaNoEmitir($dte)) {
+            throw new DteFirmaException($motivo);
+        }
         if (blank($dte->json_generado_path)) {
             throw new DteFirmaException('El documento no tiene JSON generado (json_generado_path vacío). Genere el JSON oficial primero.');
         }

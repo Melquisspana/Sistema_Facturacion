@@ -91,7 +91,9 @@ class RefacturacionController extends Controller
     {
         $y = $hecho['ccf_nuevo'];
         $z = $hecho['nc'];
-        $deja = 'que deja el CCF '.$ccf->correlativoCorto().' en $0.00'
+        // Nada, o el centavo que el redondeo del IVA no deja anular después de las parciales.
+        $queda = $refacturacion->residuo($ccf, $hecho['notas_previas']->concat([$z]));
+        $deja = 'que deja el CCF '.$ccf->correlativoCorto().' en $'.number_format((float) $queda, 2)
             .($hecho['notas_previas']->isEmpty() ? '' : ' junto con '.$refacturacion->nombres($hecho['notas_previas']).', que el cliente ya descontó');
         $monto = '$'.number_format((float) $z->total_pagar, 2);
 

@@ -114,14 +114,26 @@
                     $comoOpcion = fn (\App\Models\Dte $doc) => $servicioRefacturacion->nombre($doc)
                         .' · '.($doc->fecha_emision?->format('d/m/Y') ?? 'sin fecha')
                         .' · $'.number_format((float) $doc->total_pagar, 2);
-                    // Las notas parciales que el cliente ya descontó: quedan como están.
+                    // Las notas parciales que el cliente ya descontó: quedan como están. El CCF
+                    // nuevo sigue por la venta entera; la nota, por lo que le falta al viejo, que
+                    // no es la resta a la vista (retiene sobre su base) y puede dejarle el
+                    // centavo que el redondeo del IVA no deja anular (`residuo`).
                     $previas = $refacturar['notas']['previas'];
-                    $junto = $previas->isEmpty() ? '' : ' junto con '.$servicioRefacturacion->nombres($previas).', que el cliente ya descontó';
                     $descontadas = $previas->map(fn (\App\Models\Dte $nc) => 'la '.$servicioRefacturacion->nombre($nc)
                         .' ($'.number_format((float) $nc->total_pagar, 2).')')->implode(' y ');
+                    $junto = $previas->isEmpty() ? '' : ' junto con '.$descontadas.', que el cliente ya descontó';
+                    $residuo = $refacturar['notas']['residuo'];
+                    $quedaEn = '$'.number_format((float) $residuo, 2);
+                    $restaVisible = '$'.number_format((float) $dte->total_pagar, 2)
+                        .$previas->map(fn (\App\Models\Dte $nc) => ' − $'.number_format((float) $nc->total_pagar, 2))->implode('')
+                        .' = $'.number_format((float) $refacturar['notas']['resta'], 2);
                 @endphp
                 <p class="mt-1 text-sm text-gray-500 max-w-prose">
-                    {{ $previas->isEmpty() ? 'Anula este CCF con una nota de crédito del mismo monto' : 'Anula lo que le falta a este CCF con una nota de crédito' }} y lo vuelve a hacer con fecha de hoy.
+                    @if ($previas->isEmpty())
+                        Anula este CCF con una nota de crédito del mismo monto y lo vuelve a hacer con fecha de hoy.
+                    @else
+                        Anula lo que le falta a este CCF con una nota de crédito y hace el CCF nuevo por la venta entera, con fecha de hoy.
+                    @endif
                     Es para un CCF de un mes anterior que el cliente no pudo registrar.
                 </p>
 
@@ -183,7 +195,13 @@
                                 <input type="radio" name="nc_existente" value="{{ $notaHecha->id }}" checked required class="border-gray-300 text-indigo-600">
                                 <span class="tabular-nums">Usar la nota que ya hiciste ({{ $comoOpcion($notaHecha) }})</span>
                             </label>
-                            <p class="mt-1 text-xs text-gray-500">Ya deja este CCF en $0.00: no se hace otra.</p>
+                            <p class="mt-1 text-xs text-gray-500">
+                                @if ($previas->isEmpty())
+                                    Ya deja este CCF en {{ $quedaEn }}: no se hace otra.
+                                @else
+                                    Junto con {{ $servicioRefacturacion->nombres($previas) }}, que el cliente ya descontó, deja este CCF en {{ $quedaEn }}: no se hace otra.
+                                @endif
+                            </p>
                             <x-input-error :messages="$errors->get('nc_existente')" class="mt-1" />
                         </fieldset>
                     @endif
@@ -201,14 +219,27 @@
                         <p class="font-semibold">Al tocar «Refacturar» pasa esto con el {{ $servicioRefacturacion->nombre($dte) }} (total ${{ number_format((float) $dte->total_pagar, 2) }}):</p>
                         <ul class="mt-1 list-disc space-y-1 ps-5">
                             @if ($notaHecha)
-                                <li>Lo anula la nota que ya hiciste ({{ $servicioRefacturacion->nombre($notaHecha) }}), que lo deja en $0.00{{ $junto }}.</li>
+                                <li>Lo anula la nota que ya hiciste ({{ $servicioRefacturacion->nombre($notaHecha) }}, ${{ number_format((float) $notaHecha->total_pagar, 2) }}), que lo deja en {{ $quedaEn }}{{ $junto }}.</li>
                             @elseif ($previas->isNotEmpty())
-                                <li>Queda en borrador una nota de crédito por ${{ number_format((float) $refacturar['notas']['monto'], 2) }}, lo que le falta para quedar en $0.00.
-                                    {{ ucfirst($descontadas) }} ya {{ $previas->count() === 1 ? 'la descontó el cliente: queda como está' : 'las descontó el cliente: quedan como están' }}.</li>
+                                <li>
+                                    @if (\App\Support\Dinero::comparar($residuo, '0') === 0)
+                                        Queda en borrador una nota de crédito por ${{ number_format((float) $refacturar['notas']['monto'], 2) }}, lo que le falta para quedar en $0.00.
+                                    @else
+                                        Queda en borrador una nota de crédito por ${{ number_format((float) $refacturar['notas']['monto'], 2) }}, lo que le falta. El CCF queda en {{ $quedaEn }}, que el redondeo del IVA no deja anular.
+                                    @endif
+                                    @if (\App\Support\Dinero::comparar($refacturar['notas']['resta'], $refacturar['notas']['monto']) !== 0)
+                                        No es la resta exacta ({{ $restaVisible }}): la nota calcula su IVA y su retención sobre su propio monto, y el redondeo cambia unos centavos.
+                                    @endif
+                                    {{ ucfirst($descontadas) }} ya {{ $previas->count() === 1 ? 'la descontó el cliente: queda como está' : 'las descontó el cliente: quedan como están' }}.
+                                </li>
                             @else
                                 <li>Queda en borrador una nota de crédito por ${{ number_format((float) $dte->total_pagar, 2) }} que lo deja en $0.00.</li>
                             @endif
-                            <li>El CCF nuevo queda en borrador con fecha de hoy, o se usa el que elegiste.</li>
+                            @if ($previas->isEmpty())
+                                <li>El CCF nuevo queda en borrador con fecha de hoy, o se usa el que elegiste.</li>
+                            @else
+                                <li>El CCF nuevo, por la venta entera (${{ number_format((float) $dte->total_pagar, 2) }}), queda en borrador con fecha de hoy, o se usa el que elegiste.</li>
+                            @endif
                             @if ($refacturar['cobros'] ?? false)
                                 <li>Cuando Hacienda acepte los dos, su albarán de entrega pasa solo al CCF nuevo en Cobros, listo para el PPQ.</li>
                             @endif
