@@ -19,8 +19,9 @@
     decide si se muestra es la vista contenedora (x-dte.acciones-documento).
 
     «Refacturar» (App\Services\Dte\Refacturacion) va acá y no en la barra de arriba, que no
-    lleva acciones con consecuencia fiscal. `$refacturar` (candidatos, nota ya hecha y si el
-    plazo de invalidación sigue abierto) y `$refacturacion` los calcula DteController::show.
+    lleva acciones con consecuencia fiscal. `$refacturar` (candidatos, nota ya hecha, las notas
+    parciales ya descontadas con el monto de lo que falta, y si el plazo de invalidación sigue
+    abierto) y `$refacturacion` los calcula DteController::show.
     Mientras la refacturación sigue, el CCF no lleva otras notas: no se ofrecen «Revertir CCF
     completo» ni «Otra nota» (DteBorradorService::crearNotaCredito tampoco las crea).
 --}}
@@ -84,7 +85,9 @@
          el CCF nuevo (o elige uno que ya exista) y la nota «otro» que deja a este en $0.00. Solo
          con la ability `refacturar` (dte.gestionar y ppq.gestionar, CCF aceptado de verdad y sin
          invalidar). Con una refacturación vigente no se muestra el formulario sino el estado:
-         lo que falta está en el aviso de arriba de la ficha.
+         lo que falta está en el aviso de arriba de la ficha. Con notas parciales que el cliente
+         ya descontó, la nota va por lo que falta y se nombran; si alguna no sirve, en lugar del
+         formulario va el porqué (caja ámbar de espera), el mismo que daría el servidor.
 
          Confirmación de nivel 3 de la guía de pantallas: antes del botón, qué va a pasar con
          los datos de este CCF. El campo se llama `motivo_refacturacion` porque la ficha ya
@@ -111,9 +114,14 @@
                     $comoOpcion = fn (\App\Models\Dte $doc) => $servicioRefacturacion->nombre($doc)
                         .' · '.($doc->fecha_emision?->format('d/m/Y') ?? 'sin fecha')
                         .' · $'.number_format((float) $doc->total_pagar, 2);
+                    // Las notas parciales que el cliente ya descontó: quedan como están.
+                    $previas = $refacturar['notas']['previas'];
+                    $junto = $previas->isEmpty() ? '' : ' junto con '.$servicioRefacturacion->nombres($previas).', que el cliente ya descontó';
+                    $descontadas = $previas->map(fn (\App\Models\Dte $nc) => 'la '.$servicioRefacturacion->nombre($nc)
+                        .' ($'.number_format((float) $nc->total_pagar, 2).')')->implode(' y ');
                 @endphp
                 <p class="mt-1 text-sm text-gray-500 max-w-prose">
-                    Anula este CCF con una nota de crédito del mismo monto y lo vuelve a hacer con fecha de hoy.
+                    {{ $previas->isEmpty() ? 'Anula este CCF con una nota de crédito del mismo monto' : 'Anula lo que le falta a este CCF con una nota de crédito' }} y lo vuelve a hacer con fecha de hoy.
                     Es para un CCF de un mes anterior que el cliente no pudo registrar.
                 </p>
 
@@ -123,6 +131,11 @@
                     </div>
                 @endif
 
+                @if ($refacturar['notas']['motivo'])
+                    <div class="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800" role="status">
+                        {{ $refacturar['notas']['motivo'] }}
+                    </div>
+                @else
                 @if ($errors->has('refacturar') || (! $notaHecha && $errors->has('nc_existente')))
                     <div role="alert" class="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                         @foreach ([...$errors->get('refacturar'), ...($notaHecha ? [] : $errors->get('nc_existente'))] as $mensaje)
@@ -188,7 +201,10 @@
                         <p class="font-semibold">Al tocar «Refacturar» pasa esto con el {{ $servicioRefacturacion->nombre($dte) }} (total ${{ number_format((float) $dte->total_pagar, 2) }}):</p>
                         <ul class="mt-1 list-disc space-y-1 ps-5">
                             @if ($notaHecha)
-                                <li>Lo anula la nota que ya hiciste ({{ $servicioRefacturacion->nombre($notaHecha) }}), que lo deja en $0.00.</li>
+                                <li>Lo anula la nota que ya hiciste ({{ $servicioRefacturacion->nombre($notaHecha) }}), que lo deja en $0.00{{ $junto }}.</li>
+                            @elseif ($previas->isNotEmpty())
+                                <li>Queda en borrador una nota de crédito por ${{ number_format((float) $refacturar['notas']['monto'], 2) }}, lo que le falta para quedar en $0.00.
+                                    {{ ucfirst($descontadas) }} ya {{ $previas->count() === 1 ? 'la descontó el cliente: queda como está' : 'las descontó el cliente: quedan como están' }}.</li>
                             @else
                                 <li>Queda en borrador una nota de crédito por ${{ number_format((float) $dte->total_pagar, 2) }} que lo deja en $0.00.</li>
                             @endif
@@ -204,6 +220,7 @@
                         <x-primary-button class="min-h-11 justify-center" x-bind:disabled="enviando">Refacturar</x-primary-button>
                     </div>
                 </form>
+                @endif
             @endif
         </div>
     @endcan

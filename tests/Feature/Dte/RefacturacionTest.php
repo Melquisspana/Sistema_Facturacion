@@ -22,6 +22,7 @@ use App\Models\ClienteSucursal;
 use App\Models\Cobros\CobroDocumento;
 use App\Models\Cobros\CobroEvento;
 use App\Models\Dte;
+use App\Models\DteAlbaran;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\PpqAlbaran;
@@ -36,6 +37,7 @@ use App\Services\Dte\CopiaDeAceptadoTardio;
 use App\Services\Dte\DteGeneracionService;
 use App\Services\Dte\PerfilDocumentoResolver;
 use App\Services\Dte\Refacturacion;
+use App\Services\Dte\SaldoMontoCcf;
 use App\Services\Ppq\NcPosterioresLotePpq;
 use App\Services\Ppq\QuedanCallejaExporter;
 use App\Services\Rutas\AlbaranLocalizador;
@@ -134,11 +136,14 @@ class RefacturacionTest extends TestCase
             ]);
     }
 
-    /** @return array{0: Dte, 1: Dte} el CCF nuevo y la nota que dejó la refacturación de X */
-    private function parDe(Dte $ccf): array
+    /**
+     * @param  list<Dte>  $otras  notas que X ya tenía (no son la de la refacturación)
+     * @return array{0: Dte, 1: Dte} el CCF nuevo y la nota que dejó la refacturación de X
+     */
+    private function parDe(Dte $ccf, array $otras = []): array
     {
         $y = Dte::where('tipo_dte', TipoDte::CreditoFiscal->value)->whereKeyNot($ccf->id)->sole();
-        $z = Dte::where('tipo_dte', TipoDte::NotaCredito->value)->sole();
+        $z = Dte::where('tipo_dte', TipoDte::NotaCredito->value)->whereKeyNot(array_map(fn (Dte $nc) => $nc->id, $otras))->sole();
 
         return [$y, $z];
     }
@@ -593,6 +598,291 @@ class RefacturacionTest extends TestCase
             ->post(route('facturacion.duplicar', $x))
             ->assertSessionHas('error');
         $this->assertSame(2, Dte::where('tipo_dte', TipoDte::CreditoFiscal->value)->count());
+    }
+
+    // ─────────── Con notas parciales que el cliente ya descontó ───────────
+
+    /**
+     * X: gravado neto $161.90, exento neto $23.75 (el 5 % del cliente sobre $195.42), IVA
+     * $21.05, retención $1.62, total $206.70 y a pagar $205.08. La parcial, ya descontada:
+     * gravado $10.00, IVA $1.30, sin retención (su base no pasa del umbral), $11.30. La nota
+     * de la refacturación va por lo que falta, bolsa por bolsa: gravado $151.90, exento $23.75,
+     * IVA $19.75 y total $195.40; retiene por su propia base ($1.52), así que a pagar sale
+     * $193.88. El CCF nuevo sigue siendo por la venta entera.
+     */
+    public function test_con_una_nota_parcial_ya_descontada_la_nota_va_por_lo_que_falta_bolsa_por_bolsa(): void
+    {
+        $x = $this->ccfDelMesPasado([['37.37', 3], ['8.33', 7], ['12.50', 2, TipoImpuesto::Exento]]);
+        $this->assertSame(['161.90', '25.00', '1.25', '21.05', '1.62', '206.70', '205.08'],
+            [(string) $x->baseGravadaNeta(), (string) $x->total_exento, (string) $x->descuento_exento,
+                (string) $x->iva, (string) $x->iva_retenido, (string) $x->monto_total_operacion, (string) $x->total_pagar]);
+        $this->cobroDe($x);
+        $parcial = $this->parcialDescontada($x, '10.00');
+        $this->assertSame(['0.00', '11.30'], [(string) $parcial->iva_retenido, (string) $parcial->total_pagar]);
+        $docParcial = CobroDocumento::where('dte_id', $parcial->id)->sole();
+
+        $this->refacturar($x)
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Listo. Quedaron dos borradores: el CCF nuevo y la nota de crédito por $193.88 que deja el CCF '
+                .$x->correlativoCorto().' en $0.00 junto con la '.app(Refacturacion::class)->nombre($parcial)
+                .', que el cliente ya descontó. Emitilos desde su ficha.');
+
+        [$y, $z] = $this->parDe($x, [$parcial]);
+        $this->assertSame('205.08', (string) $y->total_pagar);
+        $this->assertSame('151.90', (string) $z->baseGravadaNeta());
+        $this->assertSame('23.75', (string) $z->total_exento);
+        $this->assertSame('19.75', (string) $z->iva);
+        $this->assertSame('1.52', (string) $z->iva_retenido);
+        $this->assertSame('195.40', (string) $z->monto_total_operacion);
+        $this->assertSame('193.88', (string) $z->total_pagar);
+        $this->assertEqualsCanonicalizing([TipoImpuesto::Gravado, TipoImpuesto::Exento], $z->lineas->pluck('tipo_impuesto')->all());
+        $this->assertSame('Anulación del saldo del CCF '.$x->numero_control.', después de la NC '.$parcial->numero_control
+            .': se refactura en un CCF nuevo', $z->motivo);
+        $this->assertSame([$parcial->id], $this->anotacion($x, Refacturacion::REFACTURADO)->properties['notas_previas']);
+
+        // Emitida, X queda en $0.00; la parcial no cambia en Cobros.
+        app(DteGeneracionService::class)->generar($z);
+        $this->assertSame(EstadoDte::Generado, $z->fresh()->estado);
+        $this->assertSame('0.00', app(SaldoMontoCcf::class)->saldo($x->fresh()));
+        $this->assertSame([EstadoPagoCobro::Pagado, '11.30'], [$docParcial->fresh()->pago_estado, (string) $docParcial->fresh()->monto_pagado]);
+    }
+
+    /**
+     * El perfil le da a «otro» el 5 % del CCF, también a la parcial: $10.00 − $0.50 = $9.50,
+     * IVA $1.24, $10.74. Lo que falta: neto $152.40, IVA $19.81, total $172.21. La nota lleva su
+     * 5 %: $160.42 − $8.02 = $152.40, y retiene $1.52, así que a pagar sale $170.69.
+     */
+    public function test_con_el_descuento_en_la_nota_y_una_parcial_descontada_va_por_lo_que_falta(): void
+    {
+        $this->perfilParaOtro(OrigenDescuentoNc::Ccf);
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->parcialDescontada($x, '10.00');
+        $this->assertSame(['9.50', '1.24', '10.74'], [(string) $parcial->baseGravadaNeta(), (string) $parcial->iva, (string) $parcial->total_pagar]);
+
+        $this->refacturar($x)->assertSessionHasNoErrors();
+
+        [, $z] = $this->parDe($x, [$parcial]);
+        $this->assertSame('5.00', (string) $z->descuento_porcentaje_aplicado);
+        $this->assertSame('160.42', (string) $z->total_gravado);
+        $this->assertSame('8.02', (string) $z->descuento_gravado);
+        $this->assertSame('152.40', (string) $z->baseGravadaNeta());
+        $this->assertSame('19.81', (string) $z->iva);
+        $this->assertSame('1.52', (string) $z->iva_retenido);
+        $this->assertSame('172.21', (string) $z->monto_total_operacion);
+        $this->assertSame('170.69', (string) $z->total_pagar);
+    }
+
+    public function test_una_nota_parcial_que_el_cliente_no_desconto_frena_y_la_nombra(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->notaDe($x, '10.00');
+        $this->cobroDe($parcial);
+
+        $this->refacturar($x)->assertSessionHasErrors([
+            'refacturar' => 'La '.app(Refacturacion::class)->nombre($parcial).' ($11.30) de este CCF todavía no la descontó el cliente en Cobros: '
+                .'solo se refactura un CCF cuyas notas el cliente ya descontó. Esperá a que llegue su pago en el TXT, o resolvelo a mano.',
+        ]);
+
+        $this->assertSame(2, Dte::count());
+    }
+
+    public function test_una_nota_parcial_con_un_pago_en_revision_frena(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->parcialDescontada($x, '10.00');
+        // Ya descontada, pero llegó otro pago que todavía no se decidió.
+        CobroEvento::create(['cobro_documento_id' => CobroDocumento::where('dte_id', $parcial->id)->value('id'), 'tipo' => TipoEventoCobro::Pago->value,
+            'origen' => 'txt', 'estado' => EstadoEventoCobro::EnRevision->value, 'monto' => '11.30', 'fecha' => today(), 'evidencia_nombre' => 'otro-de-prueba.txt']);
+
+        $this->refacturar($x)->assertSessionHasErrors([
+            'refacturar' => 'La '.app(Refacturacion::class)->nombre($parcial).' de este CCF tiene un pago en revisión en Cobros: decidí ese pago primero.',
+        ]);
+
+        $this->assertSame(2, Dte::count());
+    }
+
+    public function test_una_nota_parcial_descontada_en_un_ppq_que_todavia_se_arma_pide_sacarla(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->parcialDescontada($x, '10.00');
+        $lote = $this->loteCon($parcial);
+
+        $this->refacturar($x)->assertSessionHasErrors([
+            'refacturar' => 'La '.app(Refacturacion::class)->nombre($parcial).' de este CCF está en el PPQ #'.$lote->id
+                .', que todavía admite cambios: sacala del PPQ #'.$lote->id.' primero.',
+        ]);
+
+        $this->assertSame(2, Dte::count());
+    }
+
+    /** Sin Cobros no se puede saber si el cliente ya descontó la parcial: sigue sin refacturarse, y se dice cuál es. */
+    public function test_sin_cobros_una_nota_parcial_frena_y_la_nombra(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $parcial = $this->notaDe($x, '10.00');
+
+        $this->refacturar($x)->assertSessionHasErrors([
+            'refacturar' => 'Este CCF ya tiene notas de crédito vigentes que no lo dejan en $0.00 (la '.app(Refacturacion::class)->nombre($parcial)
+                .') y no está en Cobros: no se puede saber si el cliente ya las descontó. Hay que resolverlo a mano.',
+        ]);
+
+        $this->assertSame(2, Dte::count());
+    }
+
+    /**
+     * Otra nota de X que estaba rechazada y Hacienda termina aceptando después de refacturar:
+     * la de la refacturación, hecha por lo que faltaba, ya no lo deja en $0.00.
+     */
+    public function test_si_entre_medio_aparece_otra_nota_la_de_la_refacturacion_no_se_emite(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->parcialDescontada($x, '10.00');
+        $otra = $this->notaDe($x, '5.00', aceptada: false);
+        app(DteGeneracionService::class)->generar($otra);
+        Dte::withoutEvents(fn () => $otra->refresh()->forceFill(['estado' => EstadoDte::Rechazado->value])->save());
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [, $z] = $this->parDe($x, [$parcial, $otra]);
+        $this->aceptar($otra->refresh());
+
+        try {
+            app(DteGeneracionService::class)->generar($z->refresh());
+            $this->fail('Con otra nota que ya descuenta, la de la refacturación anularía de más.');
+        } catch (GeneracionException $e) {
+            $this->assertStringContainsString('Otra nota de crédito ya descuenta del '.app(Refacturacion::class)->nombre($x), $e->getMessage());
+        }
+
+        $this->assertSame(EstadoDte::Borrador, $z->fresh()->estado);
+    }
+
+    /**
+     * De punta a punta con la parcial descontada: el CCF viejo, presentado con su AC01; la
+     * parcial, una devolución con su propia AC04. Cuando Hacienda acepta los dos, el AC01 pasa
+     * al CCF nuevo: esa AC04 ya tiene su nota, descontada, y se queda con el viejo. La parcial
+     * no cambia en Cobros ni vuelve a un PPQ, y el PPQ nuevo lleva solo el CCF nuevo.
+     */
+    public function test_con_una_devolucion_parcial_descontada_el_albaran_pasa_al_ccf_nuevo(): void
+    {
+        [$x, , $ac01] = $this->presentadoConAlbaran();
+        $parcial = $this->parcialDescontada($x, '10.00');
+        Dte::withoutEvents(fn () => $parcial->forceFill(['tipo_nota_credito' => TipoNotaCredito::DevolucionProducto->value])->save());
+        PpqAlbaran::create(['numero_albaran' => 'AC04/0917/00/7001', 'tipo_codigo' => 'AC04', 'fecha_albaran' => $x->fecha_emision,
+            'monto_albaran' => '11.30', 'sala_codigo' => '0917', 'numero_orden_compra' => $x->numero_orden_compra, 'dte_id' => $x->id]);
+        DteAlbaran::create(['dte_id' => $parcial->id, 'numero_canonico' => 'AC04/0917/00/7001', 'tipo_codigo' => 'AC04', 'numero' => '7001']);
+        $docParcial = CobroDocumento::where('dte_id', $parcial->id)->sole();
+        $quien = $this->usuario();
+
+        $this->refacturar($x, [], $quien)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x, [$parcial]);
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+
+        $this->assertAlbaranPasado($x, $y, $z, $ac01, $quien);
+        $this->assertSame('0.00', app(SaldoMontoCcf::class)->saldo($x->fresh()));
+        $this->assertSame([EstadoPagoCobro::Pagado, '11.30'], [$docParcial->fresh()->pago_estado, (string) $docParcial->fresh()->monto_pagado]);
+        $this->assertSame(0, PpqItem::where('dte_id', $parcial->id)->count());
+        $this->assertNotContains($parcial->id, app(NcPosterioresLotePpq::class)->sueltasDelCliente($this->cliente)->pluck('id')->all());
+        $nuevo = app(CrearPpqDesdeSeguimiento::class)->crear($this->cliente, [$this->cobroDeDte($y)->id]);
+        $this->assertSame([$y->id], $nuevo->items()->pluck('dte_id')->all());
+    }
+
+    /** Una AC04 del CCF viejo que no es de una parcial ya descontada sigue frenando el paso del albarán. */
+    public function test_con_una_ac04_que_no_es_de_la_parcial_descontada_el_albaran_no_pasa(): void
+    {
+        [$x, $docX, $ac01] = $this->presentadoConAlbaran();
+        $parcial = $this->parcialDescontada($x, '10.00');
+        PpqAlbaran::create(['numero_albaran' => 'AC04/0917/00/7002', 'tipo_codigo' => 'AC04', 'fecha_albaran' => $x->fecha_emision,
+            'monto_albaran' => '5.00', 'sala_codigo' => '0917', 'numero_orden_compra' => $x->numero_orden_compra, 'dte_id' => $x->id]);
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [$y, $z] = $this->parDe($x, [$parcial]);
+
+        $this->aceptarAlEmitir($y);
+        $this->aceptarAlEmitir($z);
+
+        $this->assertNadaSeMovio($x, $docX, $ac01, 'devoluciones (AC04)');
+    }
+
+    /** La confirmación dice por cuánto sale la nota (lo que falta) y nombra la parcial ya descontada. */
+    public function test_con_una_parcial_descontada_la_confirmacion_dice_lo_que_falta_y_la_nombra(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->parcialDescontada($x, '10.00');
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('action="'.route('facturacion.refacturar', $x).'"', false)
+            ->assertSee('Anula lo que le falta a este CCF con una nota de crédito y lo vuelve a hacer con fecha de hoy.')
+            ->assertSee('Queda en borrador una nota de crédito por $170.13, lo que le falta para quedar en $0.00.')
+            ->assertSee('La '.app(Refacturacion::class)->nombre($parcial).' ($11.30) ya la descontó el cliente: queda como está.')
+            ->assertDontSee('una nota de crédito por $181.33');
+    }
+
+    /** Con una parcial que el cliente todavía no descontó, la ficha dice por qué no se puede y no ofrece el botón. */
+    public function test_con_una_parcial_sin_descontar_la_ficha_dice_por_que_y_no_ofrece_refacturar(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->notaDe($x, '10.00');
+        $this->cobroDe($parcial);
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('La '.app(Refacturacion::class)->nombre($parcial).' ($11.30) de este CCF todavía no la descontó el cliente en Cobros')
+            ->assertDontSee('action="'.route('facturacion.refacturar', $x).'"', false);
+    }
+
+    /**
+     * La nota por lo que falta ya estaba hecha a mano ($151.90 gravado: IVA $19.75, retención
+     * $1.52, $170.13): se ofrece «Usar la nota que ya hiciste» y se refactura con ella.
+     */
+    public function test_usar_la_nota_que_ya_hiciste_por_lo_que_falta_despues_de_la_parcial(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->parcialDescontada($x, '10.00');
+        $hecha = $this->notaDe($x, '151.90');
+        $this->assertSame('170.13', (string) $hecha->total_pagar);
+        $nombre = fn (Dte $d) => app(Refacturacion::class)->nombre($d);
+        $this->assertSame([$hecha->id], app(Refacturacion::class)->ncCandidatas($x)->pluck('id')->all());
+
+        $html = $this->actingAs($this->usuario())->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('Usar la nota que ya hiciste ('.$nombre($hecha).' · ')
+            ->assertSee('Lo anula la nota que ya hiciste ('.$nombre($hecha).'), que lo deja en $0.00 junto con la '.$nombre($parcial).', que el cliente ya descontó.')
+            ->getContent();
+        $this->assertMatchesRegularExpression('/name="nc_existente" value="'.$hecha->id.'"\s+checked/', $html);
+
+        $this->refacturar($x, ['nc_existente' => (string) $hecha->id])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Listo. Quedó el borrador del CCF nuevo; la '.$nombre($hecha).' ya es la nota que deja el CCF '
+                .$x->correlativoCorto().' en $0.00 junto con la '.$nombre($parcial).', que el cliente ya descontó. Emitilo desde su ficha.');
+
+        // No se hizo otra nota: solo la parcial y la ya hecha.
+        $this->assertSame(2, Dte::where('tipo_dte', TipoDte::NotaCredito->value)->count());
+        $this->assertSame($hecha->id, $this->anotacion($x, Refacturacion::REFACTURADO)->properties['nc_id']);
+        $this->assertSame([$parcial->id], $this->anotacion($x, Refacturacion::REFACTURADO)->properties['notas_previas']);
+    }
+
+    /** Si la parcial cae (se invalida) después de refacturar, la nota hecha contando con ella ya no se emite. */
+    public function test_si_la_parcial_ya_no_vale_la_nota_de_la_refacturacion_no_se_emite(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->cobroDe($x);
+        $parcial = $this->parcialDescontada($x, '10.00');
+        $this->refacturar($x)->assertSessionHasNoErrors();
+        [, $z] = $this->parDe($x, [$parcial]);
+        Dte::withoutEvents(fn () => $parcial->refresh()->forceFill([
+            'estado' => EstadoDte::Invalidado->value, 'sello_invalidacion' => '2026SELLOINVALIDACION'.Str::upper(Str::random(20)),
+        ])->save());
+
+        try {
+            app(DteGeneracionService::class)->generar($z->refresh());
+            $this->fail('Sin la parcial, la nota por lo que faltaba deja saldo.');
+        } catch (GeneracionException $e) {
+            $this->assertStringContainsString('una de ellas ya no vale', $e->getMessage());
+        }
     }
 
     // ─────────── El albarán pasa al CCF nuevo cuando Hacienda acepta los dos ───────────
@@ -1353,12 +1643,29 @@ class RefacturacionTest extends TestCase
         return $this->aceptar($nc->refresh());
     }
 
-    private function cobroDe(Dte $ccf): CobroDocumento
+    /** El documento de Cobros del CCF o de la nota, sin pagos, como lo deja el alta. */
+    private function cobroDe(Dte $dte): CobroDocumento
     {
         return CobroDocumento::create([
-            'cliente_id' => $ccf->cliente_id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $ccf->id,
-            'tipo_dte' => '03', 'numero_control' => $ccf->numero_control, 'fecha_emision' => $ccf->fecha_emision, 'monto' => $ccf->total_pagar,
+            'cliente_id' => $dte->cliente_id, 'origen' => OrigenCobroDocumento::Dte->value, 'dte_id' => $dte->id,
+            'tipo_dte' => $dte->tipo_dte->value, 'numero_control' => $dte->numero_control, 'fecha_emision' => $dte->fecha_emision, 'monto' => $dte->total_pagar,
         ]);
+    }
+
+    /**
+     * Una nota parcial de X, aceptada, en Cobros, y que el cliente ya descontó: el TXT de pagos
+     * la trajo en su línea y Cobros la dejó pagada, como en producción.
+     */
+    private function parcialDescontada(Dte $x, string $monto): Dte
+    {
+        $nc = $this->notaDe($x, $monto);
+        $doc = $this->cobroDe($nc);
+        CobroEvento::create(['cobro_documento_id' => $doc->id, 'tipo' => TipoEventoCobro::Pago->value, 'origen' => 'txt',
+            'monto' => $doc->monto, 'fecha' => today(), 'evidencia_nombre' => 'pagos-de-prueba.txt']);
+        $doc->recalcularPago();
+        $this->assertSame(EstadoPagoCobro::Pagado, $doc->refresh()->pago_estado);
+
+        return $nc;
     }
 
     /** Un PPQ que todavía se arma, con este documento adentro. */

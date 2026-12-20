@@ -999,11 +999,15 @@ class DteController extends Controller
         }
         $refacturar = null;
         if (! ($refacturacion['vigente'] ?? false) && auth()->user()?->can('refacturar', $dte)) {
+            $ncCandidatas = $refacturaciones->ncCandidatas($dte);
             $refacturar = [
                 // El CCF nuevo de una vez anterior que sigue valiendo: es el único que se ofrece.
                 'ccf_nuevo_previo' => $refacturaciones->ccfNuevoVivo($dte),
                 'candidatos' => $refacturaciones->candidatos($dte),
-                'nc_candidatas' => $refacturaciones->ncCandidatas($dte),
+                'nc_candidatas' => $ncCandidatas,
+                // Las notas parciales ya descontadas que quedan como están, por qué no se puede si
+                // alguna no sirve, y por cuánto sale la nota que lo deja en $0.00.
+                'notas' => $refacturaciones->notasPrevias($dte, $ncCandidatas->first()),
                 'cobros' => $refacturaciones->llevaCobros($dte),
                 // Si todavía se puede invalidar con reemplazo (en plazo y sin una nota vigente que
                 // lo impida), eso es lo correcto: se avisa, no se impide.

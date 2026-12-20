@@ -211,6 +211,58 @@ class RefacturacionPuntaAPuntaTest extends TestCase
         $this->assertSame([$y->id], PpqLote::whereKeyNot($loteViejo->id)->sole()->items()->pluck('dte_id')->all());
     }
 
+    /**
+     * El CCF del mes pasado ($181.33) tiene una nota parcial «otro» de $10.00 con el 5 % ($10.74)
+     * que el cliente ya descontó con el TXT de pagos, y el CCF nuevo ya se hizo con «Duplicar» y
+     * se emitió. «Refacturar» deja la nota por lo que falta: neto $152.40, IVA $19.81, total
+     * $172.21, retención $1.52 por su propia base, a pagar $170.69. El albarán pasa al CCF
+     * nuevo, que sigue por la venta entera, y la parcial no cambia ni vuelve a ningún PPQ.
+     */
+    public function test_con_una_parcial_ya_descontada_la_nota_va_por_lo_que_falta_y_el_albaran_pasa_al_nuevo(): void
+    {
+        [$x, $docX, $ac01, $loteViejo] = $this->ccfPresentadoDelMesPasado();
+        $parcial = $this->notaAMano($x, '10.00');
+        $this->assertSame('10.74', (string) $parcial->total_pagar);
+        $docParcial = CobroDocumento::where('dte_id', $parcial->id)->where('tipo_dte', '05')->sole();
+        CobroEvento::create(['cobro_documento_id' => $docParcial->id, 'tipo' => TipoEventoCobro::Pago->value, 'origen' => 'txt',
+            'estado' => EstadoEventoCobro::Aplicado->value, 'monto' => '10.74', 'fecha' => today(), 'evidencia_nombre' => 'pagos-de-prueba.txt']);
+        $docParcial->recalcularPago();
+        $this->assertSame(EstadoPagoCobro::Pagado, $docParcial->fresh()->pago_estado);
+
+        $this->actingAs($this->gestor)->post(route('facturacion.duplicar', $x))->assertSessionMissing('error');
+        $y = $this->emitir(Dte::where('tipo_dte', TipoDte::CreditoFiscal->value)->whereKeyNot($x->id)->sole());
+
+        $this->actingAs($this->gestor)->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('CCF '.$y->correlativoCorto().' · '.$this->hoy->format('d/m/Y').' · $181.33')
+            ->assertSee('Queda en borrador una nota de crédito por $170.69, lo que le falta para quedar en $0.00.')
+            ->assertSee('La '.$this->nombre($parcial).' ($10.74) ya la descontó el cliente: queda como está.');
+        $this->refacturar($x, ['ccf_nuevo' => (string) $y->id])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Listo. Quedó el borrador de la nota de crédito por $170.69 que deja el CCF '.$x->correlativoCorto()
+                .' en $0.00 junto con la '.$this->nombre($parcial).', que el cliente ya descontó. Emitila desde su ficha.');
+
+        [$elegido, $z] = $this->parDe($x);
+        $this->assertTrue($elegido->is($y));
+        $this->assertSame(['152.40', '19.81', '172.21', '1.52', '170.69'], [(string) $z->baseGravadaNeta(), (string) $z->iva,
+            (string) $z->monto_total_operacion, (string) $z->iva_retenido, (string) $z->total_pagar]);
+        $this->emitir($z);
+
+        $docY = $this->cobroDe($y);
+        $this->assertNull($docX->fresh()->ppq_albaran_id);
+        $this->assertSame($ac01->id, $docY->ppq_albaran_id);
+        $this->assertSame('181.33', (string) $docY->monto);
+        $this->assertSame('0.00', app(SaldoMontoCcf::class)->saldo($x->fresh()));
+        $this->assertSame([EstadoPagoCobro::Pagado, '10.74'], [$docParcial->fresh()->pago_estado, (string) $docParcial->fresh()->monto_pagado]);
+        $this->actingAs($this->gestor)->get(route('facturacion.show', $x))->assertOk()
+            ->assertSee('La refacturación quedó completa');
+
+        // El PPQ nuevo desde Cobros lleva solo el CCF nuevo: ni la parcial ni la nota que anula.
+        $this->actingAs($this->gestor)->post(route('cobros.ppq.crear', $this->cliente), ['documentos' => [$docY->id]])
+            ->assertSessionHasNoErrors();
+        $this->assertSame([$y->id], PpqLote::whereKeyNot($loteViejo->id)->sole()->items()->pluck('dte_id')->all());
+        $this->assertSame(0, PpqItem::whereIn('dte_id', [$parcial->id, $z->id])->count());
+    }
+
     // ─────────── Lo que se intentó para romperlo, y el sistema frenó ───────────
 
     public function test_dos_toques_seguidos_dejan_un_solo_par(): void
