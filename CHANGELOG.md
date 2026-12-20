@@ -8,6 +8,23 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.20] - 2026-12-20
+
+El botón «Refacturar» para un CCF que el cliente no pudo registrar (#507) y la Quincena 25 en borrador, sin descuentos y con freno para quien no le toca (#506). Sin migraciones ni cambios de permisos.
+
+### Agregado
+
+- Facturación: la ficha de un CCF aceptado tiene «Refacturar», dentro de «Revertir con nota de crédito». Con un toque deja en borrador el CCF nuevo con fecha de hoy y la nota de crédito exacta que deja al CCF viejo en $0.00; si el cliente tiene el % en la nota, se calcula para que el neto sea el mismo. Si el CCF nuevo ya se hizo (a mano o con «Duplicar»), se elige de la lista y no se crea otro; lo mismo con una nota que ya lo deje en $0.00. No se emite nada en ese paso: cada documento se emite desde su ficha (#507).
+- Cobros: cuando Hacienda acepta el CCF nuevo y la nota de una refacturación, el albarán del CCF viejo pasa solo al nuevo. Si no puede pasar, la ficha dice por qué y ofrece «Pasar el albarán al CCF nuevo» (#507).
+- Facturación: las fichas del CCF viejo, del nuevo y de la nota dicen a qué refacturación pertenecen, qué falta emitir y cómo terminó (#507).
+
+### Cambiado
+
+- Planilla: la Quincena 25 se arma en borrador, igual que el aguinaldo. Tiene un solo campo «Quincena 25» por persona, con lo de ley debajo, «Imprimir el borrador», «Guardar sin generar» y «Generar la Quincena 25». Los impresos dicen «Quincena 25» y no «aguinaldo» (#506).
+- Planilla: la Quincena 25 no admite descuentos, ni anticipos ni terceros, porque la ley la manda pagar entera. El anticipo pendiente queda para la quincena siguiente (#506).
+- Planilla: la Quincena 25 no deja guardar ni generar un monto para quien gana más de $1,500 al mes, entró después del 14 de enero o se dio de baja con el borrador armado. El motivo sale en su fila y lo escrito no se pierde (#506).
+- Facturación y Cobros: mientras un CCF se refactura no se le hace otra nota por el total, no entra a un PPQ (ni desde Cobros ni a mano) y su nota se frena si llega un pago. No se puede refacturar un CCF con pagos registrados o en revisión, con un borrador de nota o dentro de un PPQ que todavía se arma (#507).
+
 ## [2026.12.14.2] - 2026-12-14
 
 La franja de contingencia de arriba de las pantallas, que ahora sale solo cuando hay algo que hacer, y «Activar modo contingencia», que pasa a «Pendientes de envío» (#504); y las NC ya descontadas o con un pago en revisión, que ya no se agregan a un PPQ a mano, por Gmail ni desde la búsqueda (#503). Sin migraciones ni cambios de permisos.
