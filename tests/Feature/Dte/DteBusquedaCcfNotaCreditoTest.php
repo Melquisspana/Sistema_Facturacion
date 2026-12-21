@@ -205,6 +205,20 @@ class DteBusquedaCcfNotaCreditoTest extends TestCase
         $this->assertSame([$ccf->id], $this->buscar('Plaza Ejemplo'));
     }
 
+    /**
+     * El NRC se guarda sin guion desde que lo exige Hacienda, pero los clientes cargados antes
+     * siguen con guion («987654-3»). Buscar solo con números encuentra a los dos.
+     */
+    public function test_busca_por_nrc_del_cliente_guardado_con_o_sin_guion(): void
+    {
+        $viejo = $this->ccf(1120, ['cliente_id' => Cliente::factory()->contribuyente()->create(['nrc' => '987654-3'])->id]);
+        $nuevo = $this->ccf(1121, ['cliente_id' => Cliente::factory()->contribuyente()->create(['nrc' => '9876542'])->id]);
+        $this->ccf(999);
+
+        $this->assertSame([$viejo->id], $this->buscar('9876543'));
+        $this->assertSame([$nuevo->id], $this->buscar('9876542'));
+    }
+
     public function test_busca_por_sala(): void
     {
         $cliente = Cliente::factory()->contribuyente()->create();

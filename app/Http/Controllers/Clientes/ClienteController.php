@@ -59,10 +59,11 @@ class ClienteController extends Controller
             ])
             ->when($busqueda !== '', function ($query) use ($busqueda) {
                 $like = "%{$busqueda}%";
-                // El NRC se guarda sin guion (formato del MH); quien busca lo escribe como
-                // viene en la tarjeta («123456-7»). Solo si lo buscado es un NRC escrito.
+                // El NRC se guarda sin guion (formato del MH), pero quien busca lo escribe
+                // como viene en la tarjeta («123456-7») y los clientes viejos siguen con
+                // guion: si lo buscado es un NRC, se comparan los dos sin guion.
                 $nrc = NrcMh::normalizar($busqueda);
-                $nrcLike = ($nrc !== $busqueda && ctype_digit((string) $nrc)) ? "%{$nrc}%" : null;
+                $nrcLike = ctype_digit((string) $nrc) ? "%{$nrc}%" : null;
 
                 // El cliente entra por sus propios campos O por los de alguna de sus
                 // salas. orWhereHas mantiene todo en una sola consulta: no se recorre
@@ -72,7 +73,7 @@ class ClienteController extends Controller
                         ->orWhere('codigo', 'like', $like)
                         ->orWhere('num_documento', 'like', $like)
                         ->orWhere('nrc', 'like', $like)
-                        ->when($nrcLike !== null, fn ($q) => $q->orWhere('nrc', 'like', $nrcLike))
+                        ->when($nrcLike !== null, fn ($q) => $q->orWhere(NrcMh::columnaSinGuion(), 'like', $nrcLike))
                         ->orWhere('correo', 'like', $like)
                         ->orWhereHas('sucursales', fn ($s) => $s->where(
                             fn ($t) => $t->where('nombre', 'like', $like)->orWhere('codigo', 'like', $like)

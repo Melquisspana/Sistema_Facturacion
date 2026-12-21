@@ -642,10 +642,14 @@
                 // ---- Cliente y sala ----
                 get clientesFiltrados() {
                     const q = this.clienteBuscar.trim().toLowerCase();
+                    // NRC sin guiones ni espacios, con la regla de NrcMh: «123456-7» encuentra al guardado «1234567» y al revés.
+                    const sinGuion = (v) => String(v ?? '').replace(/[\s\-\u2010-\u2015\u2212]+/g, '');
+                    const qNrc = sinGuion(q);
                     const base = q === ''
                         ? this.opcionesCliente
                         : this.opcionesCliente.filter((o) => [o.nombre, o.sucursal, o.num_documento, o.nrc]
-                            .filter(Boolean).some((v) => String(v).toLowerCase().includes(q)));
+                            .filter(Boolean).some((v) => String(v).toLowerCase().includes(q))
+                            || (qNrc !== '' && sinGuion(o.nrc).includes(qNrc)));
                     return base.slice(0, 50);
                 },
                 esClienteActual(o) {

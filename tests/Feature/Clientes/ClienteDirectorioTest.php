@@ -124,6 +124,25 @@ class ClienteDirectorioTest extends TestCase
     }
 
     /**
+     * Los clientes cargados antes de la regla siguen guardados con guion («123456-7») hasta
+     * que alguien los edite. Buscarlos solo con números, como ahora se muestra el NRC y como
+     * lo pide el mensaje de error, también los encuentra.
+     */
+    public function test_busqueda_sin_guion_encuentra_al_cliente_viejo_guardado_con_guion(): void
+    {
+        $admin = $this->admin();
+        Cliente::factory()->create(['nombre' => 'Cliente de prueba', 'nrc' => '123456-7']);
+        Cliente::factory()->create(['nombre' => 'Otro Cliente', 'nrc' => '7654321']);
+
+        foreach (['1234567', '123456-7', '3456'] as $termino) {
+            $this->actingAs($admin)->get(route('clientes.index', ['q' => $termino]))
+                ->assertOk()
+                ->assertSee('Cliente de prueba')
+                ->assertDontSee('Otro Cliente');
+        }
+    }
+
+    /**
      * La búsqueda por SALA es la que faltaba: quien atiende conoce «Sala Plaza Ejemplo»,
      * no la razón social que la factura.
      */

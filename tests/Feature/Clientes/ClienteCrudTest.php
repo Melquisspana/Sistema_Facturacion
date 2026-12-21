@@ -421,6 +421,33 @@ class ClienteCrudTest extends TestCase
         $this->assertSame('765432', $cliente->refresh()->nrc);
     }
 
+    /**
+     * Un consumidor final con un NRC viejo que Hacienda no admite («12345678-9», de 9
+     * dígitos) no se puede guardar. El campo NRC solo se ve para contribuyentes: con el
+     * error, se muestra también, para que se pueda corregir o borrar ahí mismo.
+     */
+    public function test_nrc_viejo_invalido_de_un_consumidor_final_se_muestra_para_corregirlo(): void
+    {
+        $admin = $this->usuario('administrador');
+        $cliente = Cliente::factory()->create(['nombre' => 'Cliente de prueba', 'nrc' => '12345678-9']);
+
+        $this->actingAs($admin)->get(route('clientes.edit', $cliente))
+            ->assertOk()
+            ->assertSee('x-show="esContribuyente || false"', false);
+
+        $this->actingAs($admin)
+            ->from(route('clientes.edit', $cliente))
+            ->followingRedirects()
+            ->put(route('clientes.update', $cliente), $this->datosClienteValido([
+                'nombre' => 'Cliente de prueba', 'nrc' => '12345678-9',
+            ]))
+            ->assertOk()
+            ->assertSee('El NRC lleva solo números, de 2 a 8.', false)
+            ->assertSee('x-show="esContribuyente || true"', false);
+
+        $this->assertSame('12345678-9', $cliente->refresh()->nrc);
+    }
+
     public function test_sin_salas_no_se_persiste_como_atributo(): void
     {
         $this->actingAs($this->usuario('administrador'))

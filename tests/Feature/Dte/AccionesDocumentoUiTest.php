@@ -552,6 +552,31 @@ class AccionesDocumentoUiTest extends TestCase
      * Un término de búsqueda desmesurado se recorta en vez de convertirse en un LIKE
      * costoso: responde normal y sin resultados, no con un error ni con una consulta larga.
      */
+    /**
+     * El NRC se guarda sin guion desde que lo exige Hacienda; los clientes cargados antes
+     * siguen con guion («987654-3»). Buscar el sustituto con los números del NRC encuentra
+     * al cliente viejo igual que al nuevo.
+     */
+    public function test_el_buscador_encuentra_por_nrc_aunque_el_cliente_lo_tenga_con_guion(): void
+    {
+        Http::fake();
+        $viejo = Cliente::factory()->contribuyente()->create(['nombre' => 'Cliente de prueba', 'nrc' => '987654-3']);
+        $otro = Cliente::factory()->contribuyente()->create(['nombre' => 'Otro cliente de prueba', 'nrc' => '1112223']);
+        $invalidado = $this->documentoAceptado(TipoDte::CreditoFiscal, $viejo, 1);
+        $candidato = $this->documentoAceptado(TipoDte::CreditoFiscal, $viejo, 2);
+        $ajeno = $this->documentoAceptado(TipoDte::CreditoFiscal, $otro, 3);
+
+        $codigos = collect(
+            $this->actingAs($this->usuario('administrador'))
+                ->getJson(route('facturacion.invalidacion.buscar-reemplazo', $invalidado).'?q=9876543')
+                ->assertOk()
+                ->json('resultados')
+        )->pluck('codigo_generacion')->all();
+
+        $this->assertSame([$candidato->codigo_generacion], $codigos);
+        $this->assertNotContains($ajeno->codigo_generacion, $codigos);
+    }
+
     public function test_un_termino_de_busqueda_enorme_no_rompe_el_buscador(): void
     {
         Http::fake();

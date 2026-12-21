@@ -146,7 +146,9 @@
                                 <x-input-error :messages="$errors->get('num_documento')" class="mt-1" />
                             </div>
 
-                            <div x-show="esContribuyente" x-cloak>
+                            {{-- Con error también se muestra: un NRC viejo que Hacienda no admite,
+                                 en un cliente que no es contribuyente, se corrige o se borra acá. --}}
+                            <div x-show="esContribuyente || {{ $errors->has('nrc') ? 'true' : 'false' }}" x-cloak>
                                 <x-input-label for="nrc" value="NRC *" />
                                 <x-text-input id="nrc" name="nrc" type="text" class="mt-1 block w-full"
                                     :value="old('nrc', $cliente->nrc)" />

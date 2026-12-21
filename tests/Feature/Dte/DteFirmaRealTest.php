@@ -17,10 +17,10 @@ use App\Models\PuntoVenta;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteFirmaService;
 use App\Services\Dte\DteGeneracionService;
-use Database\Seeders\CatalogosMhSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
 /**
@@ -30,7 +30,7 @@ use Tests\TestCase;
  */
 class DteFirmaRealTest extends TestCase
 {
-    use \Tests\Concerns\PreparaEmisorDte;
+    use PreparaEmisorDte;
     use RefreshDatabase;
 
     private const PW_SENTINELA = 'SUPER_SECRETA_NO_DEBE_APARECER';
@@ -199,6 +199,33 @@ class DteFirmaRealTest extends TestCase
         });
         // Solo se contactó al firmador: ninguna otra llamada (no transmisión).
         Http::assertSentCount(1);
+    }
+
+    /**
+     * Un JSON generado antes de la regla del NRC (para un cliente o una empresa guardados
+     * con guion) no vuelve a pasar por el mapeador: se firma el archivo guardado. Hacienda
+     * lo rechazaba con «#/receptor/nrc no cumple el formato». Al firmar, el NRC sale solo
+     * con números, y el JSON guardado queda igual al firmado (es el que recibe el cliente).
+     */
+    public function test_firma_el_json_guardado_con_el_nrc_solo_con_numeros(): void
+    {
+        $this->habilitarFirma();
+        $this->fakeFirmadorOk();
+        $ccf = $this->ccfConJson();
+        Storage::disk('local')->put($ccf->json_generado_path, json_encode([
+            'identificacion' => ['codigoGeneracion' => $ccf->codigo_generacion],
+            'emisor' => ['nit' => '06140000000011', 'nrc' => '765432-1'],
+            'receptor' => ['nit' => '06140101011011', 'nrc' => '123456-7'],
+        ]));
+
+        $this->servicio()->firmar($ccf);
+
+        Http::assertSent(fn ($request) => ($request->data()['dteJson']['emisor']['nrc'] ?? null) === '7654321'
+            && ($request->data()['dteJson']['receptor']['nrc'] ?? null) === '1234567');
+        $guardado = json_decode(Storage::disk('local')->get($ccf->json_generado_path), true);
+        $this->assertSame('7654321', $guardado['emisor']['nrc']);
+        $this->assertSame('1234567', $guardado['receptor']['nrc']);
+        $this->assertSame('06140101011011', $guardado['receptor']['nit'], 'Lo demás del JSON no cambia.');
     }
 
     public function test_pasa_a_firmado_sin_sello_ni_transmision(): void

@@ -190,6 +190,20 @@ class ClienteRequestTest extends TestCase
         }
     }
 
+    /**
+     * Copiado de un PDF o de Word, el guion llega como raya o como signo menos. El mensaje
+     * promete que el guion se quita solo: también estos.
+     */
+    public function test_nrc_con_guion_tipografico_tambien_se_guarda_solo_con_digitos(): void
+    {
+        // Raya corta (U+2013), guion que no corta (U+2011), signo menos (U+2212) y guion (U+2010).
+        foreach (["123456\u{2013}7", "123456\u{2011}7", "123456\u{2212}7", "123456\u{2010}7"] as $escrito) {
+            $datos = $this->validado(array_merge($this->baseContribuyente(), ['nrc' => $escrito]));
+
+            $this->assertSame('1234567', $datos['nrc'], 'NRC escrito «'.$escrito.'»');
+        }
+    }
+
     public function test_nrc_fuera_del_formato_de_hacienda_se_rechaza(): void
     {
         // 9 dígitos, 1 dígito y letras: el MH los rechazaría.

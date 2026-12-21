@@ -145,6 +145,30 @@ class ContingenciaAutomaticaTest extends TestCase
         $this->assertSame(3, $dte->contingencia->tipo);
     }
 
+    /**
+     * Un documento firmado con un JSON de antes de la regla del NRC (con guion) que pasa a
+     * contingencia se vuelve a firmar desde ese JSON guardado. El nuevo sale con el NRC solo
+     * con números: si no, Hacienda rechazaba el lote con «#/receptor/nrc no cumple el formato».
+     */
+    public function test_al_pasar_a_contingencia_el_nrc_del_json_guardado_sale_solo_con_numeros(): void
+    {
+        $dte = $this->documento();
+        $json = json_decode(Storage::get($dte->json_generado_path), true);
+        $json['emisor']['nrc'] = '765432-1';
+        $json['receptor']['nrc'] = '123456-7';
+        Storage::put($dte->json_generado_path, json_encode($json));
+
+        $this->simular(internet: false);
+        $this->artisan('dte:transmitir', ['dte' => $dte->id])->assertSuccessful();
+
+        $this->assertTrue($dte->refresh()->esTransitorio());
+        $nuevo = json_decode(Storage::get($dte->json_generado_path), true);
+        $this->assertSame('7654321', $nuevo['emisor']['nrc']);
+        $this->assertSame('1234567', $nuevo['receptor']['nrc']);
+        $payload = explode('.', Storage::get($dte->json_firmado_path))[1];
+        $this->assertSame($nuevo, json_decode(base64_decode(strtr($payload, '-_', '+/')), true));
+    }
+
     public function test_consulta_incierta_no_activa_ni_refirma(): void
     {
         $dte = $this->documento();
