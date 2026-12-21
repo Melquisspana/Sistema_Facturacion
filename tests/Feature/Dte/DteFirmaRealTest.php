@@ -20,6 +20,7 @@ use App\Services\Dte\DteGeneracionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
@@ -226,6 +227,8 @@ class DteFirmaRealTest extends TestCase
         $this->assertSame('7654321', $guardado['emisor']['nrc']);
         $this->assertSame('1234567', $guardado['receptor']['nrc']);
         $this->assertSame('06140101011011', $guardado['receptor']['nit'], 'Lo demás del JSON no cambia.');
+        $this->assertTrue(Activity::where('log_name', 'dte_firma')->latest('id')->first()?->properties['nrc_sin_guion'],
+            'La bitácora deja constancia de que el JSON se corrigió antes de firmar.');
     }
 
     public function test_pasa_a_firmado_sin_sello_ni_transmision(): void
