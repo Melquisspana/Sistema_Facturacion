@@ -8,6 +8,21 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.21] - 2026-12-21
+
+El NRC de un cliente ya no hace que Hacienda rechace el documento por llevar guion (#512). Sin migraciones ni cambios de permisos.
+
+### Cambiado
+
+- Clientes y Facturación: los buscadores encuentran a un cliente por su NRC con guion o sin guion: el directorio de clientes, las pantallas para hacer un documento, el CCF de una nota de crédito y el documento que reemplaza a otro (#512).
+- Facturación: la bitácora de la firma anota cuando el NRC del documento guardado se corrigió antes de firmar (#512).
+
+### Corregido
+
+- Clientes: el NRC se guarda solo con números, aunque se escriba con guion o espacios, y se exige que tenga de 2 a 8. Antes se guardaba con guion y Hacienda rechazaba el documento con «receptor/nrc no cumple el formato» (#512).
+- Facturación: el NRC de la empresa y el del cliente viajan solo con números en todos los tipos de documento. Un documento generado antes de este cambio se corrige al firmarlo, y también al volver a firmarlo en contingencia (#512).
+- Clientes: el NRC se muestra en la ficha de un cliente que no es contribuyente cuando el que tiene guardado no es válido, para poder corregirlo (#512).
+
 ## [2026.12.20.2] - 2026-12-20
 
 «Refacturar» con notas parciales que el cliente ya descontó (#510) y las librerías con los avisos de seguridad de mediados de diciembre (#508). Sin migraciones ni cambios de permisos.
