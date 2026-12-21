@@ -400,6 +400,27 @@ class ClienteCrudTest extends TestCase
         $this->assertDatabaseHas('clientes', ['nombre' => 'Contribuyente Sin Marcar', 'departamento_id' => null]);
     }
 
+    /** Hacienda solo admite el NRC con dígitos: el guion se quita al guardar. */
+    public function test_nrc_con_guion_se_guarda_sin_guion_al_crear_y_al_editar(): void
+    {
+        $admin = $this->usuario('administrador');
+
+        $this->actingAs($admin)
+            ->post(route('clientes.store'), $this->datosContribuyenteValido(['nombre' => 'Cliente de prueba']))
+            ->assertSessionDoesntHaveErrors();
+
+        $cliente = Cliente::where('nombre', 'Cliente de prueba')->firstOrFail();
+        $this->assertSame('1234567', $cliente->nrc);
+
+        $this->actingAs($admin)
+            ->put(route('clientes.update', $cliente), $this->datosContribuyenteValido([
+                'nombre' => 'Cliente de prueba', 'nrc' => '7654-32',
+            ]))
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertSame('765432', $cliente->refresh()->nrc);
+    }
+
     public function test_sin_salas_no_se_persiste_como_atributo(): void
     {
         $this->actingAs($this->usuario('administrador'))

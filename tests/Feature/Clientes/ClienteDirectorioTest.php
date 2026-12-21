@@ -106,6 +106,24 @@ class ClienteDirectorioTest extends TestCase
     }
 
     /**
+     * El NRC se guarda sin guion (así lo exige Hacienda), pero quien busca lo sigue
+     * escribiendo como viene en la tarjeta: «123456-7» encuentra al guardado «1234567».
+     */
+    public function test_busqueda_por_nrc_con_guion_encuentra_al_guardado_sin_guion(): void
+    {
+        $admin = $this->admin();
+        Cliente::factory()->create(['nombre' => 'Cliente de prueba', 'nrc' => '1234567']);
+        Cliente::factory()->create(['nombre' => 'Otro Cliente', 'nrc' => '7654321']);
+
+        foreach (['123456-7', ' 123 456-7 ', '1234567'] as $termino) {
+            $this->actingAs($admin)->get(route('clientes.index', ['q' => $termino]))
+                ->assertOk()
+                ->assertSee('Cliente de prueba')
+                ->assertDontSee('Otro Cliente');
+        }
+    }
+
+    /**
      * La búsqueda por SALA es la que faltaba: quien atiende conoce «Sala Plaza Ejemplo»,
      * no la razón social que la factura.
      */
