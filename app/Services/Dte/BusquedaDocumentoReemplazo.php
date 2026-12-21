@@ -6,6 +6,7 @@ use App\Enums\TipoDte;
 use App\Models\Dte;
 use App\Support\Dte\CodigoGeneracion;
 use App\Support\Dte\EmisorDte;
+use App\Support\Dte\NrcMh;
 use App\Support\Dte\PoliticaInvalidacion;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -161,7 +162,8 @@ class BusquedaDocumentoReemplazo
                     ->orWhere('codigo_generacion', 'like', '%'.$texto.'%')
                     ->orWhereHas('cliente', fn (Builder $c) => $c
                         ->where('num_documento', 'like', '%'.$texto.'%')
-                        ->orWhere('nrc', 'like', '%'.$texto.'%'));
+                        // Sin guion: los clientes viejos siguen guardados «123456-7».
+                        ->orWhere(NrcMh::columnaSinGuion(), 'like', '%'.$texto.'%'));
 
                 return;
             }

@@ -5,6 +5,7 @@ namespace App\Services\Dte;
 use App\Enums\TipoDte;
 use App\Models\Dte;
 use App\Services\Ppq\PpqBusquedaService;
+use App\Support\Dte\NrcMh;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -280,7 +281,8 @@ class BusquedaCcfParaNotaCredito
             ->orWhere('sello_recepcion', 'like', "%{$digitos}%")
             ->orWhereHas('cliente', fn (Builder $c) => $c
                 ->where('num_documento', 'like', "%{$digitos}%")
-                ->orWhere('nrc', 'like', "%{$digitos}%"))
+                // Sin guion: los clientes viejos siguen guardados «123456-7».
+                ->orWhere(NrcMh::columnaSinGuion(), 'like', "%{$digitos}%"))
             ->orWhereHas('clienteSucursal', fn (Builder $s) => $s->where('codigo', $digitos));
     }
 

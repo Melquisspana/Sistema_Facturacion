@@ -26,6 +26,8 @@ use App\Services\Dte\MapeadorDteSalida;
 use App\Services\Dte\Serializadores\SerializadorNotaCreditoMh;
 use App\Support\Ubicacion\UbicacionCoherenteFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
 
@@ -168,6 +170,81 @@ class MapeadorDteSalidaTest extends TestCase
         $this->assertSame('100.00', $salida->resumen->totalGravado);
         $this->assertSame('113.00', $salida->resumen->totalPagar);
         $this->assertSame('CIENTO TRECE 00/100 DÓLARES', $salida->resumen->totalLetras);
+    }
+
+    /**
+     * Hacienda rechazó un CCF con «#/receptor/nrc no cumple el formato»: el cliente estaba
+     * guardado como «123456-7». El NRC viaja solo con dígitos aunque el cliente o la
+     * empresa lo tengan guardado con guion (clientes cargados antes de este arreglo).
+     */
+    public function test_nrc_del_receptor_y_del_emisor_viajan_sin_guion(): void
+    {
+        $emisor = $this->emisor(); // empresa con NRC «111111-1»
+        $cliente = $this->clienteContribuyente($emisor); // fábrica: NRC «123456-7»
+        $this->assertSame('123456-7', $cliente->nrc, 'El caso requiere un cliente guardado con guion.');
+        $ccf = $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $cliente);
+
+        $salida = $this->mapeador->mapear($ccf);
+
+        $this->assertSame('1234567', $salida->receptor->nrc);
+        $this->assertSame('1111111', $salida->emisor->nrc);
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function documentosConNrc(): array
+    {
+        return [
+            'crédito fiscal' => ['ccf'],
+            'factura con cliente' => ['factura'],
+            'nota de crédito v3' => ['nc3'],
+            'nota de crédito v4' => ['nc4'],
+            'exportación' => ['fex'],
+        ];
+    }
+
+    /**
+     * El JSON oficial que se guarda (y se firma y transmite) lleva el NRC como lo exige el
+     * esquema del MH: solo dígitos, de 2 a 8. Las copias locales del esquema no traen ese
+     * patrón, por eso se comprueba acá con el JSON generado de cada tipo.
+     */
+    #[DataProvider('documentosConNrc')]
+    public function test_json_oficial_lleva_el_nrc_solo_con_digitos(string $caso): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor(); // empresa con NRC «111111-1»
+        $contribuyente = fn () => $this->clienteContribuyente($emisor, ['nombre' => 'Cliente de prueba']); // «123456-7»
+
+        $dte = match ($caso) {
+            'ccf' => $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $contribuyente()),
+            'factura' => $this->generarBorrador(TipoDte::Factura, $emisor, $contribuyente()),
+            'fex' => $this->generarBorrador(TipoDte::FacturaExportacion, $emisor, Cliente::factory()->exportacion()->create([
+                'pais_id' => Pais::where('codigo', '!=', 'SV')->value('id'),
+            ])),
+            'nc3', 'nc4' => (function () use ($emisor, $contribuyente, $caso) {
+                $ccf = $this->aceptarCcf($this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $contribuyente()));
+                $nc = $this->borradores->crearNotaCredito($ccf);
+                $this->borradores->acreditarLinea($nc, $ccf->lineas()->first(), cantidad: 4);
+                config(['dte.json.versiones.05' => $caso === 'nc4' ? 4 : 3]);
+                $this->generacion->generar($nc);
+
+                return $nc->refresh();
+            })(),
+        };
+
+        $json = json_decode((string) Storage::disk((string) config('dte.storage.disk', 'local'))->get($dte->json_generado_path), true);
+
+        if (in_array($caso, ['nc3', 'nc4'], true)) {
+            $this->assertSame($caso === 'nc4' ? 4 : 3, $json['identificacion']['version']);
+        }
+        $this->assertMatchesRegularExpression('/^[0-9]{2,8}$/', (string) $json['emisor']['nrc']);
+        $this->assertSame('1111111', $json['emisor']['nrc']);
+        if ($caso === 'fex') {
+            // El receptor de exportación no lleva NRC.
+            $this->assertArrayNotHasKey('nrc', $json['receptor']);
+        } else {
+            $this->assertMatchesRegularExpression('/^[0-9]{2,8}$/', (string) $json['receptor']['nrc']);
+            $this->assertSame('1234567', $json['receptor']['nrc']);
+        }
     }
 
     public function test_receptor_usa_el_municipio_fiscal_de_la_sala_no_el_del_cliente(): void

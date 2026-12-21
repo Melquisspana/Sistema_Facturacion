@@ -6,6 +6,7 @@ use App\Enums\EstadoDte;
 use App\Exceptions\Dte\DteFirmaDeshabilitadaException;
 use App\Exceptions\Dte\DteFirmaException;
 use App\Models\Dte;
+use App\Support\Dte\NrcMh;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -306,9 +307,17 @@ class DteFirmaService
         if (! is_array($dteJson)) {
             throw new DteFirmaException('El JSON generado no se pudo leer o decodificar.');
         }
+        // Un JSON generado antes de la regla del NRC lleva «123456-7» y Hacienda lo rechaza.
+        // Se corrige también el archivo: el JSON que recibe el cliente es el que se firma.
+        $corregido = NrcMh::enJson($dteJson);
+        $nrcCorregido = $corregido !== $dteJson;
+        if ($nrcCorregido) {
+            Storage::disk($disco)->put($rutaJson, (string) json_encode($corregido, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            $dteJson = $corregido;
+        }
 
         // Todo en transacción: si algo falla, no queda json_firmado_path a medias.
-        return DB::transaction(function () use ($dte, $nit, $password, $dteJson, $disco) {
+        return DB::transaction(function () use ($dte, $nit, $password, $dteJson, $disco, $nrcCorregido) {
             $jws = $this->enviarAlFirmador($nit, $password, $dteJson);
 
             if (trim($jws) === '') {
@@ -331,6 +340,8 @@ class DteFirmaService
                     'numero_control' => $dte->numero_control,
                     'codigo_generacion' => $dte->codigo_generacion,
                     'ruta' => $ruta,
+                    // Queda constancia de que el JSON guardado se corrigió antes de firmar.
+                    'nrc_sin_guion' => $nrcCorregido,
                 ])
                 ->log('firmó localmente el DTE (sin transmisión a Hacienda)');
 

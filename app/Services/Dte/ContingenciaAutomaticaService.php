@@ -10,6 +10,7 @@ use App\Models\Dte;
 use App\Models\User;
 use App\Observers\DteObserver;
 use App\Support\Dte\CodigoGeneracion;
+use App\Support\Dte\NrcMh;
 use App\Support\HoraNegocio;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
@@ -149,6 +150,8 @@ class ContingenciaAutomaticaService
             if ($emision !== null && $emision->lt(HoraNegocio::aLocal($contingencia->inicio))) {
                 $contingencia->update(['inicio' => $emision]);
             }
+            // Un JSON generado antes de la regla del NRC lleva «123456-7»: el nuevo sale sin guion.
+            $json = NrcMh::enJson($json);
             $json['identificacion'] = array_replace($json['identificacion'], [
                 'tipoModelo' => 2, 'tipoOperacion' => 2,
                 'tipoContingencia' => $contingencia->tipo, 'motivoContin' => $contingencia->motivo,

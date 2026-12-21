@@ -46,6 +46,18 @@ class ClienteRequestTest extends TestCase
         }
     }
 
+    /** Ejecuta el Form Request y devuelve lo validado (falla la prueba si no pasó). */
+    private function validado(array $data): array
+    {
+        $request = ClienteRequest::create('/clientes', 'POST', $data);
+        $request->setContainer($this->app);
+        $request->setRedirector($this->app->make(Redirector::class));
+        $request->setUserResolver(fn () => $this->admin);
+        $request->validateResolved();
+
+        return $request->validated();
+    }
+
     private function baseNacional(): array
     {
         $sansal = Departamento::where('codigo', '06')->firstOrFail();
@@ -163,6 +175,54 @@ class ClienteRequestTest extends TestCase
         $this->assertArrayHasKey('nrc', $errores);
         $this->assertArrayHasKey('tipo_documento', $errores);
         $this->assertArrayHasKey('actividad_economica_id', $errores);
+    }
+
+    /**
+     * Hacienda exige el NRC solo con dígitos (2 a 8): «123456-7» lo rechazó con
+     * «#/receptor/nrc no cumple el formato». El guion y los espacios se quitan solos.
+     */
+    public function test_nrc_con_guion_o_espacios_se_guarda_solo_con_digitos(): void
+    {
+        foreach (['123456-7', ' 123 456-7 '] as $escrito) {
+            $datos = $this->validado(array_merge($this->baseContribuyente(), ['nrc' => $escrito]));
+
+            $this->assertSame('1234567', $datos['nrc'], "NRC escrito «{$escrito}»");
+        }
+    }
+
+    /**
+     * Copiado de un PDF o de Word, el guion llega como raya o como signo menos. El mensaje
+     * promete que el guion se quita solo: también estos.
+     */
+    public function test_nrc_con_guion_tipografico_tambien_se_guarda_solo_con_digitos(): void
+    {
+        // Raya corta (U+2013), guion que no corta (U+2011), signo menos (U+2212) y guion (U+2010).
+        foreach (["123456\u{2013}7", "123456\u{2011}7", "123456\u{2212}7", "123456\u{2010}7"] as $escrito) {
+            $datos = $this->validado(array_merge($this->baseContribuyente(), ['nrc' => $escrito]));
+
+            $this->assertSame('1234567', $datos['nrc'], 'NRC escrito «'.$escrito.'»');
+        }
+    }
+
+    public function test_nrc_fuera_del_formato_de_hacienda_se_rechaza(): void
+    {
+        // 9 dígitos, 1 dígito y letras: el MH los rechazaría.
+        foreach (['123456789', '12345678-9', '1', '12AB34'] as $escrito) {
+            $errores = $this->validar(array_merge($this->baseContribuyente(), ['nrc' => $escrito]));
+
+            $this->assertArrayHasKey('nrc', $errores, "NRC escrito «{$escrito}»");
+            $this->assertSame(
+                'El NRC lleva solo números, de 2 a 8. Si lo escribís con guion, se quita solo.',
+                $errores['nrc'][0],
+            );
+        }
+    }
+
+    public function test_contribuyente_con_nrc_de_solo_guion_sigue_exigiendo_nrc(): void
+    {
+        $errores = $this->validar(array_merge($this->baseContribuyente(), ['nrc' => ' - ']));
+
+        $this->assertSame(['El NRC es obligatorio para un cliente contribuyente.'], $errores['nrc'] ?? null);
     }
 
     public function test_contribuyente_completo_valido_pasa(): void

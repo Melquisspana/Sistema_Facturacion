@@ -97,10 +97,14 @@
                           get filtrados() {
                               const q = this.buscar.trim().toLowerCase();
                               if (q === '') { return this.opciones.slice(0, 50); }
+                              // NRC sin guiones ni espacios, con la regla de NrcMh: «123456-7» encuentra al guardado «1234567» y al revés.
+                              const sinGuion = (v) => String(v ?? '').replace(/[\s\-\u2010-\u2015\u2212]+/g, '');
+                              const qNrc = sinGuion(q);
                               return this.opciones.filter(o =>
                                   [o.nombre, o.sucursal, o.num_documento, o.nrc]
                                       .filter(Boolean)
                                       .some(v => String(v).toLowerCase().includes(q))
+                                  || (qNrc !== '' && sinGuion(o.nrc).includes(qNrc))
                               ).slice(0, 50);
                           },
                           seleccionar(o) {

@@ -10,6 +10,7 @@ use App\Enums\TipoDocumentoCliente;
 use App\Enums\TipoPersona;
 use App\Models\Cliente;
 use App\Services\Rutas\PedidosSala;
+use App\Support\Dte\NrcMh;
 use App\Support\Dui;
 use App\Support\Ubicacion\CoherenciaUbicacion;
 use Illuminate\Contracts\Validation\Validator;
@@ -96,9 +97,11 @@ class ClienteRequest extends FormRequest
                     ->whereNull('deleted_at')
                     ->ignore($clienteId),
             ],
+            // Solo dígitos, de 2 a 8, como lo exige el esquema del MH. El guion y los
+            // espacios ya se quitaron en prepareForValidation (NrcMh::normalizar).
             'nrc' => [
                 $esContribuyente ? 'required' : 'nullable',
-                'string', 'max:20', 'regex:/^[0-9]{1,8}-?[0-9]?$/',
+                'string', 'regex:'.NrcMh::PATRON,
             ],
             'nombre' => ['required', 'string', 'max:255'],
             'nombre_comercial' => ['nullable', 'string', 'max:255'],
@@ -226,6 +229,7 @@ class ClienteRequest extends FormRequest
             'municipio_id.exists' => 'El municipio seleccionado no pertenece al departamento elegido.',
             'distrito_id.exists' => 'El distrito seleccionado no pertenece al departamento elegido.',
             'nrc.required' => 'El NRC es obligatorio para un cliente contribuyente.',
+            'nrc.regex' => 'El NRC lleva solo números, de 2 a 8. Si lo escribís con guion, se quita solo.',
             'departamento_id.required' => 'El departamento es obligatorio para un contribuyente sin salas.',
             'municipio_id.required' => 'El municipio es obligatorio para un contribuyente sin salas.',
             'tipo_documento.required' => 'El tipo de documento es obligatorio para este tipo de cliente.',
@@ -252,6 +256,12 @@ class ClienteRequest extends FormRequest
         }
 
         $limpio['activo'] = $this->boolean('activo');
+
+        // NRC en el formato del MH: sin guiones ni espacios («123456-7» → «1234567»).
+        // Se guarda así, y la regla de rules() exige solo dígitos.
+        if (array_key_exists('nrc', $limpio)) {
+            $limpio['nrc'] = is_string($limpio['nrc']) ? NrcMh::normalizar($limpio['nrc']) : $limpio['nrc'];
+        }
 
         // Configuración de orden de compra: si la requiere y no se indicó
         // etiqueta, usar "Orden de compra" por defecto. Si no la requiere, no

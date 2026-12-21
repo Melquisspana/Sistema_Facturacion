@@ -14,6 +14,7 @@ use App\Enums\TipoDte;
 use App\Exceptions\Dte\DteNoMapeableException;
 use App\Models\Dte;
 use App\Models\DteLinea;
+use App\Support\Dte\NrcMh;
 use App\Support\Dte\NumeroALetras;
 
 /**
@@ -93,7 +94,8 @@ class MapeadorDteSalida
 
         return new EmisorDteData(
             nit: (string) ($emp?->nit ?? ''),
-            nrc: (string) ($emp?->nrc ?? ''),
+            // Solo dígitos, como lo exige el MH, aunque la empresa lo tenga con guion.
+            nrc: (string) NrcMh::normalizar($emp?->nrc),
             nombre: (string) ($emp?->razon_social ?? ''),
             codigoEstablecimiento: (string) ($est?->codigo ?? ''),
             codigoPuntoVenta: (string) ($dte->puntoVenta?->codigo ?? ''),
@@ -142,7 +144,9 @@ class MapeadorDteSalida
         return new ReceptorDteData(
             tipoDocumento: $cliente->tipo_documento?->value,
             numDocumento: $cliente->num_documento,
-            nrc: $cliente->nrc,
+            // Solo dígitos: clientes cargados antes de la regla tienen «123456-7» y el MH
+            // rechazaba el documento («#/receptor/nrc no cumple el formato»).
+            nrc: NrcMh::normalizar($cliente->nrc),
             nombre: $cliente->nombre,
             // Nombre comercial: el de la sala cuando existe; si no, el del cliente.
             nombreComercial: $sala?->nombre ?: $cliente->nombre_comercial,
