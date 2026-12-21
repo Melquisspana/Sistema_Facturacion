@@ -21,7 +21,7 @@ El NRC de un cliente ya no hace que Hacienda rechace el documento por llevar gui
 
 - Clientes: el NRC se guarda solo con números, aunque se escriba con guion o espacios, y se exige que tenga de 2 a 8. Antes se guardaba con guion y Hacienda rechazaba el documento con «receptor/nrc no cumple el formato» (#512).
 - Facturación: el NRC de la empresa y el del cliente viajan solo con números en todos los tipos de documento. Un documento generado antes de este cambio se corrige al firmarlo, y también al volver a firmarlo en contingencia (#512).
-- Clientes: el NRC se muestra en la ficha de un cliente que no es contribuyente cuando el que tiene guardado no es válido, para poder corregirlo (#512).
+- Clientes: al editar un cliente que no es contribuyente y tiene guardado un NRC que no sirve, el formulario muestra ese campo con el error. Antes el campo quedaba escondido y no había cómo corregirlo (#512).
 
 ## [2026.12.20.2] - 2026-12-20
 
