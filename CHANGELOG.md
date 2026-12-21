@@ -8,6 +8,41 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.21] - 2026-12-21
+
+El NRC de un cliente ya no hace que Hacienda rechace el documento por llevar guion (#512). Sin migraciones ni cambios de permisos.
+
+### Cambiado
+
+- Clientes y Facturación: los buscadores encuentran a un cliente por su NRC con guion o sin guion: el directorio de clientes, las pantallas para hacer un documento, el CCF de una nota de crédito y el documento que reemplaza a otro (#512).
+- Facturación: la bitácora de la firma anota cuando el NRC del documento guardado se corrigió antes de firmar (#512).
+
+### Corregido
+
+- Clientes: el NRC se guarda solo con números, aunque se escriba con guion o espacios, y se exige que tenga de 2 a 8. Antes se guardaba con guion y Hacienda rechazaba el documento con «receptor/nrc no cumple el formato» (#512).
+- Facturación: el NRC de la empresa y el del cliente viajan solo con números en todos los tipos de documento. Un documento generado antes de este cambio se corrige al firmarlo, y también al volver a firmarlo en contingencia (#512).
+- Clientes: al editar un cliente que no es contribuyente y tiene guardado un NRC que no sirve, el formulario muestra ese campo con el error. Antes el campo quedaba escondido y no había cómo corregirlo (#512).
+
+## [2026.12.20.2] - 2026-12-20
+
+«Refacturar» con notas parciales que el cliente ya descontó (#510) y las librerías con los avisos de seguridad de mediados de diciembre (#508). Sin migraciones ni cambios de permisos.
+
+### Cambiado
+
+- Facturación: «Refacturar» acepta un CCF con notas de crédito parciales que el cliente ya descontó. La nota de la refacturación anula solo lo que le falta al CCF, bolsa por bolsa, con su propio IVA y su propia retención, y el CCF nuevo sigue por la venta entera. Si el redondeo del IVA no deja llegar a $0.00 justo, la nota baja el gravado de a un centavo hasta que cabe, y la pantalla dice en cuánto queda el CCF viejo (#510).
+- Facturación: una nota parcial cuenta como descontada solo si Hacienda la aceptó, está «Pagada» en Cobros, no tiene un pago en revisión y no está en un PPQ que todavía se arma. Si no, «Refacturar» muestra una caja ámbar que nombra la nota y dice qué hacer (#510).
+- Facturación: la confirmación de «Refacturar» dice el monto de la nota, nombra las parciales con su monto y muestra la resta. «Usar la nota que ya hiciste» acepta una nota hecha a mano por lo que falta (#510).
+- Facturación: la nota de una refacturación se frena también al firmar, al transmitir y en los lotes de contingencia si apareció otra nota, o si una parcial dejó de valer o de estar descontada. Antes solo se miraba al «Generar» (#510).
+
+### Corregido
+
+- Cobros: el CCF viejo anulado por una refacturación aceptada queda con saldo $0.00 y cuenta como saldado. Antes podía mostrar un saldo por cobrar que no existe o un negativo (#510).
+- Cobros: la nota parcial ya descontada de un CCF refacturado no pasa a «no aplica», y su AC04 no frena el pase del albarán al CCF nuevo (#510).
+
+### Seguridad
+
+- Guzzle pasa a 7.19.1, FPDI («PDF + orden») a 2.6.12 y Symfony a 7.4.27, con sus dependencias. Se cierran los 28 avisos de seguridad y `composer audit` queda sin avisos. FPDI ahora tiene un tope de 32 MB al descomprimir: una orden de compra fuera de lo normal sale con el aviso de que no se pudo unir (#508).
+
 ## [2026.12.20] - 2026-12-20
 
 El botón «Refacturar» para un CCF que el cliente no pudo registrar (#507) y la Quincena 25 en borrador, sin descuentos y con freno para quien no le toca (#506). Sin migraciones ni cambios de permisos.
