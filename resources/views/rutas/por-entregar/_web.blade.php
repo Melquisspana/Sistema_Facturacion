@@ -4,12 +4,15 @@
      vienen cifrados de pedidos_web; Blade los escapa. Si es regalo, se entrega a quien lo
      recibe y el paquete va sin precios. Las notas de entrega del comprador («llamar antes»,
      también en el regalo) van solo acá, cifradas igual; el mensaje del regalo no: va en la
-     tarjeta que imprime la fábrica.
+     tarjeta que imprime la fábrica. «A más tardar» (21/12/2026) es la misma fecha que ve el
+     comprador en la página; sin zona no lleva fecha.
 
-     Recibe: $web (PedidoWeb con pedidoSala y su nombre, de EntregasCcf::pendientesWeb()). --}}
+     Recibe: $web (PedidoWeb con pedidoSala, su nombre y su dte, de EntregasCcf::pendientesWeb()). --}}
 @php
     $cajitas = (int) collect($web->cajitas_detalle)->sum('cantidad');
     $regalo = $web->regalo;
+    $hasta = $web->entregaHasta();
+    $vencida = $web->entregaVencida();
 @endphp
 <div class="flex flex-wrap items-center gap-2">
     <h3 class="text-lg font-semibold leading-tight text-gray-800 dark:text-paper-100">{{ $web->pedidoSala->nombreSala() }}</h3>
@@ -29,3 +32,13 @@
     <p class="text-sm text-gray-600 dark:text-paper-300">{{ $cajitas }} {{ $cajitas === 1 ? 'cajita' : 'cajitas' }}</p>
     <p class="text-sm font-semibold text-green-700 dark:text-green-400">Ya pagado</p>
 </div>
+@if ($hasta || $vencida)
+    <div class="mt-1 flex flex-wrap items-center gap-2">
+        @if ($hasta)
+            <p class="text-sm font-medium text-gray-800 dark:text-paper-100">A más tardar: {{ \Illuminate\Support\Carbon::parse($hasta)->format('d/m/Y') }}</p>
+        @endif
+        @if ($vencida)
+            <x-planta.badge color="red">Se pasó la fecha</x-planta.badge>
+        @endif
+    </div>
+@endif

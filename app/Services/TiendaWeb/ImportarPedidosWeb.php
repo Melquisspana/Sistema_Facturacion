@@ -478,7 +478,9 @@ class ImportarPedidosWeb
             return;
         }
         try {
-            $respuesta = $this->http()->post($this->configuracion->url().'/api/sistema/pedidos/'.$pedido->web_id.'/estado', ['estado' => 'preparando']);
+            // Con la fecha tope de entrega si va por ruta y tiene zona; si no, el estado solo.
+            $respuesta = $this->http()->post($this->configuracion->url().'/api/sistema/pedidos/'.$pedido->web_id.'/estado',
+                ['estado' => 'preparando'] + array_filter(['entrega_estimada' => $pedido->entregaEstimada()]));
             if (RespuestaAvisoPedidoWeb::estadoAceptado($respuesta, 'preparando')) {
                 $pedido->update(['informado_preparando_en' => now()]);
             } else {

@@ -26,8 +26,9 @@ class PedidoWebController extends Controller
         ])['estado'] ?? '';
         $lista = fn () => PedidoWeb::query()
             // No cargar ni descifrar teléfono, dirección, correo ni regalos para esta lista.
-            ->select(['id', 'codigo', 'pagado_en', 'cliente_nombre', 'entrega_tipo', 'total_centavos', 'estado', 'alerta', 'motivo_revision', 'dte_id', 'pedido_sala_id', 'updated_at'])
-            ->with(['pedidoSala.ruta:id,nombre', 'pedidoSala.salida.ruta:id,nombre']);
+            // `entregado_en` y `dte` son para la fecha tope: PedidoWeb::entregaHasta() y entregaVencida().
+            ->select(['id', 'codigo', 'pagado_en', 'cliente_nombre', 'entrega_tipo', 'total_centavos', 'estado', 'alerta', 'motivo_revision', 'dte_id', 'pedido_sala_id', 'entregado_en', 'updated_at'])
+            ->with(['pedidoSala.ruta:id,nombre', 'pedidoSala.salida.ruta:id,nombre', 'dte:id,estado']);
         $atencion = null;
         if ($estado === '') {
             // Sin filtro, arriba lo que requiere atención (aunque sea viejo) y debajo los pedidos

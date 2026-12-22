@@ -10,6 +10,7 @@ use App\Enums\MotivoNoEntrega;
 use App\Enums\OrigenPedidoSala;
 use App\Enums\OrigenRegistroEntrega;
 use App\Enums\ResultadoEntrega;
+use App\Enums\TipoDte;
 use App\Facades\Ajustes;
 use App\Models\ClienteSucursal;
 use App\Models\Dte;
@@ -126,13 +127,14 @@ class EntregasCcf
      * así no cambia nada de lo que cuentan las salas. Sin ventana de días: ya está pagado y
      * hay que entregarlo. Con `$dteId`, solo ese (vacío si no está por entregar).
      *
-     * @return EloquentCollection<int, Dte> con `pedidoWeb.pedidoSala` (y su nombre)
+     * @return EloquentCollection<int, Dte> con `pedidoWeb.pedidoSala` (y su nombre) y `pedidoWeb.dte`
      */
     public function pendientesWeb(?int $dteId = null): EloquentCollection
     {
         return $this->webPorEntregar($dteId)
             // `pedidoSala.pedidoWeb`: PedidoSala::nombreSala() («Pedido web · Nombre I.») lo lee.
-            ->with(['pedidoWeb.pedidoSala.pedidoWeb:id,pedido_sala_id,cliente_nombre'])
+            // `pedidoWeb.dte`: PedidoWeb::entregaHasta() mira si la factura sigue vigente.
+            ->with(['pedidoWeb.pedidoSala.pedidoWeb:id,pedido_sala_id,cliente_nombre', 'pedidoWeb.dte:id,estado'])
             ->orderBy('fecha_emision')->orderBy('id')->get();
     }
 
@@ -334,7 +336,9 @@ class EntregasCcf
                 // El pedido web (16/11/2026), bloqueado: solo si sigue por entregar. `entregado_en`
                 // se mira en la fila bloqueada, que en MySQL ve lo último confirmado.
                 $web = PedidoWeb::where('dte_id', $dte->id)->lockForUpdate()->first();
-                if ($web !== null && ($web->entregado_en !== null || $this->pendientesWeb($dte->id)->isEmpty())) {
+                // Una factura (01) solo entra a una salida por su pedido web: si ya no lo tiene, al
+                // corregirla pasó a la que la reemplaza, y esta no se entrega ni se cobra.
+                if ($web === null ? $dte->getAttribute('tipo_dte') === TipoDte::Factura : ($web->entregado_en !== null || $this->pendientesWeb($dte->id)->isEmpty())) {
                     throw ValidationException::withMessages(['entrega' => 'Ese pedido web no está por entregar.']);
                 }
                 if ($this->existeBloqueando(SalidaRutaEntrega::where('dte_id', $entrega->dte_id)->where('id', '!=', $entrega->id)->entregadas())) {
