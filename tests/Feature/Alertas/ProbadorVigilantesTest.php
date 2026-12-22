@@ -108,7 +108,8 @@ class ProbadorVigilantesTest extends TestCase
     {
         Permission::findOrCreate('sistema.salud', 'web');
 
-        return User::factory()->create(['activo' => true])->assignRole('administrador')->givePermissionTo('sistema.salud');
+        // Nombre fijo: uno al azar puede ser el mismo que la prueba no quiere ver en la pantalla.
+        return User::factory()->create(['name' => 'Usuario de prueba', 'activo' => true])->assignRole('administrador')->givePermissionTo('sistema.salud');
     }
 
     // ───────────── Pedidos web sin factura ─────────────
