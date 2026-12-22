@@ -116,6 +116,31 @@ class MapeadorDteSalida
         );
     }
 
+    /**
+     * La dirección del receptor que viaja: la de la sala de entrega o, sin sala, la del cliente.
+     * El cliente que solo llenó «Complemento de dirección» manda ese texto. Va recortado a lo
+     * que admite el esquema: antes salía con «—» y un texto largo no puede empezar a frenar el
+     * documento. Pública porque el borrador y el PDF tienen que mostrar esta misma.
+     */
+    public static function direccionReceptor(Dte $dte): ?string
+    {
+        $complemento = $dte->clienteSucursal ? null : $dte->cliente?->complemento_direccion;
+        $direccion = ($dte->clienteSucursal ?? $dte->cliente)?->direccion;
+
+        return blank($direccion) && filled($complemento) ? mb_substr($complemento, 0, 200) : $direccion;
+    }
+
+    /**
+     * El teléfono del receptor que viaja: el de la sala o, si no llega a 8 caracteres, el del
+     * cliente. Con «s/n» o siete números el esquema frena el documento, así que si ninguno
+     * llega va null, que admiten todos los tipos. Pública por lo mismo que la dirección.
+     */
+    public static function telefonoReceptor(Dte $dte): ?string
+    {
+        return collect([$dte->clienteSucursal?->telefono, $dte->cliente?->telefono])
+            ->first(fn (?string $telefono) => mb_strlen(trim((string) $telefono)) >= 8);
+    }
+
     private function receptor(Dte $dte): ?ReceptorDteData
     {
         $cliente = $dte->cliente;
@@ -135,22 +160,11 @@ class MapeadorDteSalida
         $sala = $dte->clienteSucursal;
         $ubicacion = $sala ?? $cliente;
 
-        // Sin sala, el cliente que solo llenó «Complemento de dirección» manda ese texto. Va
-        // recortado a lo que admite el esquema: antes salía con «—» y un texto largo no puede
-        // empezar a frenar el documento.
-        $direccion = $ubicacion->direccion;
-        if (! $sala && blank($direccion) && filled($cliente->complemento_direccion)) {
-            $direccion = mb_substr($cliente->complemento_direccion, 0, 200);
-        }
-
         // Contacto efectivo: el de la sala cuando trae valor; si está vacío, el del
         // cliente. `filled()` descarta null y cadenas vacías/espacios, así que una
         // sala sin contacto no borra el del cliente. Sin sala (incl. exportación,
         // que nunca la tiene) el resultado es exactamente el contacto del cliente.
-        // El teléfono, además, tiene que medir 8 o más: con «s/n» o siete números el esquema
-        // frena el documento. Si ninguno de los dos llega va null, que admiten todos los tipos.
-        $telefono = collect([$sala?->telefono, $cliente->telefono])
-            ->first(fn (?string $telefono) => mb_strlen(trim((string) $telefono)) >= 8);
+        // El teléfono, además, tiene que medir 8 o más: ver telefonoReceptor().
         $correo = filled($sala?->correo) ? $sala->correo : $cliente->correo;
 
         return new ReceptorDteData(
@@ -167,8 +181,8 @@ class MapeadorDteSalida
             departamento: $ubicacion->departamento?->codigo,
             municipio: $ubicacion->municipio?->codigo,
             distrito: $ubicacion->distrito?->codigo,
-            direccion: $direccion,
-            telefono: $telefono,
+            direccion: self::direccionReceptor($dte),
+            telefono: self::telefonoReceptor($dte),
             correo: $correo,
             tipoPersona: $cliente->tipo_persona?->value,
             sucursalNombre: $sala?->nombre,

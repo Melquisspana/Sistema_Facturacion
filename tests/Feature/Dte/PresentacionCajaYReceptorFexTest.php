@@ -20,6 +20,7 @@ use App\Services\Dte\DteGeneracionService;
 use App\Support\Dte\DatosExportacionPresentacion;
 use App\Support\Dte\ReceptorExportacionPresentacion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\PreparaEmisorDte;
@@ -44,6 +45,7 @@ class PresentacionCajaYReceptorFexTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('local');
         $this->seedCatalogosDte();
         foreach (['administrador', 'facturacion'] as $rol) {
             Role::findOrCreate($rol, 'web');
@@ -354,6 +356,45 @@ class PresentacionCajaYReceptorFexTest extends TestCase
             ->assertOk()
             ->assertSee('Teléfono')
             ->assertSee('2222-3333');
+    }
+
+    /** Lo que se revisa en el borrador es lo que después viaja: el complemento como dirección y sin teléfono corto. */
+    public function test_el_borrador_muestra_la_direccion_y_el_telefono_que_van_a_viajar(): void
+    {
+        $cliente = $this->clienteAlfa();
+        $cliente->update(['direccion' => null, 'complemento_direccion' => 'Bodega inventada 7', 'telefono' => '2200123']);
+        $dte = $this->fexConLineaLibre($cliente);
+
+        $this->actingAs($this->usuario())->get(route('facturacion.edit', $dte))->assertOk()
+            ->assertSee('Dirección:</dt> <dd class="inline">Bodega inventada 7</dd>', false)
+            ->assertDontSee('2200123');
+        $preliminar = $this->htmlDelPdf($dte);
+        $this->assertStringContainsString('<span class="k">Dirección:</span> Bodega inventada 7</div>', $preliminar);
+        $this->assertStringNotContainsString('2200123', $preliminar);
+
+        $dte = $this->generar($dte);
+        $json = json_decode((string) Storage::disk('local')->get($dte->json_generado_path), true);
+        $this->assertSame(['Bodega inventada 7', null], [$json['receptor']['complemento'], $json['receptor']['telefono']]);
+        $this->get(route('facturacion.show', $dte))->assertOk()
+            ->assertSee('Dirección</dt><dd>Bodega inventada 7</dd>', false)
+            ->assertDontSee('2200123');
+        $this->assertStringContainsString('<span class="k">Dirección:</span> Bodega inventada 7</div>', $this->htmlDelPdf($dte));
+    }
+
+    /** Una emitida antes salió con «—»: no puede mostrar un complemento que nunca viajó. */
+    public function test_una_exportacion_que_salio_sin_direccion_no_muestra_el_complemento(): void
+    {
+        $cliente = $this->clienteAlfa();
+        $cliente->update(['direccion' => null, 'complemento_direccion' => 'Bodega inventada 7']);
+        $dte = $this->generar($this->fexConLineaLibre($cliente));
+        $json = json_decode((string) Storage::disk('local')->get($dte->json_generado_path), true);
+        $json['receptor']['complemento'] = '—';
+        Storage::disk('local')->put($dte->json_generado_path, (string) json_encode($json));
+
+        $this->actingAs($this->usuario())->get(route('facturacion.show', $dte))->assertOk()
+            ->assertSee('Dirección</dt><dd>—</dd>', false)
+            ->assertDontSee('Bodega inventada 7');
+        $this->assertStringNotContainsString('Bodega inventada 7', $this->htmlDelPdf($dte));
     }
 
     // --- Items 28-30: CCF / Factura 01 / NC no muestran "Destino" ---
