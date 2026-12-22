@@ -304,17 +304,17 @@ class Dte extends Model
      */
     public function respuestaMhEnTexto(): array
     {
-        $respuesta = is_array($this->respuesta_mh) ? $this->respuesta_mh : [];
         $texto = fn (mixed $valor): string => trim(is_array($valor)
             ? (string) json_encode($valor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
             : (string) $valor);
+        $dato = fn (string $clave): string => $texto(data_get($this->respuesta_mh, $clave));
 
         return [
-            'estado' => $texto($respuesta['estado'] ?? null),
-            'codigoMsg' => $texto($respuesta['codigoMsg'] ?? null),
-            'descripcionMsg' => $texto($respuesta['descripcionMsg'] ?? null),
-            'clasificaMsg' => $texto($respuesta['clasificaMsg'] ?? null),
-            'observaciones' => collect(Arr::wrap($respuesta['observaciones'] ?? []))
+            'estado' => $dato('estado'),
+            'codigoMsg' => $dato('codigoMsg'),
+            'descripcionMsg' => $dato('descripcionMsg'),
+            'clasificaMsg' => $dato('clasificaMsg'),
+            'observaciones' => collect(Arr::wrap(data_get($this->respuesta_mh, 'observaciones')))
                 ->map($texto)->filter(fn (string $observacion) => $observacion !== '')->values()->all(),
         ];
     }
