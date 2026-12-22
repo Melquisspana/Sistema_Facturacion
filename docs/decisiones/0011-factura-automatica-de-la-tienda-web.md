@@ -31,6 +31,7 @@ La 0008 exige, para toda emisión real, la frase `EMITIR PRODUCCION`, una casill
 - **Una sola factura por pedido.** El pedido web guarda su `dte_id` dentro de la misma transacción que crea el borrador, con la fila bloqueada. Si la pasada se cae, la siguiente retoma ese mismo documento; nunca crea otro.
 - **Si Hacienda rechaza**, el pedido queda `para_revisar` con el motivo, y la oficina lo corrige como cualquier rechazo. Si queda en contingencia o con el estado de recepción incierto, sigue esperando y lo retoman la pasada siguiente o las tareas de contingencia de siempre.
 - **Correo y aviso a la página.** Cuando Hacienda la acepta, la factura se manda al correo del cliente (`EnvioDteCorreoService`, en español) y se le avisa a la página (`factura: {numero_control, codigo_generacion, fecha}`). Los dos pasos se reintentan en la pasada siguiente si fallan, y ninguno se repite si ya salió.
+- **Fecha de entrega** (21/12/2026). Con el aviso de `preparando` y el de `en_ruta`, la página recibe `entrega_estimada`: el tope prometido, el día del pago en El Salvador más 10 días corridos (`PedidoWeb::DIAS_ENTREGA_RUTA`), solo en los pedidos por ruta que ya tienen zona. No es un cálculo por ritmo: el ritmo de Rutas es por sala, necesita varias vueltas y nadie agenda las visitas (0010).
 - **Interruptor.** Todo corre dentro de `tienda:traer-pedidos`, que solo funciona con `tienda.pedidos.automatica` encendido.
 
 ## Consecuencias

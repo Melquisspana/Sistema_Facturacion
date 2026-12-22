@@ -53,7 +53,9 @@ class InformarEstadoPedidoWeb
             return false;
         }
         try {
-            $respuesta = $this->tienda->cliente()->post($this->tienda->url().'/api/sistema/pedidos/'.$pedido->web_id.'/estado', ['estado' => $estado]);
+            // La fecha tope va con «en_ruta»: es null si recoge, si ya se entregó o si ya pasó.
+            $respuesta = $this->tienda->cliente()->post($this->tienda->url().'/api/sistema/pedidos/'.$pedido->web_id.'/estado',
+                ['estado' => $estado] + array_filter(['entrega_estimada' => $pedido->entregaEstimada()]));
 
             if (RespuestaAvisoPedidoWeb::estadoAceptado($respuesta, $estado)) {
                 return true;

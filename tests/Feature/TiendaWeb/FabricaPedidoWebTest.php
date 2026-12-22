@@ -214,6 +214,56 @@ class FabricaPedidoWebTest extends TestCase
         $this->assertSame($estado === 'entregado' ? ['lista', 'entregado'] : [$estado], Http::recorded()->map(fn ($par) => $par[0]['estado'])->all());
     }
 
+    /** Un pedido por ruta, con zona, que la fábrica ya mandó. */
+    private function mandadoPorRuta(array $extra = []): PedidoSala
+    {
+        $pedido = $this->pedido($extra + ['entrega_tipo' => 'ruta']);
+        $pedido->update(['ruta_id' => Ruta::firstOrCreate(['nombre' => 'Zona Inventada'])->id]);
+        $this->mandar($pedido);
+
+        return $pedido;
+    }
+
+    private function avisosEnviados(): array
+    {
+        return Http::recorded()->map(fn ($par) => $par[0]->data())->values()->all();
+    }
+
+    public function test_en_ruta_lleva_la_fecha_tope_y_los_demas_avisos_no(): void
+    {
+        $this->mandadoPorRuta();
+        $this->remoto(200);
+        app(InformarEstadoPedidoWeb::class)->pasada(true);
+        $this->assertSame([['estado' => 'en_ruta', 'entrega_estimada' => '2026-11-26']], $this->avisosEnviados());
+
+        // El que recoge: ni «lista» ni «entregado» llevan fecha.
+        $recoger = $this->pedido();
+        $this->mandar($recoger);
+        $this->remoto(200);
+        app(InformarEstadoPedidoWeb::class)->pasada(true);
+        $this->travel(1)->minutes();
+        $this->patch(route('fabrica.pedidos.recogido', $recoger))->assertRedirect();
+        app(InformarEstadoPedidoWeb::class)->pasada(true);
+        $this->assertSame([['estado' => 'lista'], ['estado' => 'entregado']], $this->avisosEnviados());
+    }
+
+    public function test_en_ruta_va_sin_fecha_si_ya_se_entrego_si_la_fecha_paso_o_si_no_tiene_zona(): void
+    {
+        // Lo entregaron antes de la pasada: «en_ruta» solo abre el paso a «entregado».
+        $entregado = $this->mandadoPorRuta()->pedidoWeb;
+        $entregado->update(['entregado_en' => now(), 'estado_por_informar' => 'entregado']);
+        $this->remoto(200);
+        app(InformarEstadoPedidoWeb::class)->pasada(true);
+        $this->assertSame([['estado' => 'en_ruta'], ['estado' => 'entregado']], $this->avisosEnviados());
+
+        // La fábrica lo mandó cuando los 10 días ya habían pasado.
+        $this->mandadoPorRuta(['pagado_en' => now()->subDays(11)]);
+        $this->mandadoPorRuta()->update(['ruta_id' => null]);
+        $this->remoto(200);
+        app(InformarEstadoPedidoWeb::class)->pasada(true);
+        $this->assertSame([['estado' => 'en_ruta'], ['estado' => 'en_ruta']], $this->avisosEnviados());
+    }
+
     public function test_409_estado_cuenta_como_informado(): void
     {
         $pedido = $this->pedido();

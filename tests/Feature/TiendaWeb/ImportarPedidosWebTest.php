@@ -260,6 +260,38 @@ class ImportarPedidosWebTest extends TestCase
         $this->assertSame('Zona inventada', PedidoSala::firstOrFail()->zonaNombre());
     }
 
+    public function test_preparando_lleva_la_fecha_tope_solo_si_va_por_ruta_y_tiene_zona(): void
+    {
+        $cuerpos = fn (): array => Http::recorded(fn (Request $r) => str_ends_with($r->url(), '/estado'))->map(fn ($par) => $par[0]->data())->values()->all();
+
+        // Sin una zona que cubra el lugar («Por asignar») y el que recoge: el aviso de siempre.
+        $this->remoto([$this->datos(), $this->datos(2, 'recoger')]);
+        $this->pasar();
+        $this->assertSame([['estado' => 'preparando'], ['estado' => 'preparando']], $cuerpos());
+
+        // Con zona, el día del pago en El Salvador (15/11 a las 20:00) más 10.
+        $depto = Departamento::firstOrCreate(['codigo' => '04'], ['nombre' => 'Inventado', 'activo' => true]);
+        Ruta::create(['nombre' => 'Zona inventada', 'activa' => true])->coberturas()->create(['departamento_id' => $depto->id]);
+        $this->remoto([$this->datos(3)], 500);
+        $this->pasar();
+        $this->remoto([$this->datos(3)]);
+        $this->pasar();
+        $this->assertSame([['estado' => 'preparando', 'entrega_estimada' => '2026-11-25']], $cuerpos(), 'El reintento manda la misma fecha.');
+        $this->assertNotNull(PedidoWeb::where('web_id', 3)->firstOrFail()->informado_preparando_en);
+    }
+
+    public function test_preparando_de_un_pago_de_hace_mas_de_diez_dias_va_sin_fecha(): void
+    {
+        $depto = Departamento::firstOrCreate(['codigo' => '04'], ['nombre' => 'Inventado', 'activo' => true]);
+        Ruta::create(['nombre' => 'Zona inventada', 'activa' => true])->coberturas()->create(['departamento_id' => $depto->id]);
+        $this->travelTo('2026-11-26 09:00:00');
+        $this->remoto([$this->datos()]);
+        $this->pasar();
+
+        [$aviso] = Http::recorded(fn (Request $r) => str_ends_with($r->url(), '/estado'))->sole();
+        $this->assertSame(['estado' => 'preparando'], $aviso->data());
+    }
+
     public function test_sin_aplicar_cuenta_sin_escrituras_ni_post(): void
     {
         $this->remoto([$this->datos()]);
