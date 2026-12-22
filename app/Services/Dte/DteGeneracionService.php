@@ -20,6 +20,7 @@ use App\Support\Dte\ReglaOrdenCompra;
 use App\Support\EjercicioControl;
 use App\Support\HoraNegocio;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Pasa un DTE de BORRADOR a GENERADO: valida el documento, consume el correlativo
@@ -267,7 +268,8 @@ class DteGeneracionService
         } catch (DteJsonInvalidoException $e) {
             throw new GeneracionException(
                 'El documento no se generó porque Hacienda lo rechazaría: '
-                .implode(' | ', array_slice($e->errores, 0, 6)).' Corregí los datos e intentá de nuevo.'
+                // El texto de un error sin traducir no trae punto.
+                .Str::finish(implode(' | ', array_slice($e->errores, 0, 6)), '.').' Corregí los datos e intentá de nuevo.'
             );
         } catch (DteNoMapeableException|DteNoSerializableException $e) {
             throw new GeneracionException(

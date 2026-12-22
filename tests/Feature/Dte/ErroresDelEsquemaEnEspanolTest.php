@@ -3,6 +3,7 @@
 namespace Tests\Feature\Dte;
 
 use App\Enums\TipoDte;
+use App\Models\ClienteSucursal;
 use App\Services\Dte\DteSchemaValidator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -22,6 +23,9 @@ class ErroresDelEsquemaEnEspanolTest extends TestCase
     private const CLIENTE = ' Se corrige en la ficha del cliente.';
 
     private const SALA = ' Se corrige en la sala de entrega o, si el documento no tiene sala, en la ficha del cliente.';
+
+    // El contacto es distinto: con la sala elegida, si no tiene correo o teléfono viaja el del cliente.
+    private const CONTACTO = ' Se corrige en la sala de entrega o, si no hay sala o ahí está vacío, en la ficha del cliente.';
 
     private const EMPRESA = ' Se corrige en Configuración › Empresa emisora.';
 
@@ -44,11 +48,11 @@ class ErroresDelEsquemaEnEspanolTest extends TestCase
             'nombre comercial de 151' => ['05-v3', 'receptor.nombreComercial', $largo(151),
                 'El nombre de la sala o el nombre comercial del cliente debe tener hasta 150 caracteres y tiene 151.'.self::SALA],
             'correo de 110' => ['05-v4', 'receptor.correo', $largo(110),
-                'El correo de la sala o del cliente debe tener hasta 100 caracteres y tiene 110.'.self::SALA],
+                'El correo de la sala o del cliente debe tener hasta 100 caracteres y tiene 110.'.self::CONTACTO],
             'correo de 5' => ['01', 'receptor.correo', 'a@b.c',
-                'El correo de la sala o del cliente debe tener 6 caracteres o más y tiene 5.'.self::SALA],
+                'El correo de la sala o del cliente debe tener 6 caracteres o más y tiene 5.'.self::CONTACTO],
             'teléfono de 7' => ['03', 'receptor.telefono', '2222222',
-                'El teléfono de la sala o del cliente debe tener 8 caracteres o más y tiene 7.'.self::SALA],
+                'El teléfono de la sala o del cliente debe tener 8 caracteres o más y tiene 7.'.self::CONTACTO],
             'documento de 25' => ['11', 'receptor.numDocumento', $largo(25),
                 'El número de documento del cliente debe tener hasta 20 caracteres y tiene 25.'.self::CLIENTE],
             'NRC de 9' => ['03', 'receptor.nrc', '123456789',
@@ -133,6 +137,35 @@ class ErroresDelEsquemaEnEspanolTest extends TestCase
 
         $this->assertTrue($dte->refresh()->esEditable());
         $this->assertNull($dte->numero_control);
+    }
+
+    /** El correo malo es el del cliente y la sala no tiene: el aviso no manda solo a la sala. */
+    public function test_con_la_sala_sin_correo_el_aviso_nombra_tambien_la_ficha_del_cliente(): void
+    {
+        $this->prepararEmisor();
+        $dte = $this->borrador();
+        $dte->cliente->update(['correo' => str_repeat('a', 60).'@'.str_repeat('b', 45).'.com']);
+        $sala = ClienteSucursal::factory()->create(['cliente_id' => $dte->cliente_id, 'correo' => null]);
+        $dte->update(['cliente_sucursal_id' => $sala->id]);
+
+        $this->actingAs($this->usuario())->from(route('facturacion.edit', $dte))
+            ->post(route('facturacion.generar', $dte))
+            ->assertSessionHasErrors(['generar' => 'El documento no se generó porque Hacienda lo rechazaría: '
+                .'El correo de la sala o del cliente debe tener hasta 100 caracteres y tiene 110.'.self::CONTACTO
+                .' Corregí los datos e intentá de nuevo.']);
+    }
+
+    /** El texto de la librería no trae punto: sin él, el inglés y la instrucción se leían como una sola frase. */
+    public function test_un_error_sin_traducir_queda_separado_de_la_instruccion(): void
+    {
+        $this->prepararEmisor();
+        $dte = $this->borrador();
+        $dte->lineas()->update(['descripcion' => str_repeat('ñ', 1501)]);
+
+        $this->actingAs($this->usuario())->from(route('facturacion.edit', $dte))
+            ->post(route('facturacion.generar', $dte))
+            ->assertSessionHasErrors(['generar' => 'El documento no se generó porque Hacienda lo rechazaría: '
+                .'/cuerpoDocumento/0/descripcion: Maximum string length is 1500, found 1501. Corregí los datos e intentá de nuevo.']);
     }
 
     /** @return array<int, string> */

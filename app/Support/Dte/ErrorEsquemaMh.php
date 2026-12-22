@@ -21,6 +21,9 @@ final class ErrorEsquemaMh
     // El JSON no dice si el dato vino de la sala o del cliente (ver MapeadorDteSalida::receptor()).
     private const SALA = 'Se corrige en la sala de entrega o, si el documento no tiene sala, en la ficha del cliente.';
 
+    // Con una sala elegida, el correo o el teléfono que ella no tiene se toma del cliente.
+    private const CONTACTO = 'Se corrige en la sala de entrega o, si no hay sala o ahí está vacío, en la ficha del cliente.';
+
     private const EMPRESA = 'Se corrige en Configuración › Empresa emisora.';
 
     // La línea guarda una copia del producto: corregirlo no cambia la que ya está en el documento.
@@ -35,8 +38,8 @@ final class ErrorEsquemaMh
         '/receptor/nombreComercial' => ['el nombre de la sala o el nombre comercial del cliente', self::SALA],
         '/receptor/direccion/complemento' => ['la dirección de la sala o del cliente', self::SALA],
         '/receptor/complemento' => ['la dirección de la sala o del cliente', self::SALA],
-        '/receptor/telefono' => ['el teléfono de la sala o del cliente', self::SALA],
-        '/receptor/correo' => ['el correo de la sala o del cliente', self::SALA],
+        '/receptor/telefono' => ['el teléfono de la sala o del cliente', self::CONTACTO],
+        '/receptor/correo' => ['el correo de la sala o del cliente', self::CONTACTO],
         // Bloque del evento de invalidación.
         '/documento/numDocumento' => ['el número de documento del cliente', self::CLIENTE],
         '/documento/nombre' => ['el nombre del cliente', self::CLIENTE],
