@@ -7,7 +7,7 @@
     <div class="py-6">
         <div class="mx-auto max-w-7xl space-y-4 px-4 sm:px-6 lg:px-8">
             <x-rutas.avisos />
-            <p class="text-sm text-gray-600">@if ($atencion !== null)Arriba, lo que requiere atención: alertas, avisos rechazados, pedidos para revisar y los que llevan más de 30 minutos facturando. Debajo, los pedidos pagados en los últimos 30 días. @endif Si un pedido ya tiene factura, corregila en Facturación.</p>
+            <p class="text-sm text-gray-600">@if ($atencion !== null)Arriba, lo que requiere atención: alertas, avisos rechazados, pedidos para revisar, los que llevan más de 30 minutos facturando y los de ruta que pasaron su fecha sin entregarse. Debajo, los pedidos pagados en los últimos 30 días. @endif Si un pedido ya tiene factura, corregila en Facturación.</p>
             <x-filtros-celular :activos="$estado !== '' ? 1 : 0" id="filtros-pedidos-web">
                 <form method="GET" action="{{ route('facturacion.pedidos-web.index') }}" class="flex flex-wrap items-end gap-3">
                     <div>
@@ -58,7 +58,8 @@
                                 <td class="col-span-2 px-4 py-3 text-sm font-semibold text-gray-800">{{ $web->codigo }}</td>
                                 <td class="px-4 py-3 text-sm tabular-nums"><span class="block text-xs text-gray-500 md:hidden">Pago</span>{{ $web->pagado_en->format('d/m/Y H:i') }}</td>
                                 <td class="col-span-2 px-4 py-3 text-sm"><span class="block text-xs text-gray-500 md:hidden">Cliente</span>{{ $web->cliente_nombre }}</td>
-                                <td class="px-4 py-3 text-sm"><span class="block text-xs text-gray-500 md:hidden">Entrega</span>{{ $web->entrega_tipo === 'recoger' ? 'Recoger' : 'Ruta · '.($web->pedidoSala?->ruta?->nombre ?? $web->pedidoSala?->salida?->ruta?->nombre ?? 'Por asignar') }}</td>
+                                <td class="px-4 py-3 text-sm"><span class="block text-xs text-gray-500 md:hidden">Entrega</span>{{ $web->entrega_tipo === 'recoger' ? 'Recoger' : 'Ruta · '.($web->pedidoSala?->ruta?->nombre ?? $web->pedidoSala?->salida?->ruta?->nombre ?? 'Por asignar') }}{{ $web->entregaHasta() ? ' · a más tardar '.\Illuminate\Support\Carbon::parse($web->entregaHasta())->format('d/m/Y') : '' }}
+                                    @if ($web->entregaVencida())<x-planta.badge color="red">Se pasó la fecha</x-planta.badge>@endif</td>
                                 <td class="px-4 py-3 text-right text-sm tabular-nums"><span class="block text-xs text-gray-500 md:hidden">Total</span>${{ \App\Services\Gastos\Dinero::mostrar($web->total_centavos) }}</td>
                                 <td class="px-4 py-3"><x-planta.badge :color="$web->estado->color()">{{ $web->estado->etiqueta() }}</x-planta.badge></td>
                                 <td class="col-span-2 px-4 py-3 text-sm">{{ $web->motivo_revision }}

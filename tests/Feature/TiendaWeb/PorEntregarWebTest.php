@@ -298,6 +298,25 @@ class PorEntregarWebTest extends TestCase
         $this->assertSame($uno, $this->consultas());
     }
 
+    public function test_la_tarjeta_dice_hasta_cuando_entregarlo_y_avisa_si_se_paso(): void
+    {
+        $web = $this->pedido();
+        $ver = fn () => $this->get(route('rutas.por-entregar.index'))->assertOk()->assertSee('Pedido web · Compradora I.');
+        $ver()->assertSee('A más tardar: 26/11/2026')->assertDontSee('Se pasó la fecha');
+
+        // El último día todavía está a tiempo; al otro día, no.
+        $this->travelTo('2026-11-26 23:59:00');
+        $ver()->assertSee('A más tardar: 26/11/2026')->assertDontSee('Se pasó la fecha');
+        $this->travelTo('2026-11-27 00:00:00');
+        $ver()->assertSee('A más tardar: 26/11/2026')->assertSee('Se pasó la fecha');
+
+        // Sin zona no se le inventa una fecha, pero se sabe que está atrasado.
+        $web->pedidoSala->update(['ruta_id' => null]);
+        $ver()->assertDontSee('A más tardar')->assertSee('Se pasó la fecha');
+        $this->travelTo('2026-11-20 09:00:00');
+        $ver()->assertDontSee('A más tardar')->assertDontSee('Se pasó la fecha');
+    }
+
     /** La oficina: lo administra todo, pero no es vendedor. */
     private function oficina(): User
     {

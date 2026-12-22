@@ -14,6 +14,7 @@ use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\PedidoWeb;
 use App\Models\Producto;
+use App\Models\Ruta;
 use App\Models\User;
 use App\Services\Alertas\Detectores\PedidosWebParaRevisar;
 use App\Services\Dte\DtePdfService;
@@ -26,6 +27,7 @@ use App\Services\TiendaWeb\RespuestaAvisoPedidoWeb;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -416,6 +418,64 @@ class FabricaPedidoWebTest extends TestCase
             ->assertViewHas('pedidos', fn ($lista) => $lista->pluck('id')->all() === [$recien->id]);
         $this->get(route('facturacion.pedidos-web.index', ['estado' => 'importado']))->assertOk()
             ->assertViewHas('atencion', fn ($a) => $a === null)->assertDontSee('Requieren atención');
+    }
+
+    public function test_lista_oficina_muestra_la_fecha_tope_y_sube_el_que_la_paso(): void
+    {
+        $zona = Ruta::create(['nombre' => 'Zona Inventada'])->id;
+        $porRuta = function (array $extra = [], ?int $ruta = null): PedidoWeb {
+            $pedido = $this->pedido($extra + ['entrega_tipo' => 'ruta']);
+            $pedido->update(['ruta_id' => $ruta]);
+
+            return $pedido->pedidoWeb;
+        };
+        $vencido = $porRuta(['pagado_en' => now()->subDays(11)], $zona);
+        $venceHoy = $porRuta(['pagado_en' => now()->subDays(10)], $zona);
+        $entregado = $porRuta(['pagado_en' => now()->subDays(12), 'entregado_en' => now()->subDays(9)], $zona);
+        $porAsignar = $porRuta();
+        $recoge = $this->pedido(['pagado_en' => now()->subDays(13)])->pedidoWeb;
+        $this->oficina();
+
+        $this->get(route('facturacion.pedidos-web.index'))->assertOk()
+            ->assertSee('los de ruta que pasaron su fecha sin entregarse')
+            ->assertViewHas('atencion', fn ($lista) => $lista->pluck('id')->all() === [$vencido->id])
+            ->assertViewHas('pedidos', fn ($lista) => $lista->pluck('id')->all() === [$porAsignar->id, $venceHoy->id, $entregado->id, $recoge->id])
+            ->assertSeeInOrder([
+                'Requieren atención', $vencido->codigo, 'Ruta · Zona Inventada · a más tardar 15/11/2026', 'Se pasó la fecha',
+                'Últimos 30 días', $porAsignar->codigo, 'Ruta · Por asignar', $venceHoy->codigo, 'Ruta · Zona Inventada · a más tardar 16/11/2026',
+                $entregado->codigo, 'Ruta · Zona Inventada', $recoge->codigo, 'Recoger',
+            ])
+            ->assertDontSee('Ruta · Por asignar · a más tardar')->assertDontSee('a más tardar 14/11/2026');
+        $html = $this->get(route('facturacion.pedidos-web.index', ['estado' => 'todos']))->assertOk()->getContent();
+        $this->assertSame(1, substr_count($html, 'Se pasó la fecha'));
+        $this->assertSame(2, substr_count($html, 'a más tardar '));
+    }
+
+    public function test_lista_oficina_mas_pedidos_por_ruta_no_suman_consultas(): void
+    {
+        $zona = Ruta::create(['nombre' => 'Zona Inventada'])->id;
+        $porRuta = fn (int $dias) => $this->pedido(['entrega_tipo' => 'ruta', 'pagado_en' => now()->subDays($dias)])->update(['ruta_id' => $zona]);
+        $total = 0;
+        DB::listen(function () use (&$total) {
+            $total++;
+        });
+        $consultas = function () use (&$total): int {
+            // La primera vez llena lo que el sistema guarda en caché (permisos, empresa).
+            $this->get(route('facturacion.pedidos-web.index'))->assertOk();
+            $total = 0;
+            $this->get(route('facturacion.pedidos-web.index'))->assertOk();
+
+            return $total;
+        };
+        $porRuta(11);
+        $porRuta(1);
+        $this->oficina();
+        $antes = $consultas();
+        $porRuta(12);
+        $porRuta(13);
+        $porRuta(2);
+        $porRuta(3);
+        $this->assertSame($antes, $consultas());
     }
 
     public function test_lista_oficina_vacia_dice_claro_que_no_hay_nada(): void

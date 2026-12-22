@@ -10,10 +10,11 @@ use Illuminate\Support\Carbon;
 /**
  * Pedidos de la tienda web que no se facturaron solos (ADR 0011): no cumplieron un
  * candado, Hacienda rechazó la factura, la factura lleva más de media hora sin salir
- * (sigue «facturando») o el pedido pagado lleva más de media hora sin factura. Es la
- * misma regla de «Requieren atención» ({@see PedidoWeb::scopeRequiereAtencion()}), así
- * el botón lleva a una lista donde el pedido aparece arriba. El aviso nombra solo los
- * códigos de pedido: ni el cliente, ni montos, ni el motivo, que queda guardado en el pedido.
+ * (sigue «facturando») o el pedido pagado lleva más de media hora sin factura. También los
+ * de ruta que pasaron su fecha de entrega sin entregarse. Es la misma regla de «Requieren
+ * atención» ({@see PedidoWeb::scopeRequiereAtencion()}), así el botón lleva a una lista
+ * donde el pedido aparece arriba. El aviso nombra solo los códigos de pedido: ni el cliente,
+ * ni montos, ni el motivo, que queda guardado en el pedido.
  */
 class PedidosWebParaRevisar implements Detector
 {
@@ -51,7 +52,7 @@ class PedidosWebParaRevisar implements Detector
         return new Hallazgo(
             titulo: $n === 1 ? '1 pedido web requiere atención' : $n.' pedidos web requieren atención',
             detalle: 'Pedidos: '.$codigos.($n > self::NOMBRADOS ? ' y '.($n - self::NOMBRADOS).' más.' : '.'),
-            queHacer: 'Revisá el motivo y las alertas de cada uno en la lista de pedidos web.',
+            queHacer: 'Revisá el motivo y las alertas de cada uno, y si se pasó su fecha de entrega, en la lista de pedidos web.',
             conteo: $n,
             desde: Carbon::parse($pendientes->min('updated_at')),
             enlace: 'facturacion.pedidos-web.index',

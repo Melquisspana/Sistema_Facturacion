@@ -126,13 +126,14 @@ class EntregasCcf
      * así no cambia nada de lo que cuentan las salas. Sin ventana de días: ya está pagado y
      * hay que entregarlo. Con `$dteId`, solo ese (vacío si no está por entregar).
      *
-     * @return EloquentCollection<int, Dte> con `pedidoWeb.pedidoSala` (y su nombre)
+     * @return EloquentCollection<int, Dte> con `pedidoWeb.pedidoSala` (y su nombre) y `pedidoWeb.dte`
      */
     public function pendientesWeb(?int $dteId = null): EloquentCollection
     {
         return $this->webPorEntregar($dteId)
             // `pedidoSala.pedidoWeb`: PedidoSala::nombreSala() («Pedido web · Nombre I.») lo lee.
-            ->with(['pedidoWeb.pedidoSala.pedidoWeb:id,pedido_sala_id,cliente_nombre'])
+            // `pedidoWeb.dte`: PedidoWeb::entregaHasta() mira si la factura sigue vigente.
+            ->with(['pedidoWeb.pedidoSala.pedidoWeb:id,pedido_sala_id,cliente_nombre', 'pedidoWeb.dte:id,estado'])
             ->orderBy('fecha_emision')->orderBy('id')->get();
     }
 
