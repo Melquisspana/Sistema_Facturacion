@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Arr;
 
 /**
  * Documento Tributario Electrónico (en esta fase: borrador).
@@ -292,6 +293,42 @@ class Dte extends Model
             && $sello !== ''
             && ! str_starts_with(strtoupper($sello), 'MOCK')
             && $this->fecha_procesamiento_mh !== null;
+    }
+
+    /**
+     * La respuesta guardada de Hacienda, siempre como texto, para mostrarla. Una observación
+     * que no vino como texto (el MH puede mandar objetos) sale tal cual, en JSON: ni rompe la
+     * pantalla ni se pierde.
+     *
+     * @return array{estado: string, codigoMsg: string, descripcionMsg: string, clasificaMsg: string, observaciones: list<string>}
+     */
+    public function respuestaMhEnTexto(): array
+    {
+        $respuesta = is_array($this->respuesta_mh) ? $this->respuesta_mh : [];
+        $texto = fn (mixed $valor): string => trim(is_array($valor)
+            ? (string) json_encode($valor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            : (string) $valor);
+
+        return [
+            'estado' => $texto($respuesta['estado'] ?? null),
+            'codigoMsg' => $texto($respuesta['codigoMsg'] ?? null),
+            'descripcionMsg' => $texto($respuesta['descripcionMsg'] ?? null),
+            'clasificaMsg' => $texto($respuesta['clasificaMsg'] ?? null),
+            'observaciones' => collect(Arr::wrap($respuesta['observaciones'] ?? []))
+                ->map($texto)->filter(fn (string $observacion) => $observacion !== '')->values()->all(),
+        ];
+    }
+
+    /**
+     * Por qué rechazó Hacienda el documento, en una línea: la descripción y las observaciones.
+     * El único texto del motivo: lo muestran la ficha, «Pendientes de envío» y el pedido web.
+     */
+    public function motivoRechazo(): string
+    {
+        $respuesta = $this->respuestaMhEnTexto();
+        $partes = array_filter([$respuesta['descripcionMsg'], implode('; ', $respuesta['observaciones'])]);
+
+        return $partes !== [] ? implode(' — ', $partes) : 'sin motivo informado.';
     }
 
     /** ¿Ya tiene numeración global visible del sistema? (solo producción generada). */

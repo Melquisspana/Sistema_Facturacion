@@ -439,9 +439,7 @@ class FacturarPedidoWebTest extends TestCase
 
         $pedido->refresh();
         $this->assertSame(EstadoPedidoWeb::ParaRevisar, $pedido->estado);
-        $this->assertStringContainsString('Motivo inventado de rechazo', $pedido->motivo_revision);
-        $this->assertStringContainsString('Observación inventada dos', $pedido->motivo_revision);
-        $this->assertStringNotContainsString("\n", $pedido->motivo_revision);
+        $this->assertSame('Hacienda rechazó la factura: Motivo inventado de rechazo — Observación inventada uno; Observación inventada dos', $pedido->motivo_revision);
         $this->assertSame(EstadoDte::Rechazado, Dte::findOrFail($pedido->dte_id)->estado);
         $this->assertCount(1, $this->envios(), 'Un rechazo no se retransmite.');
         $this->assertSame(0, DteEnvio::count());
