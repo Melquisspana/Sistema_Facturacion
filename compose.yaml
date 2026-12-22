@@ -108,7 +108,7 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?falta MYSQL_ROOT_PASSWORD en .env.compose}
     volumes:
       - mysql-data:/var/lib/mysql
-    networks: [backend]
+    networks: [backend, consultas]
     stop_grace_period: 60s
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
@@ -164,6 +164,11 @@ networks:
         - subnet: 172.30.0.0/24
   # Sin salida a internet: MySQL y el firmador.
   backend:
+    internal: true
+  # Solo para quien lee la base sin ser la aplicación (consultas de solo lectura, en otro
+  # proyecto de compose). Aparte de «backend» para que nunca llegue al firmador.
+  consultas:
+    name: consultas_base
     internal: true
 
 volumes:
