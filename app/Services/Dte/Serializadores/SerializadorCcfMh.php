@@ -114,7 +114,7 @@ class SerializadorCcfMh implements SerializadorMh
                 'departamento' => (string) ($r?->departamento ?? ''),
                 'municipio' => (string) ($r?->municipio ?? ''),
                 'distrito' => (string) ($r?->distrito ?? ''),   // CAT-008 (desde la sala de entrega)
-                'complemento' => (string) ($r?->direccion ?? ''),
+                'complemento' => (string) ($r?->direccion ?: '—'), // el esquema no la admite vacía
             ],
             'telefono' => $r?->telefono,
             'correo' => $r?->correo,

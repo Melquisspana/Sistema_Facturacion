@@ -134,6 +134,14 @@ class MapeadorDteSalida
         $sala = $dte->clienteSucursal;
         $ubicacion = $sala ?? $cliente;
 
+        // Sin sala, el cliente que solo llenó «Complemento de dirección» manda ese texto. Va
+        // recortado a lo que admite el esquema: antes salía con «—» y un texto largo no puede
+        // empezar a frenar el documento.
+        $direccion = $ubicacion->direccion;
+        if (! $sala && blank($direccion) && filled($cliente->complemento_direccion)) {
+            $direccion = mb_substr($cliente->complemento_direccion, 0, 200);
+        }
+
         // Contacto efectivo: el de la sala cuando trae valor; si está vacío, el del
         // cliente. `filled()` descarta null y cadenas vacías/espacios, así que una
         // sala sin contacto no borra el del cliente. Sin sala (incl. exportación,
@@ -155,7 +163,7 @@ class MapeadorDteSalida
             departamento: $ubicacion->departamento?->codigo,
             municipio: $ubicacion->municipio?->codigo,
             distrito: $ubicacion->distrito?->codigo,
-            direccion: $ubicacion->direccion,
+            direccion: $direccion,
             telefono: $telefono,
             correo: $correo,
             tipoPersona: $cliente->tipo_persona?->value,

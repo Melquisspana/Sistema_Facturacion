@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Dte;
 
+use App\Enums\EstadoDte;
 use App\Enums\TipoDte;
 use App\Enums\TipoImpuesto;
 use App\Exceptions\Dte\DteNoMapeableException;
@@ -24,6 +25,7 @@ use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DteGeneracionService;
 use App\Services\Dte\MapeadorDteSalida;
 use App\Services\Dte\Serializadores\SerializadorNotaCreditoMh;
+use App\Services\Importacion\ImportadorSalas;
 use App\Support\Ubicacion\UbicacionCoherenteFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -152,6 +154,12 @@ class MapeadorDteSalidaTest extends TestCase
         return $dte->refresh();
     }
 
+    /** El JSON oficial que quedó guardado al generar. */
+    private function jsonDe(Dte $dte): array
+    {
+        return json_decode((string) Storage::disk((string) config('dte.storage.disk', 'local'))->get($dte->json_generado_path), true);
+    }
+
     public function test_mapea_ccf_generado_completo(): void
     {
         $emisor = $this->emisor();
@@ -277,6 +285,75 @@ class MapeadorDteSalidaTest extends TestCase
         $this->assertSame($muniSala->codigo, $salida->receptor->municipio);
         $this->assertSame($distritoSala->codigo, $salida->receptor->distrito);
         $this->assertNotSame($muniCliente->codigo, $salida->receptor->municipio);
+    }
+
+    /**
+     * El cliente que solo llenó «Complemento de dirección» (el formulario lo admite) manda ese
+     * texto. Con dirección, viaja la dirección, como siempre.
+     */
+    public function test_cliente_sin_sala_que_solo_lleno_el_complemento_manda_ese_texto(): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor();
+        $solo = ['direccion' => null, 'complemento_direccion' => 'Bodega 3, contiguo al parque de prueba'];
+
+        $ccf = $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $this->clienteContribuyente($emisor, $solo));
+        $fex = $this->generarBorrador(TipoDte::FacturaExportacion, $emisor, Cliente::factory()->exportacion()->create($solo), producto: $ccf->lineas->first()->producto);
+
+        $this->assertSame($solo['complemento_direccion'], $this->jsonDe($ccf)['receptor']['direccion']['complemento']);
+        $this->assertSame($solo['complemento_direccion'], $this->jsonDe($fex)['receptor']['complemento']);
+
+        $ccf->cliente->update(['direccion' => 'Calle de prueba 1']);
+        $this->assertSame('Calle de prueba 1', $this->mapeador->mapear($ccf->fresh())->receptor->direccion);
+    }
+
+    /** Un complemento de más de 200 letras hoy sale con «—»: pasarlo entero frenaría el documento. */
+    public function test_el_complemento_usado_como_direccion_entra_en_las_200_letras_del_esquema(): void
+    {
+        $emisor = $this->emisor();
+        $cliente = $this->clienteContribuyente($emisor, ['direccion' => '', 'complemento_direccion' => str_repeat('ñ', 255)]);
+
+        $salida = $this->mapeador->mapear($this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $cliente));
+
+        $this->assertSame(str_repeat('ñ', 200), $salida->receptor->direccion);
+    }
+
+    /** La sala se toma como unidad completa: sin dirección propia no se le pone la del cliente. */
+    public function test_sala_sin_direccion_no_toma_la_del_cliente_y_el_ccf_sale_con_raya(): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor();
+        $cliente = $this->clienteContribuyente($emisor, ['direccion' => 'Calle de la oficina de prueba', 'complemento_direccion' => 'Local 5']);
+        $sala = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'direccion' => null]);
+
+        $ccf = $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $cliente, ['cliente_sucursal_id' => $sala->id]);
+
+        $this->assertSame('—', $this->jsonDe($ccf)['receptor']['direccion']['complemento']);
+    }
+
+    /** De punta a punta: la sala que entró por el archivo con la celda «Dirección» vacía factura. */
+    public function test_sala_importada_con_la_direccion_vacia_genera_su_ccf(): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor();
+        $cliente = $this->clienteContribuyente($emisor);
+        $csv = tempnam(sys_get_temp_dir(), 'salas');
+        file_put_contents($csv, "No.,Nombre comercial,Dirección,Distrito,Municipio,Departamento\n"
+            ."1,Sala importada de prueba,,{$emisor['distrito']->nombre},{$emisor['muni']->nombre},{$emisor['depto']->nombre}\n");
+
+        try {
+            app(ImportadorSalas::class)->importar($cliente, $csv);
+        } finally {
+            @unlink($csv);
+        }
+        $sala = $cliente->sucursales()->sole();
+        $this->assertTrue(blank($sala->direccion));
+        $ccf = $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $cliente, ['cliente_sucursal_id' => $sala->id]);
+
+        $this->assertSame(EstadoDte::Generado, $ccf->estado);
+        $receptor = $this->jsonDe($ccf)['receptor'];
+        $this->assertSame('Sala importada de prueba', $receptor['nombreComercial']);
+        $this->assertSame('—', $receptor['direccion']['complemento']);
     }
 
     public function test_receptor_usa_contacto_de_la_sala_cuando_lo_tiene(): void

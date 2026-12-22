@@ -32,7 +32,7 @@ class SerializadorCcfMhTest extends TestCase
     }
 
     /** @param array<int, LineaDteData> $lineas */
-    private function salida(?array $lineas = null, array $apendice = [], string $receptorNumDocumento = '06140000000001', ?string $formaPago = null, int $condicion = 2): DteSalidaData
+    private function salida(?array $lineas = null, array $apendice = [], string $receptorNumDocumento = '06140000000001', ?string $formaPago = null, int $condicion = 2, ?string $receptorDireccion = 'Av Y'): DteSalidaData
     {
         $lineas ??= [new LineaDteData(
             numeroLinea: 1, descripcion: 'Dulce de leche', cantidad: '10', precioUnitario: '10.000000',
@@ -63,7 +63,7 @@ class SerializadorCcfMhTest extends TestCase
             lineas: $lineas,
             receptor: new ReceptorDteData(
                 tipoDocumento: '36', numDocumento: $receptorNumDocumento, nrc: '222222', nombre: 'Calleja',
-                actividadEconomica: '47190', departamento: '06', municipio: '14', direccion: 'Av Y',
+                actividadEconomica: '47190', departamento: '06', municipio: '14', direccion: $receptorDireccion,
             ),
             apendice: $apendice,
         );
@@ -104,6 +104,23 @@ class SerializadorCcfMhTest extends TestCase
 
         $this->assertSame(99, $a['cuerpoDocumento'][0]['uniMedida']);
         $this->assertTrue($res['valido'], 'Errores: '.implode(' | ', $res['errores']));
+    }
+
+    /**
+     * La dirección es opcional en la sala y en el cliente, y el esquema no la admite vacía:
+     * el CCF no se podía generar. Sale con «—», como la Factura, la nota de crédito y la
+     * exportación.
+     */
+    public function test_receptor_sin_direccion_sale_con_raya_y_es_valido(): void
+    {
+        foreach ([null, ''] as $vacia) {
+            $a = app(SerializadorCcfMh::class)->serializar($this->salida(receptorDireccion: $vacia));
+            $res = app(DteSchemaValidator::class)->validar($a, TipoDte::CreditoFiscal);
+
+            $this->assertSame('—', $a['receptor']['direccion']['complemento']);
+            $this->assertTrue($res['valido'], 'Errores: '.implode(' | ', $res['errores']));
+        }
+        $this->assertSame('Av Y', app(SerializadorCcfMh::class)->serializar($this->salida())['receptor']['direccion']['complemento']);
     }
 
     public function test_orden_de_compra_va_en_apendice(): void
