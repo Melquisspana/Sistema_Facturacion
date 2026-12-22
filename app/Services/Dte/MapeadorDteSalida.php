@@ -14,6 +14,7 @@ use App\Enums\TipoDte;
 use App\Exceptions\Dte\DteNoMapeableException;
 use App\Models\Dte;
 use App\Models\DteLinea;
+use App\Support\Dte\DocumentoIdentidadMh;
 use App\Support\Dte\NrcMh;
 use App\Support\Dte\NumeroALetras;
 
@@ -93,8 +94,8 @@ class MapeadorDteSalida
         $emp = $est?->empresa;
 
         return new EmisorDteData(
-            nit: (string) ($emp?->nit ?? ''),
-            // Solo dígitos, como lo exige el MH, aunque la empresa lo tenga con guion.
+            // NIT y NRC solo con dígitos, como los exige el MH, aunque la empresa los tenga con guion.
+            nit: (string) DocumentoIdentidadMh::normalizarNumero('36', $emp?->nit),
             nrc: (string) NrcMh::normalizar($emp?->nrc),
             nombre: (string) ($emp?->razon_social ?? ''),
             codigoEstablecimiento: (string) ($est?->codigo ?? ''),

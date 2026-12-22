@@ -263,6 +263,22 @@ class MapeadorDteSalidaTest extends TestCase
         }
     }
 
+    /**
+     * El MH pide el NIT solo con números y el campo de Configuración › Empresa emisora muestra
+     * de ejemplo uno con guiones: guardado así, la Factura no se generaba y los demás tipos
+     * salían con guiones. En la empresa se conserva como la persona lo escribió.
+     */
+    #[DataProvider('documentosConNrc')]
+    public function test_json_oficial_lleva_el_nit_de_la_empresa_sin_guiones(string $caso): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor();
+        $emisor['empresa']->update(['nit' => '0614-010101-001-1']);
+
+        $this->assertSame('06140101010011', $this->jsonDe($this->documento($caso, $emisor))['emisor']['nit']);
+        $this->assertSame('0614-010101-001-1', $emisor['empresa']->fresh()->nit);
+    }
+
     public function test_receptor_usa_el_municipio_fiscal_de_la_sala_no_el_del_cliente(): void
     {
         // Demuestra que el municipio del receptor en el JSON sale del municipio fiscal
