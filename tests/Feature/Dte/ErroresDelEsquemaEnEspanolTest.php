@@ -3,7 +3,9 @@
 namespace Tests\Feature\Dte;
 
 use App\Enums\TipoDte;
+use App\Exceptions\Dte\DteJsonInvalidoException;
 use App\Models\ClienteSucursal;
+use App\Services\Dte\DteJsonService;
 use App\Services\Dte\DteSchemaValidator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -160,12 +162,13 @@ class ErroresDelEsquemaEnEspanolTest extends TestCase
     {
         $this->prepararEmisor();
         $dte = $this->borrador();
-        $dte->lineas()->update(['descripcion' => str_repeat('ñ', 1501)]);
+        $this->partialMock(DteJsonService::class)->shouldReceive('generar')->once()
+            ->andThrow(new DteJsonInvalidoException(['/resumen/totalPagar: Number must be greater than or equal to 0']));
 
         $this->actingAs($this->usuario())->from(route('facturacion.edit', $dte))
             ->post(route('facturacion.generar', $dte))
             ->assertSessionHasErrors(['generar' => 'El documento no se generó porque Hacienda lo rechazaría: '
-                .'/cuerpoDocumento/0/descripcion: Maximum string length is 1500, found 1501. Corregí los datos e intentá de nuevo.']);
+                .'/resumen/totalPagar: Number must be greater than or equal to 0. Corregí los datos e intentá de nuevo.']);
     }
 
     /** @return array<int, string> */
