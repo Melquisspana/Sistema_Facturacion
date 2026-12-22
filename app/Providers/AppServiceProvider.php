@@ -185,6 +185,26 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        /*
+        | LÍMITE DE PEDIDOS DEL PUENTE DE CLAUDE.
+        |
+        | Laravel adelanta el límite y lo corre ANTES de la puerta (`claude.puerta`), así que
+        | se cuenta por la IP de la conexión: contado para todos juntos, cualquiera de la red
+        | podría gastar el cupo del puente. Cada uno con su prefijo; con el mismo, los dos
+        | contadores se pisarían.
+        */
+        RateLimiter::for('claude', function (Request $request) {
+            $desde = (string) $request->server->get('REMOTE_ADDR');
+            // En JSON aunque el puente no diga qué acepta: la puerta todavía no corrió.
+            $demasiados = static fn (Request $request, array $cabeceras) => response()->json(
+                ['message' => 'Demasiados pedidos seguidos. Hay que esperar.'], 429, $cabeceras);
+
+            return [
+                Limit::perMinute(10)->by('min:'.$desde)->response($demasiados),
+                Limit::perDay(60)->by('dia:'.$desde)->response($demasiados),
+            ];
+        });
+
         // Heartbeat del worker de colas: cada iteración del daemon `queue:work` dispara
         // Looping (aun estando ocioso) y marca "vivo" en cache. Solo se dispara dentro del
         // proceso worker; en peticiones web queda registrado pero no se ejecuta. Observación

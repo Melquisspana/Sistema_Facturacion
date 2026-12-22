@@ -4,17 +4,20 @@ use App\Http\Controllers\Asistencia\DispositivoMarcacionController;
 use App\Http\Controllers\Asistencia\DispositivoNumerosController;
 use App\Http\Controllers\Asistencia\DispositivoPingController;
 use App\Http\Controllers\Asistencia\EnrolamientoDispositivoController;
+use App\Http\Controllers\Claude\BorradorClaudeController;
 use Illuminate\Support\Facades\Route;
 
 /*
-| Rutas HTTP para DISPOSITIVOS (máquina a máquina), servidas bajo el prefijo /api.
+| Rutas HTTP de máquina a máquina, servidas bajo el prefijo /api: los DISPOSITIVOS de
+| Asistencia y, al final, el puente de Claude.
 |
 | Existen aparte de routes/web.php porque un dispositivo no es un navegador: no
 | tiene sesión, no tiene cookie, no tiene token CSRF y no puede seguir un redirect
 | al login. El grupo `api` de Laravel no monta sesión ni CSRF, así que un POST
 | desde el ESP32 funciona sin desactivarle candados a nada del sitio web.
 |
-| Nada de acá toca DTE, facturación, PPQ, exportaciones, Rutas/Cobros ni Planta.
+| Asistencia no toca DTE, facturación, PPQ, exportaciones, Rutas/Cobros ni Planta. La de
+| Claude deja un crédito fiscal en BORRADOR y nada más.
 | Ninguna ruta web existente cambia por este archivo: /api no estaba en uso.
 |
 | ─────────────────────────── Control de Asistencia ───────────────────────────
@@ -102,3 +105,19 @@ Route::prefix('asistencia')
             Route::post('indice-sensor', [EnrolamientoDispositivoController::class, 'indiceSensor'])->name('indice-sensor');
         });
     });
+
+/*
+| ───────────────────────────────── Claude ─────────────────────────────────
+|
+| Claude deja un crédito fiscal en BORRADOR con lo que el dueño le escribe; lo revisa y lo
+| emite una persona en la pantalla. Es la ÚNICA ruta: acá no se agrega nada que edite,
+| borre, genere, firme, transmita ni invalide. Ver App\Services\Dte\BorradorDeClaude.
+|
+|   1. claude.puerta   -> 404 si está apagado, sin configurar o no viene de la IP exacta del
+|                         puente; 401 sin su clave.
+|   2. throttle:claude -> 10 por minuto y 60 por día, por IP. Laravel lo corre antes que la
+|                         puerta. Ver AppServiceProvider.
+*/
+Route::post('claude/borradores', BorradorClaudeController::class)
+    ->middleware(['claude.puerta', 'throttle:claude'])
+    ->name('api.claude.borradores');

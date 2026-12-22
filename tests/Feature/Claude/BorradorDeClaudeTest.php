@@ -227,7 +227,8 @@ class BorradorDeClaudeTest extends TestCase
         $de = collect($respuesta['preguntas'])->where('campo', $campo)->values();
         $this->assertCount(1, $de, 'No hay una sola pregunta de '.$campo.': '.$respuesta['texto']);
         $this->assertStringContainsString($texto, $de[0]['pregunta']);
-        $this->assertSame($opciones, array_column($de[0]['opciones'], 'valor'));
+        // Sin mirar el orden: el de los nombres con comas depende de la collation de la base.
+        $this->assertEqualsCanonicalizing($opciones, array_column($de[0]['opciones'], 'valor'));
         $this->assertStringContainsString($de[0]['pregunta'], $respuesta['texto']);
         $this->assertSame(0, Dte::count(), 'Con una pregunta pendiente no se crea nada.');
     }
@@ -265,10 +266,10 @@ class BorradorDeClaudeTest extends TestCase
 
         $respuesta = $this->dejar();
         $this->assertPregunta($respuesta, 'cliente', '¿Cuál «súper ejemplo»?', ['cliente:'.$norte->id, 'cliente:'.$this->cliente->id]);
-        $this->assertSame('Súper Ejemplo del Norte (NIT 0614-020202-102-2, NRC 765432-1)', $respuesta['preguntas'][0]['opciones'][0]['texto']);
+        $this->assertContains('Súper Ejemplo del Norte (NIT 0614-020202-102-2, NRC 765432-1)', array_column($respuesta['preguntas'][0]['opciones'], 'texto'));
         $this->assertNull($respuesta['enlace']);
 
-        $this->assertSame('hecho', $this->dejar(['cliente' => $respuesta['preguntas'][0]['opciones'][0]['valor']])['estado']);
+        $this->assertSame('hecho', $this->dejar(['cliente' => 'cliente:'.$norte->id])['estado']);
         $this->assertSame($norte->id, Dte::sole()->cliente_id);
     }
 
