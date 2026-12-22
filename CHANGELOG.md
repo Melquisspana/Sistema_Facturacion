@@ -8,6 +8,31 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.21.2] - 2026-12-21
+
+La fecha tope de entrega de los pedidos web por ruta (#513), los datos que ya no traban un documento con el motivo del rechazo a la vista (#514) y una librería con aviso de seguridad (#515). Sin migraciones ni cambios de permisos.
+
+### Agregado
+
+- Pedidos web: el pedido por ruta tiene una fecha tope de entrega, el día del pago en El Salvador más 10 días corridos. El vendedor la ve en «Por entregar» («A más tardar: …») y la oficina en «Pedidos web»; la página la recibe con los avisos «preparando» y «en ruta». Sin zona no lleva fecha (#513).
+- Pedidos web: el que pasa su fecha sin entregarse lleva «Se pasó la fecha», sube a «Requieren atención» y sale en el correo de avisos, que dice desde qué día está atrasado (#513).
+- Facturación: la ficha de un documento rechazado muestra siempre el motivo de Hacienda y qué hacer. Si ya hay una copia, la enlaza y pide no duplicar otra vez; si es de una refacturación, manda a «Refacturar». «Pendientes de envío» muestra el mismo motivo (#514).
+
+### Cambiado
+
+- Facturación: lo que frena un documento antes de salir se lee en español, con el dato, cuánto debe medir y dónde se corrige (#514).
+- Exportación: el borrador y el PDF muestran la dirección y el teléfono que van a viajar a Hacienda (#514).
+
+### Corregido
+
+- Pedidos web: si la factura se invalida con otra que la reemplaza, el pedido sin entregar pasa a la nueva y sigue en «Por entregar». Antes desaparecía de la lista del vendedor. La factura vieja ya no se puede registrar ni cobrar desde una salida (#513).
+- Facturación: ya no traban el documento una dirección vacía en el CCF, un teléfono de menos de 8 caracteres, un código de producto de más de 25 letras ni una etiqueta de orden de compra de menos de 3. El NIT de la empresa viaja sin guiones (#514).
+- Invalidación: el pasaporte, el carnet u otro documento del cliente viaja igual que en el documento emitido. Antes se le quitaban las letras y los signos (#514).
+
+### Seguridad
+
+- league/commonmark pasa a 2.11.1. `composer audit` queda sin avisos (#515).
+
 ## [2026.12.21] - 2026-12-21
 
 El NRC de un cliente ya no hace que Hacienda rechace el documento por llevar guion (#512). Sin migraciones ni cambios de permisos.
