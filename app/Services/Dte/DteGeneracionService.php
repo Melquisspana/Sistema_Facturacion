@@ -266,8 +266,8 @@ class DteGeneracionService
             $this->json->generar($dte); // asigna numero_control + codigo_generacion y guarda json_generado_path
         } catch (DteJsonInvalidoException $e) {
             throw new GeneracionException(
-                'El documento no se generó: su JSON oficial no pasó la validación del schema del MH ('
-                .implode(' | ', array_slice($e->errores, 0, 6)).'). Corregí los datos e intentá de nuevo.'
+                'El documento no se generó porque Hacienda lo rechazaría: '
+                .implode(' | ', array_slice($e->errores, 0, 6)).' Corregí los datos e intentá de nuevo.'
             );
         } catch (DteNoMapeableException|DteNoSerializableException $e) {
             throw new GeneracionException(

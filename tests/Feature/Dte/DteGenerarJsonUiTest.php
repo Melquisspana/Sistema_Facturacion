@@ -234,6 +234,21 @@ class DteGenerarJsonUiTest extends TestCase
         $this->assertNull($ccf->sello_recepcion);             // NO se transmitió
     }
 
+    public function test_un_dato_que_hacienda_rechazaria_se_avisa_en_espanol_y_no_guarda_nada(): void
+    {
+        $ccf = $this->ccfGenerado();
+        $ccf->cliente->update(['direccion' => str_repeat('ñ', 201)]);
+
+        $this->actingAs($this->usuario('facturacion'))
+            ->post(route('facturacion.json.generar', $ccf))
+            ->assertRedirect(route('facturacion.show', $ccf))
+            ->assertSessionHas('error', 'No se guardó nada porque Hacienda rechazaría el documento: '
+                .'La dirección de la sala o del cliente debe tener hasta 200 caracteres y tiene 201. '
+                .'Se corrige en la sala de entrega o, si el documento no tiene sala, en la ficha del cliente.');
+
+        $this->assertNull($ccf->refresh()->json_generado_path);
+    }
+
     // --- No regenera ---
 
     public function test_no_regenera_si_ya_existe_json(): void
