@@ -79,7 +79,7 @@
                 $aceptadoMock = \Illuminate\Support\Str::startsWith((string) $dte->sello_recepcion, 'MOCK');
                 [$stTxt, $stColor, $stSub] = match (true) {
                     $dte->estado === \App\Enums\EstadoDte::Invalidado => ['Invalidado', 'rose', 'Documento anulado/invalidado internamente.'],
-                    $dte->estado === \App\Enums\EstadoDte::Rechazado  => ['Rechazado por Hacienda', 'rose', 'El motivo y qué hacer están acá abajo.'],
+                    $dte->estado === \App\Enums\EstadoDte::Rechazado  => ['Rechazado por Hacienda', 'rose', 'El motivo está acá abajo.'],
                     $dte->estado === \App\Enums\EstadoDte::Aceptado && $aceptadoMock => ['Aceptado simulado (MOCK)', 'amber', 'Aceptación simulada en modo prueba: no es válida ante Hacienda.'],
                     $dte->estado === \App\Enums\EstadoDte::Aceptado   => ['Aceptado por Hacienda', 'green', $correoEnviado ? 'Correo enviado al cliente.' : 'Pendiente de enviar el correo al cliente.'],
                     $dte->estado === \App\Enums\EstadoDte::Firmado    => ['Firmado (pendiente de transmitir)', 'indigo', 'Firmado localmente; falta transmitir a Hacienda.'],
@@ -116,12 +116,25 @@
                 <div class="bg-white shadow sm:rounded-lg p-4 space-y-3">
                     <div class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                         <p class="break-words"><strong>Motivo de Hacienda:</strong> {{ $dte->motivoRechazo() }}</p>
-                        @if (! $dte->estaArchivado())
+                        {{-- Qué hacer: solo a quien puede hacer documentos. Las copias son las hechas
+                             mientras figuraba rechazado: si ya hay una, no se pide otra. --}}
+                        @if (! $dte->estaArchivado() && auth()->user()?->can('create', \App\Models\Dte::class))
                             <p class="mt-1">
-                                @if ($dte->tipo_dte === \App\Enums\TipoDte::CreditoFiscal)
-                                    Corregí el dato que señala y usá «Duplicar», en «Acciones del documento», para emitirlo de nuevo.
+                                {{-- La misma condición que «Volver a consultar en Hacienda», en Pendientes de envío. --}}
+                                @if ($dte->loteDte?->estado === 'procesado' && filled($dte->loteDte->codigo_lote))
+                                    Primero volvé a consultarlo en Hacienda, en «Pendientes de envío»: puede tenerlo aceptado.
+                                @endif
+                                @if (in_array($refacturacion['rol'] ?? null, ['refactura', 'anula'], true))
+                                    Corregí lo que haga falta y volvé a tocar «Refacturar» en la ficha del CCF viejo.
+                                @elseif ($copiasDelAceptado->isNotEmpty())
+                                    Ya se duplicó: seguí desde
+                                    @foreach ($copiasDelAceptado as $copia)<a href="{{ $copia->esEditable() ? route('facturacion.edit', $copia) : route('facturacion.show', $copia) }}" class="underline font-semibold">{{ $copia->tituloDocumento() }}</a> ({{ $copia->estado->label() }}){{ $loop->last ? '.' : ', ' }}@endforeach
+                                    No dupliques este otra vez: la misma venta quedaría facturada dos veces.
+                                @elseif ($dte->tipo_dte === \App\Enums\TipoDte::CreditoFiscal)
+                                    Revisá el motivo, corregí lo que haga falta y usá «Duplicar», en «Acciones del documento», para emitirlo de nuevo.
+                                    Si el dato es de un producto, en la copia quitá esa línea y volvé a agregarla.
                                 @else
-                                    Corregí el dato que señala y hacé el documento de nuevo: el rechazado no se puede volver a enviar.
+                                    Revisá el motivo, corregí lo que haga falta y hacé el documento de nuevo: el rechazado no se puede volver a enviar.
                                 @endif
                             </p>
                         @endif

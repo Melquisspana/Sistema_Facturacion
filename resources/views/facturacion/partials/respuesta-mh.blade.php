@@ -3,11 +3,11 @@
 @if ($dte->respuesta_mh)
     @php $r = $dte->respuestaMhEnTexto(); @endphp
     <details class="group">
-        <summary class="cursor-pointer text-sm font-medium text-indigo-600 hover:text-indigo-800">Ver respuesta MH</summary>
+        <summary class="min-h-11 sm:min-h-0 py-3 sm:py-0 cursor-pointer text-sm font-medium text-indigo-600 hover:text-indigo-800">Ver respuesta MH</summary>
         <dl class="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
             <div><dt class="text-gray-500">Estado MH</dt><dd>{{ $r['estado'] ?: '—' }}</dd></div>
             <div><dt class="text-gray-500">Código</dt><dd class="font-mono">{{ $r['codigoMsg'] ?: '—' }}</dd></div>
-            <div class="md:col-span-2"><dt class="text-gray-500">Descripción</dt><dd>{{ $r['descripcionMsg'] ?: '—' }}</dd></div>
+            <div class="md:col-span-2"><dt class="text-gray-500">Descripción</dt><dd class="break-words">{{ $r['descripcionMsg'] ?: '—' }}</dd></div>
             @if ($r['clasificaMsg'] !== '')
                 <div><dt class="text-gray-500">Clasificación</dt><dd>{{ $r['clasificaMsg'] }}</dd></div>
             @endif
@@ -15,7 +15,7 @@
         @if ($r['observaciones'] !== [])
             <div class="mt-3 text-sm">
                 <dt class="text-gray-500">Observaciones</dt>
-                <ul class="list-disc ml-5 text-gray-700">
+                <ul class="list-disc ml-5 break-words text-gray-700">
                     @foreach ($r['observaciones'] as $o)<li>{{ $o }}</li>@endforeach
                 </ul>
             </div>

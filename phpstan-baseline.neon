@@ -6157,6 +6157,12 @@ parameters:
 			path: app/Services/Dte/CopiaDeAceptadoTardio.php
 
 		-
+			message: '#^Strict comparison using \!\=\= between string and App\\Enums\\EstadoDte\:\:Rechazado will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Services/Dte/CopiaDeAceptadoTardio.php
+
+		-
 			message: '#^Strict comparison using \!\=\= between string and App\\Enums\\TipoDte\:\:CreditoFiscal will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
 			count: 1

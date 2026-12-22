@@ -326,7 +326,9 @@ class Dte extends Model
     public function motivoRechazo(): string
     {
         $respuesta = $this->respuestaMhEnTexto();
-        $partes = array_filter([$respuesta['descripcionMsg'], implode('; ', $respuesta['observaciones'])]);
+        // «Sin mensaje.» no lo dice Hacienda: es el relleno de DteTransmisionService cuando no manda descripción.
+        $descripcion = $respuesta['descripcionMsg'] === 'Sin mensaje.' ? '' : $respuesta['descripcionMsg'];
+        $partes = array_filter([$descripcion, implode('; ', $respuesta['observaciones'])]);
 
         return $partes !== [] ? implode(' — ', $partes) : 'sin motivo informado.';
     }

@@ -169,13 +169,15 @@ class CopiaDeAceptadoTardio
     }
 
     /**
-     * Las copias hechas de este original mientras figuraba rechazado, con o sin resolver.
+     * Las copias hechas de este original mientras figuraba rechazado, con o sin resolver. Las
+     * pide la ficha de uno que sigue rechazado (para no duplicarlo otra vez) y la de uno que
+     * Hacienda después aceptó.
      *
      * @return Collection<int, Dte>
      */
     public function copiasDe(Dte $original): Collection
     {
-        if (! $this->aceptadoTarde($original)) {
+        if ($original->estado !== EstadoDte::Rechazado && ! $this->aceptadoTarde($original)) {
             return collect();
         }
 
