@@ -5,6 +5,7 @@ namespace Tests\Feature\Dte;
 use App\DataTransferObjects\Dte\Salida\EventoInvalidacionData;
 use App\Enums\EstadoDte;
 use App\Enums\EstadoPedidoSala;
+use App\Enums\EstadoPedidoWeb;
 use App\Enums\TipoAnulacionMh;
 use App\Enums\TipoDte;
 use App\Exceptions\Dte\DteInvalidacionException;
@@ -15,12 +16,15 @@ use App\Models\Empresa;
 use App\Models\Establecimiento;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
+use App\Models\PedidoWeb;
 use App\Models\PuntoVenta;
+use App\Models\Ruta;
 use App\Models\User;
 use App\Services\Dte\BusquedaDocumentoReemplazo;
 use App\Services\Dte\DteInvalidacionService;
 use App\Services\Dte\DteTransmisionService;
 use App\Services\Dte\ValidadorReglasInvalidacion;
+use App\Services\Rutas\EntregasCcf;
 use App\Support\HoraNegocio;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -285,6 +289,87 @@ class DteInvalidacionRealTest extends TestCase
         $this->assertSame(0, PedidoSalaEnvio::porFacturar()->count());
         $log = Activity::where('description', 'el CCF que corrige se quedó con lo que llegó del pedido')->sole();
         $this->assertSame($b->id, $log->properties['dte_anterior']);
+    }
+
+    /** Un pedido web por ruta, pagado ahora, mandado por la fábrica y facturado en ese documento. */
+    private function pedidoWebFacturadoEn(Dte $dte, array $extra = []): PedidoWeb
+    {
+        $pedido = PedidoSala::create([
+            'origen' => 'web', 'ruta_id' => Ruta::create(['nombre' => 'Zona Inventada'])->id,
+            'fecha' => HoraNegocio::fechaHoy(), 'estado' => EstadoPedidoSala::Enviado,
+        ]);
+
+        return PedidoWeb::create($extra + [
+            'pedido_sala_id' => $pedido->id, 'dte_id' => $dte->id, 'web_id' => 1, 'codigo' => 'LN-TEST-0000-0001',
+            'idioma' => 'es', 'pagado_en' => now(), 'alerta' => '', 'total_centavos' => 345, 'moneda' => 'USD',
+            'cliente_nombre' => 'Compradora Inventada', 'cliente_correo' => 'compradora@example.test', 'cliente_telefono' => '70000000',
+            'entrega_tipo' => 'ruta', 'cajitas_detalle' => [], 'lineas' => [], 'pasarela' => 'prueba',
+            'estado' => EstadoPedidoWeb::Facturado, 'lista_en' => now(),
+        ]);
+    }
+
+    /** Invalida la factura con otra que la reemplaza (motivo 1), como cuando se corrige un dato. */
+    private function invalidarConReemplazo(Dte $dte, Dte $reemplazo): void
+    {
+        $this->fakeHttp(['estado' => 'PROCESADO', 'selloRecibido' => 'SELLO-INVALIDACION']);
+        $this->servicio()->transmitir($dte, new EventoInvalidacionData(tipoAnulacion: TipoAnulacionMh::ErrorInformacion, codigoGeneracionReemplazo: $reemplazo->codigo_generacion, nombreResponsable: 'Responsable', tipoDocResponsable: '13', numDocResponsable: '040000000', nombreSolicita: 'Solicitante', tipoDocSolicita: '13', numDocSolicita: '040000001'), true, true);
+        $this->assertSame(EstadoDte::Invalidado, $dte->refresh()->estado);
+    }
+
+    public function test_corregir_la_factura_de_un_pedido_web_sin_entregar_lo_deja_por_entregar_con_su_fecha(): void
+    {
+        $base = $this->ncAceptada();
+        $vieja = $this->otroDocumento($base, TipoDte::Factura, EstadoDte::Aceptado);
+        $nueva = $this->otroDocumento($base, TipoDte::Factura, EstadoDte::Aceptado);
+        $web = $this->pedidoWebFacturadoEn($vieja);
+        $tope = $web->entregaHasta();
+        $this->assertNotNull($tope);
+
+        $this->invalidarConReemplazo($vieja, $nueva);
+
+        // La venta sigue viva: el vendedor lo ve con la factura nueva y la misma fecha.
+        $web = $web->fresh();
+        $this->assertSame($nueva->id, $web->dte_id);
+        $this->assertSame($tope, $web->entregaHasta());
+        $this->assertSame([$nueva->id], app(EntregasCcf::class)->pendientesWeb()->modelKeys());
+
+        // Si se pasa la fecha, la oficina se entera, igual que el comprador.
+        $this->travel(PedidoWeb::DIAS_ENTREGA_RUTA + 1)->days();
+        $this->assertTrue($web->entregaVencida());
+        $this->assertSame([$web->id], PedidoWeb::query()->requiereAtencion()->pluck('id')->all());
+
+        $log = Activity::where('log_name', 'pedido_web')->sole();
+        $this->assertSame($web->id, $log->subject_id);
+        $this->assertSame(['dte_anterior' => $vieja->id, 'dte_id' => $nueva->id], $log->properties->sortKeys()->all());
+    }
+
+    public function test_rescindir_la_venta_de_un_pedido_web_no_le_cambia_la_factura_ni_lo_deja_vencido(): void
+    {
+        $factura = $this->otroDocumento($this->ncAceptada(), TipoDte::Factura, EstadoDte::Aceptado);
+        $web = $this->pedidoWebFacturadoEn($factura);
+        $this->fakeHttp(['estado' => 'PROCESADO', 'selloRecibido' => 'SELLO-INVALIDACION']);
+
+        $this->servicio()->transmitir($factura, $this->evento(), true, true);
+
+        $this->assertSame(EstadoDte::Invalidado, $factura->refresh()->estado);
+        $this->travel(PedidoWeb::DIAS_ENTREGA_RUTA + 1)->days();
+        $web = $web->fresh();
+        $this->assertSame($factura->id, $web->dte_id);
+        $this->assertFalse($web->entregaVencida());
+        $this->assertSame(0, PedidoWeb::query()->requiereAtencion()->count());
+    }
+
+    public function test_corregir_la_factura_de_un_pedido_web_ya_entregado_no_lo_mueve(): void
+    {
+        $base = $this->ncAceptada();
+        $vieja = $this->otroDocumento($base, TipoDte::Factura, EstadoDte::Aceptado);
+        $web = $this->pedidoWebFacturadoEn($vieja, ['entregado_en' => now()]);
+
+        $this->invalidarConReemplazo($vieja, $this->otroDocumento($base, TipoDte::Factura, EstadoDte::Aceptado));
+
+        // «Deshacer» busca el pedido por la factura de la entrega: no puede cambiar.
+        $this->assertSame($vieja->id, $web->fresh()->dte_id);
+        $this->assertFalse(Activity::where('log_name', 'pedido_web')->exists());
     }
 
     public static function respuestasConReemplazoQueNoSeComprueban(): array

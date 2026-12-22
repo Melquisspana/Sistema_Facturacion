@@ -288,6 +288,25 @@ class PorEntregarWebTest extends TestCase
         $this->assertNull($entrega->refresh()->resultado);
     }
 
+    /** Al corregir la factura, el pedido pasa a la nueva: la fila vieja de una salida no se cobra. */
+    public function test_la_factura_que_el_pedido_web_dejo_no_se_registra_como_un_ccf(): void
+    {
+        $web = $this->pedido();
+        $salida = SalidaRuta::create(['ruta_id' => $this->zona->id, 'fecha_inicio' => '2026-11-16', 'estado' => EstadoSalidaRuta::EnCurso]);
+        $salida->participantes()->create(['rutas_personal_id' => $this->persona->id, 'rol' => RolEnSalida::Responsable]);
+        $entrega = app(EntregasCcf::class)->meterCcf($salida, $web->dte_id);
+        $nueva = Dte::withoutEvents(fn () => tap($web->dte->replicate()->fill(['numero_control' => 'DTE-01-M001P001-000000000000099']))->save());
+        $web->update(['dte_id' => $nueva->id]);
+
+        try {
+            app(EntregasCcf::class)->registrar($entrega, ['resultado' => 'entregado', 'forma_cobro' => 'efectivo', 'entregado_por_id' => $this->persona->id], $this->vendedor, OrigenRegistroEntrega::Oficina);
+            $this->fail('Se cobró la factura anterior de un pedido web ya pagado.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['entrega' => ['Ese pedido web no está por entregar.']], $e->errors());
+        }
+        $this->assertNull($entrega->refresh()->resultado);
+    }
+
     public function test_mas_pedidos_web_no_suman_consultas(): void
     {
         $this->pedido();

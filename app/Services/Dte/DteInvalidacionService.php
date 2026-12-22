@@ -9,6 +9,7 @@ use App\Exceptions\Dte\DteEvidenciaProtegidaException;
 use App\Exceptions\Dte\DteInvalidacionException;
 use App\Exceptions\Dte\DteNoSerializableException;
 use App\Models\Dte;
+use App\Models\PedidoWeb;
 use App\Services\Dte\Serializadores\SerializadorInvalidacionMh;
 use App\Services\Rutas\FacturarPedido;
 use App\Support\Dte\CandadoEndpointOficial;
@@ -505,11 +506,11 @@ class DteInvalidacionService
                 .'. El documento queda como estaba; revisalo en el portal de Hacienda y avisá a soporte antes de reintentar.', null, $dte, false);
         }
 
-        // Lo que llegó de la fábrica facturado en este CCF pasa al que lo reemplaza. Va fuera de
-        // la transacción de arriba: si esto fallara, la invalidación que Hacienda ya aceptó
-        // queda guardada igual.
+        // Lo que llegó de la fábrica facturado en este CCF, o el pedido web de esta factura, pasa
+        // al documento que lo reemplaza. Va fuera de la transacción de arriba: si esto fallara, la
+        // invalidación que Hacienda ya aceptó queda guardada igual.
         if ($aceptado && ! $tardia && filled($evento->codigoGeneracionReemplazo)) {
-            $this->pasarEnviosAlReemplazo($dte, (string) $evento->codigoGeneracionReemplazo);
+            $this->pasarPedidosAlReemplazo($dte, (string) $evento->codigoGeneracionReemplazo);
         }
 
         if ($tardia) {
@@ -596,16 +597,29 @@ class DteInvalidacionService
 
     /**
      * Los envíos de la fábrica facturados en el CCF invalidado pasan al documento que lo
-     * reemplaza ({@see FacturarPedido::pasarAlCcfQueCorrige()}). Un error acá se reporta y no
-     * tumba la invalidación ya guardada: el envío volvería a «Por facturar», a la vista.
+     * reemplaza ({@see FacturarPedido::pasarAlCcfQueCorrige()}), y el pedido web sin entregar
+     * pasa a la factura nueva: la venta sigue viva, así que tiene que seguir en «Por entregar» y
+     * con su fecha. El ya entregado no se mueve: su entrega y su «Deshacer» van por la factura
+     * con que se entregó. Un error acá se reporta y no tumba la invalidación ya guardada: el
+     * envío volvería a «Por facturar», a la vista.
      */
-    private function pasarEnviosAlReemplazo(Dte $invalidado, string $codigo): void
+    private function pasarPedidosAlReemplazo(Dte $invalidado, string $codigo): void
     {
         try {
             $reemplazo = Dte::query()->whereRaw('UPPER(codigo_generacion) = ?', [strtoupper(trim($codigo))])
                 ->whereKeyNot($invalidado->id)->first();
             if ($reemplazo !== null) {
                 DB::transaction(fn () => FacturarPedido::pasarAlCcfQueCorrige($invalidado, $reemplazo, 'reemplazo de la invalidación'));
+                DB::transaction(function () use ($invalidado, $reemplazo) {
+                    $web = PedidoWeb::where('dte_id', $invalidado->id)->whereNull('entregado_en')->lockForUpdate()->first();
+                    if ($web === null) {
+                        return;
+                    }
+                    $web->update(['dte_id' => $reemplazo->id]);
+                    activity('pedido_web')->performedOn($web)
+                        ->withProperties(['dte_id' => $reemplazo->id, 'dte_anterior' => $invalidado->id])
+                        ->log('el pedido web pasó a la factura que reemplaza a la invalidada');
+                });
             }
         } catch (Throwable $e) {
             report($e);
