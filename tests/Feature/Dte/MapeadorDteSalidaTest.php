@@ -154,6 +154,31 @@ class MapeadorDteSalidaTest extends TestCase
         return $dte->refresh();
     }
 
+    /** Un documento generado de cada tipo de {@see documentosConNrc}. */
+    private function documento(string $caso, array $emisor, array $datosCliente = []): Dte
+    {
+        $contribuyente = fn () => $this->clienteContribuyente($emisor, ['nombre' => 'Cliente de prueba', ...$datosCliente]);
+
+        return match ($caso) {
+            'ccf' => $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $contribuyente()),
+            'factura' => $this->generarBorrador(TipoDte::Factura, $emisor, $contribuyente()),
+            'fex' => $this->generarBorrador(TipoDte::FacturaExportacion, $emisor, Cliente::factory()->exportacion()->create([
+                'pais_id' => Pais::where('codigo', '!=', 'SV')->value('id'), ...$datosCliente,
+            ])),
+            'nc3', 'nc4' => $this->revertida($this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $contribuyente()), $caso === 'nc4' ? 4 : 3),
+        };
+    }
+
+    /** La nota de crédito de «Revertir CCF completo», generada en la versión pedida. */
+    private function revertida(Dte $ccf, int $version): Dte
+    {
+        $nc = $this->borradores->revertirCcfCompleto($this->aceptarCcf($ccf));
+        config(['dte.json.versiones.05' => $version]);
+        $this->generacion->generar($nc);
+
+        return $nc->refresh();
+    }
+
     /** El JSON oficial que quedó guardado al generar. */
     private function jsonDe(Dte $dte): array
     {
@@ -220,26 +245,9 @@ class MapeadorDteSalidaTest extends TestCase
     {
         Storage::fake((string) config('dte.storage.disk', 'local'));
         $emisor = $this->emisor(); // empresa con NRC «111111-1»
-        $contribuyente = fn () => $this->clienteContribuyente($emisor, ['nombre' => 'Cliente de prueba']); // «123456-7»
+        $dte = $this->documento($caso, $emisor); // cliente con NRC «123456-7»
 
-        $dte = match ($caso) {
-            'ccf' => $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $contribuyente()),
-            'factura' => $this->generarBorrador(TipoDte::Factura, $emisor, $contribuyente()),
-            'fex' => $this->generarBorrador(TipoDte::FacturaExportacion, $emisor, Cliente::factory()->exportacion()->create([
-                'pais_id' => Pais::where('codigo', '!=', 'SV')->value('id'),
-            ])),
-            'nc3', 'nc4' => (function () use ($emisor, $contribuyente, $caso) {
-                $ccf = $this->aceptarCcf($this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $contribuyente()));
-                $nc = $this->borradores->crearNotaCredito($ccf);
-                $this->borradores->acreditarLinea($nc, $ccf->lineas()->first(), cantidad: 4);
-                config(['dte.json.versiones.05' => $caso === 'nc4' ? 4 : 3]);
-                $this->generacion->generar($nc);
-
-                return $nc->refresh();
-            })(),
-        };
-
-        $json = json_decode((string) Storage::disk((string) config('dte.storage.disk', 'local'))->get($dte->json_generado_path), true);
+        $json = $this->jsonDe($dte);
 
         if (in_array($caso, ['nc3', 'nc4'], true)) {
             $this->assertSame($caso === 'nc4' ? 4 : 3, $json['identificacion']['version']);
@@ -393,6 +401,46 @@ class MapeadorDteSalidaTest extends TestCase
 
         $this->assertSame('2100-1111', $salida->receptor->telefono);
         $this->assertSame('cliente@x.sv', $salida->receptor->correo);
+    }
+
+    /** @return array<string, array{0: ?string, 1: ?string, 2: ?string}> */
+    public static function telefonos(): array
+    {
+        return [
+            'sala sin número, cliente completo' => ['s/n', '21001111', '21001111'],
+            'sala con siete, cliente completo' => ['2222222', '2100-1111', '2100-1111'],
+            'los dos cortos' => ['s/n', '2222222', null],
+            'sala vacía y cliente corto' => [null, '2222222', null],
+            'sala con ocho justos' => ['25009999', '2100-1111', '25009999'],
+            'sala corta y cliente sin teléfono' => ['2222222', null, null],
+        ];
+    }
+
+    /**
+     * El esquema pide de 8 a 30 caracteres o null en el teléfono del receptor. Uno más corto
+     * frenaba el documento: se usa el del cliente y, si tampoco llega, no se manda.
+     */
+    #[DataProvider('telefonos')]
+    public function test_un_telefono_de_menos_de_ocho_caracteres_no_viaja(?string $deLaSala, ?string $delCliente, ?string $esperado): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor();
+        $cliente = $this->clienteContribuyente($emisor, ['telefono' => $delCliente]);
+        $sala = ClienteSucursal::factory()->create(['cliente_id' => $cliente->id, 'telefono' => $deLaSala]);
+
+        $ccf = $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $cliente, ['cliente_sucursal_id' => $sala->id]);
+
+        $this->assertSame($esperado, $this->jsonDe($ccf)['receptor']['telefono']);
+    }
+
+    /** El teléfono puede ir null en todos los tipos, así que ninguno se traba por uno corto. */
+    #[DataProvider('documentosConNrc')]
+    public function test_un_telefono_corto_del_cliente_no_traba_ningun_tipo(string $caso): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor();
+
+        $this->assertNull($this->jsonDe($this->documento($caso, $emisor, ['telefono' => '2222222']))['receptor']['telefono']);
     }
 
     public function test_nota_credito_aplica_la_misma_regla_de_contacto_de_sala(): void
@@ -570,6 +618,43 @@ class MapeadorDteSalidaTest extends TestCase
         $this->assertSame('ordenCompra', $salida->apendice[0]->campo);
         $this->assertSame('Orden Selectos', $salida->apendice[0]->etiqueta);
         $this->assertSame('OC-9', $salida->apendice[0]->valor);
+    }
+
+    /**
+     * La nota de crédito exige una etiqueta de 3 letras o más y el CCF no: con «OC» el CCF
+     * salía y la nota se trababa semanas después.
+     */
+    public function test_etiqueta_de_orden_de_compra_de_menos_de_tres_letras_viaja_como_orden_de_compra(): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor();
+        $producto = $this->producto();
+
+        foreach (['OC' => 'Orden de compra', 'Orden' => 'Orden'] as $guardada => $esperada) {
+            foreach ([3, 4] as $version) {
+                $cliente = $this->clienteContribuyente($emisor, ['etiqueta_orden_compra' => $guardada]);
+                $ccf = $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $cliente, ['numero_orden_compra' => 'OC-9'], $producto);
+                $nc = $this->revertida($ccf, $version);
+
+                foreach ([$ccf, $nc] as $dte) {
+                    $this->assertSame([['campo' => 'ordenCompra', 'etiqueta' => $esperada, 'valor' => 'OC-9']], $this->jsonDe($dte)['apendice']);
+                }
+            }
+        }
+    }
+
+    /** El esquema admite 25 letras en el código del producto; el sistema, 50. */
+    public function test_codigo_de_producto_largo_viaja_recortado_y_en_el_sistema_sigue_completo(): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $emisor = $this->emisor();
+        $producto = $this->producto();
+        $producto->update(['codigo' => 'PIÑA-LECHE-CAJA-24X100G-EXPORTA']); // 31 letras
+
+        $ccf = $this->generarBorrador(TipoDte::CreditoFiscal, $emisor, $this->clienteContribuyente($emisor), producto: $producto);
+
+        $this->assertSame('PIÑA-LECHE-CAJA-24X100G-E', $this->jsonDe($ccf)['cuerpoDocumento'][0]['codigo']);
+        $this->assertSame('PIÑA-LECHE-CAJA-24X100G-EXPORTA', $ccf->lineas()->first()->codigo);
     }
 
     public function test_no_asigna_codigo_generacion_ni_numero_control_si_estan_vacios(): void

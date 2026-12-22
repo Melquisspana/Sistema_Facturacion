@@ -146,7 +146,10 @@ class MapeadorDteSalida
         // cliente. `filled()` descarta null y cadenas vacías/espacios, así que una
         // sala sin contacto no borra el del cliente. Sin sala (incl. exportación,
         // que nunca la tiene) el resultado es exactamente el contacto del cliente.
-        $telefono = filled($sala?->telefono) ? $sala->telefono : $cliente->telefono;
+        // El teléfono, además, tiene que medir 8 o más: con «s/n» o siete números el esquema
+        // frena el documento. Si ninguno de los dos llega va null, que admiten todos los tipos.
+        $telefono = collect([$sala?->telefono, $cliente->telefono])
+            ->first(fn (?string $telefono) => mb_strlen(trim((string) $telefono)) >= 8);
         $correo = filled($sala?->correo) ? $sala->correo : $cliente->correo;
 
         return new ReceptorDteData(
@@ -183,7 +186,8 @@ class MapeadorDteSalida
             precioUnitario: (string) $l->precio_unitario,     // snapshot
             totalLinea: (string) $l->total_linea,
             tipoItem: $l->tipo_producto !== null ? (int) $l->tipo_producto->value : null, // CAT-011 snapshot
-            codigo: $l->codigo,                                // snapshot
+            // Snapshot; el esquema admite 25 letras y el sistema guarda hasta 50.
+            codigo: $l->codigo !== null ? mb_substr($l->codigo, 0, 25) : null,
             codigoBarra: $l->codigo_barra,                     // snapshot
             unidadMedida: $l->unidad_codigo,                   // CAT-014 snapshot
             descuento: (string) $l->descuento_monto,
@@ -232,7 +236,12 @@ class MapeadorDteSalida
         $apendice = [];
 
         if (filled($dte->numero_orden_compra)) {
-            $etiqueta = $dte->cliente?->etiqueta_orden_compra ?: 'Orden de compra';
+            // La nota de crédito pide 3 letras o más y repite la etiqueta del CCF: con «OC» el
+            // CCF salía y la nota se trababa.
+            $etiqueta = (string) $dte->cliente?->etiqueta_orden_compra;
+            if (mb_strlen(trim($etiqueta)) < 3) {
+                $etiqueta = 'Orden de compra';
+            }
             $apendice[] = ApendiceDteData::ordenCompra($dte->numero_orden_compra, $etiqueta);
         }
 
