@@ -2,10 +2,12 @@
 
 namespace App\Services\Alertas\Detectores;
 
+use App\Enums\EstadoPedidoWeb;
 use App\Models\PedidoWeb;
 use App\Services\Alertas\Detector;
 use App\Services\Alertas\Hallazgo;
-use Illuminate\Support\Carbon;
+use App\Support\HoraNegocio;
+use Carbon\CarbonInterface;
 
 /**
  * Pedidos de la tienda web que no se facturaron solos (ADR 0011): no cumplieron un
@@ -40,22 +42,37 @@ class PedidosWebParaRevisar implements Detector
 
     public function revisar(): ?Hallazgo
     {
-        $pendientes = PedidoWeb::query()->requiereAtencion();
-        $n = (clone $pendientes)->count();
+        $pendientes = PedidoWeb::query()->requiereAtencion()->orderBy('id')
+            ->get(['id', 'codigo', 'estado', 'alerta', 'motivo_revision', 'pagado_en', 'updated_at']);
+        $n = $pendientes->count();
 
         if ($n === 0) {
             return null;
         }
 
-        $codigos = (clone $pendientes)->orderBy('id')->limit(self::NOMBRADOS)->pluck('codigo')->implode(', ');
+        $codigos = $pendientes->take(self::NOMBRADOS)->pluck('codigo')->implode(', ');
 
         return new Hallazgo(
             titulo: $n === 1 ? '1 pedido web requiere atención' : $n.' pedidos web requieren atención',
             detalle: 'Pedidos: '.$codigos.($n > self::NOMBRADOS ? ' y '.($n - self::NOMBRADOS).' más.' : '.'),
-            queHacer: 'Revisá el motivo y las alertas de cada uno, y si se pasó su fecha de entrega, en la lista de pedidos web.',
+            queHacer: 'En la lista de pedidos web, revisá el motivo y las alertas de cada uno. '
+                .'El que dice «Se pasó la fecha» ya pasó su fecha de entrega: hay que entregarlo.',
             conteo: $n,
-            desde: Carbon::parse($pendientes->min('updated_at')),
+            desde: $pendientes->map($this->desde(...))->min(),
             enlace: 'facturacion.pedidos-web.index',
         );
+    }
+
+    /**
+     * Desde cuándo pide atención. El facturado sin alerta ni motivo está solo por su fecha de
+     * entrega: desde que empezó el día siguiente al tope. Los demás, desde su último movimiento.
+     */
+    private function desde(PedidoWeb $pedido): ?CarbonInterface
+    {
+        if ($pedido->getAttribute('estado') === EstadoPedidoWeb::Facturado && blank($pedido->alerta) && $pedido->motivo_revision === null) {
+            return HoraNegocio::aLocal($pedido->pagado_en)->startOfDay()->addDays(PedidoWeb::DIAS_ENTREGA_RUTA + 1);
+        }
+
+        return $pedido->updated_at;
     }
 }

@@ -125,10 +125,35 @@ class PedidosWebParaRevisarTest extends TestCase
         $h = $detector->revisar();
         $this->assertSame(1, $h->conteo);
         $this->assertSame('Pedidos: LN-TEST-0000-0001.', $h->detalle);
-        $this->assertStringContainsString('fecha de entrega', $h->queHacer);
+        $this->assertSame('En la lista de pedidos web, revisá el motivo y las alertas de cada uno. '
+            .'El que dice «Se pasó la fecha» ya pasó su fecha de entrega: hay que entregarlo.', $h->queHacer);
         $this->assertStringNotContainsString('Secreto', $h->titulo.$h->detalle.$h->queHacer);
 
         $atrasado->update(['entregado_en' => now()]);
         $this->assertNull($detector->revisar(), 'Entregado, el aviso se cierra solo.');
+    }
+
+    /** El correo y el Inicio dicen desde cuándo está atrasado, no cuándo se movió por última vez. */
+    public function test_el_vencido_avisa_desde_el_dia_siguiente_a_su_fecha_tope(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-16 09:00', 'America/El_Salvador'));
+        $detector = app(PedidosWebParaRevisar::class);
+        $ruta = fn (int $n) => $this->pedido($n, EstadoPedidoWeb::Facturado, ['entrega_tipo' => 'ruta',
+            'pedido_sala_id' => PedidoSala::create(['origen' => 'web', 'fecha' => '2026-11-16', 'estado' => 'registrado'])->id]);
+        $ruta(1);
+        $this->travel(2)->days();
+        $ruta(2); // Pagado el 18/11: se atrasa dos días después que el primero.
+
+        // Tope el 26/11: está atrasado desde que empezó el 27, aunque se revise días después.
+        $this->travelTo(Carbon::parse('2026-11-30 15:20', 'America/El_Salvador'));
+        $h = $detector->revisar();
+        $this->assertSame(2, $h->conteo);
+        $this->assertSame('2026-11-27 00:00', $h->desde->format('Y-m-d H:i'));
+
+        // Con otro motivo además de la fecha, cuenta su último movimiento, como siempre.
+        $this->travelTo(Carbon::parse('2026-11-20 10:00', 'America/El_Salvador'));
+        $this->pedido(3, EstadoPedidoWeb::ParaRevisar);
+        $this->travelTo(Carbon::parse('2026-11-30 15:20', 'America/El_Salvador'));
+        $this->assertSame('2026-11-20 10:00', $detector->revisar()->desde->format('Y-m-d H:i'));
     }
 }
