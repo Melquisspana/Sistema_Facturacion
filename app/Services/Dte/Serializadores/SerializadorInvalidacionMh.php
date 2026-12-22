@@ -3,6 +3,7 @@
 namespace App\Services\Dte\Serializadores;
 
 use App\DataTransferObjects\Dte\Salida\EventoInvalidacionData;
+use App\Enums\TipoDte;
 use App\Exceptions\Dte\DteNoSerializableException;
 use App\Models\Dte;
 use App\Services\Dte\ValidadorReglasInvalidacion;
@@ -187,6 +188,13 @@ class SerializadorInvalidacionMh
             ? strtoupper(trim((string) $evento->codigoGeneracionReemplazo))
             : null;
 
+        // Receptor del DTE invalidado (tal como se identificó fiscalmente). El CCF y la nota de
+        // crédito siempre lo identifican por el NIT, lo diga o no la ficha del cliente.
+        $tipoDocumento = $fiscales !== null ? ($emitido['tipoDocumento'] ?? null) : ($r?->tipo_documento?->value);
+        $numDocumento = $fiscales !== null ? ($emitido['numDocumento'] ?? null) : ($r?->num_documento);
+        $esNitODui = in_array($tipoDocumento, ['36', '13'], true)
+            || in_array($dte->tipo_dte, [TipoDte::CreditoFiscal, TipoDte::NotaCredito], true);
+
         return [
             'tipoDte' => $dte->tipo_dte->value,
             'codigoGeneracion' => (string) $dte->codigo_generacion,
@@ -194,12 +202,10 @@ class SerializadorInvalidacionMh
             'numeroControl' => $dte->numero_control,
             'fecEmi' => $dte->fecha_emision?->format('Y-m-d') ?? '',
             'codigoGeneracionR' => $codigoGeneracionR,
-            // Receptor del DTE invalidado (tal como se identificó fiscalmente).
-            'tipoDocumento' => $fiscales !== null ? ($emitido['tipoDocumento'] ?? null) : ($r?->tipo_documento?->value),
-            // Solo dígitos, como siempre: una FE vieja pudo transmitir el NIT con guiones.
-            'numDocumento' => $fiscales !== null
-                ? (isset($emitido['numDocumento']) ? $this->soloDigitos($emitido['numDocumento']) : null)
-                : ($r !== null ? $this->soloDigitos($r->num_documento) : null),
+            'tipoDocumento' => $tipoDocumento,
+            // NIT y DUI solo con dígitos (una FE vieja pudo transmitir el NIT con guiones);
+            // pasaporte, carnet y otros van igual que en el documento emitido.
+            'numDocumento' => $numDocumento !== null && $esNitODui ? $this->soloDigitos($numDocumento) : $numDocumento,
             'nombre' => $fiscales !== null ? ($emitido['nombre'] ?? null) : ($r?->nombre),
             'telefono' => $fiscales !== null ? ($emitido['telefono'] ?? null) : ($r?->telefono),
             'correo' => $fiscales !== null ? ($emitido['correo'] ?? null) : ($r?->correo),

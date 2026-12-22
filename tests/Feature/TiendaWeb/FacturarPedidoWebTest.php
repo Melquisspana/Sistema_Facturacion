@@ -407,6 +407,22 @@ class FacturarPedidoWebTest extends TestCase
         $this->assertSame(EstadoDte::Aceptado, $dte->refresh()->estado);
     }
 
+    /** Con más de 25 letras la factura no se generaba y el pedido quedaba «facturando» sin motivo. */
+    public function test_un_producto_con_codigo_de_treinta_letras_se_factura(): void
+    {
+        $this->haciendaSimulada();
+        $this->producto->update(['codigo' => 'DULCE-INVENTADO-CAJA-24X100-EX']);
+        $pedido = $this->pedido();
+
+        $this->assertSame(1, $this->pasada()['facturados']);
+
+        $this->assertSame(EstadoPedidoWeb::Facturado, $pedido->refresh()->estado);
+        $dte = Dte::findOrFail($pedido->dte_id);
+        $json = json_decode(Storage::disk('local')->get($dte->json_generado_path), true);
+        $this->assertSame('DULCE-INVENTADO-CAJA-24X1', $json['cuerpoDocumento'][0]['codigo']);
+        $this->assertSame('DULCE-INVENTADO-CAJA-24X100-EX', $dte->lineas()->sole()->codigo);
+    }
+
     // ---------- 4. rechazo ----------
 
     public function test_rechazo_de_hacienda_deja_el_pedido_para_revisar_con_el_motivo(): void
@@ -423,9 +439,7 @@ class FacturarPedidoWebTest extends TestCase
 
         $pedido->refresh();
         $this->assertSame(EstadoPedidoWeb::ParaRevisar, $pedido->estado);
-        $this->assertStringContainsString('Motivo inventado de rechazo', $pedido->motivo_revision);
-        $this->assertStringContainsString('Observación inventada dos', $pedido->motivo_revision);
-        $this->assertStringNotContainsString("\n", $pedido->motivo_revision);
+        $this->assertSame('Hacienda rechazó la factura: Motivo inventado de rechazo — Observación inventada uno; Observación inventada dos', $pedido->motivo_revision);
         $this->assertSame(EstadoDte::Rechazado, Dte::findOrFail($pedido->dte_id)->estado);
         $this->assertCount(1, $this->envios(), 'Un rechazo no se retransmite.');
         $this->assertSame(0, DteEnvio::count());

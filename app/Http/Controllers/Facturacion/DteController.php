@@ -1190,7 +1190,7 @@ class DteController extends Controller
         } catch (DteJsonInvalidoException $e) {
             return redirect()
                 ->route('facturacion.show', $dte)
-                ->with('error', 'El JSON no pasó la validación contra el schema oficial (no se guardó nada): '
+                ->with('error', 'No se guardó nada porque Hacienda rechazaría el documento: '
                     .implode(' | ', array_slice($e->errores, 0, 8)));
         } catch (DteJsonException $e) {
             return redirect()

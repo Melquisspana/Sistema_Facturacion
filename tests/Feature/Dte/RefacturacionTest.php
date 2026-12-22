@@ -444,6 +444,25 @@ class RefacturacionTest extends TestCase
         $this->refacturar($x, ['ccf_nuevo' => (string) $invalidado->id])->assertSessionHasErrors('ccf_nuevo');
     }
 
+    /** Una copia o una nota hechas a mano no quedan ligadas a la refacturación: se vuelve al CCF viejo. */
+    public function test_rechazados_el_ccf_nuevo_y_la_nota_mandan_a_refacturar_otra_vez_desde_el_viejo(): void
+    {
+        $x = $this->ccfDelMesPasado();
+        $this->refacturar($x)->assertSessionHasNoErrors();
+
+        foreach ($this->parDe($x) as $documento) {
+            app(DteGeneracionService::class)->generar($documento);
+            Dte::whereKey($documento->id)->update(['estado' => EstadoDte::Rechazado->value, 'respuesta_mh' => json_encode(['descripcionMsg' => 'Rechazo de prueba'])]);
+
+            $this->actingAs($this->usuario())->get(route('facturacion.show', $documento))->assertOk()
+                ->assertSee('Rechazo de prueba')
+                ->assertSee('Corregí lo que haga falta y volvé a tocar «Refacturar» en la ficha del CCF viejo.')
+                ->assertSee('<a href="'.route('facturacion.show', $x).'" class="underline font-semibold">', false)
+                ->assertDontSee('usá «Duplicar»')
+                ->assertDontSee('hacé el documento de nuevo');
+        }
+    }
+
     public function test_el_ccf_nuevo_de_otra_refacturacion_no_se_puede_usar_otra_vez(): void
     {
         // Dos CCF viejos del mismo cliente, sala, OC y total; Y ya refacturó al segundo.

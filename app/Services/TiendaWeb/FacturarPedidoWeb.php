@@ -334,13 +334,7 @@ class FacturarPedidoWeb
     /** El motivo de Hacienda en una línea, para la oficina. */
     private function motivoRechazo(Dte $dte): string
     {
-        $respuesta = is_array($dte->respuesta_mh) ? $dte->respuesta_mh : [];
-        $partes = array_filter([
-            trim((string) ($respuesta['descripcionMsg'] ?? '')),
-            collect($respuesta['observaciones'] ?? [])->filter(fn ($o) => is_string($o) && trim($o) !== '')->implode('; '),
-        ]);
-
-        return Str::limit(Str::squish('Hacienda rechazó la factura: '.($partes !== [] ? implode(' — ', $partes) : 'sin motivo informado.')), 1000);
+        return Str::limit(Str::squish('Hacienda rechazó la factura: '.$dte->motivoRechazo()), 1000);
     }
 
     private function enviarCorreo(PedidoWeb $pedido): void

@@ -3,7 +3,9 @@
 namespace App\Services\Dte;
 
 use App\Enums\TipoDte;
+use App\Support\Dte\ErrorEsquemaMh;
 use Opis\JsonSchema\Errors\ErrorFormatter;
+use Opis\JsonSchema\Errors\ValidationError;
 use Opis\JsonSchema\Helper;
 
 /**
@@ -148,11 +150,14 @@ class DteSchemaValidator
             return [];
         }
 
+        // Lo que alguien escribió en una pantalla sale en español y con dónde se corrige; lo
+        // demás, con su lugar en el JSON y el texto de la librería.
         $errores = [];
         $formateador = new ErrorFormatter;
-        foreach ($formateador->formatKeyed($resultado->error()) as $puntero => $mensajes) {
-            foreach ((array) $mensajes as $mensaje) {
-                $errores[] = ($puntero !== '' ? $puntero : '/').': '.$mensaje;
+        $traducir = fn (ValidationError $error): array => [ErrorEsquemaMh::enEspanol($error), $formateador->formatErrorMessage($error)];
+        foreach ($formateador->formatKeyed($resultado->error(), $traducir) as $puntero => $mensajes) {
+            foreach ($mensajes as [$enEspanol, $original]) {
+                $errores[] = $enEspanol ?? ($puntero !== '' ? $puntero : '/').': '.$original;
             }
         }
 

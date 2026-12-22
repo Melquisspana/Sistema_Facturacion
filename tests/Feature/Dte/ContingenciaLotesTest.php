@@ -267,6 +267,26 @@ class ContingenciaLotesTest extends TestCase
         Http::assertNothingSent();
     }
 
+    /** La bandeja mostraba solo las observaciones: con el motivo en la descripción no se veía nada. */
+    public function test_la_bandeja_muestra_el_motivo_del_rechazo_venga_donde_venga(): void
+    {
+        $porMostrar = [
+            ['descripcionMsg' => 'Motivo inventado en la descripción'],
+            ['observaciones' => ['Observación inventada uno', ['campo' => 'receptor.nrc']]],
+            [],
+        ];
+        $rechazados = array_map(fn (array $respuesta) => ['codigoGeneracion' => $this->documento()->codigo_generacion] + $respuesta, $porMostrar);
+        $this->service()->enviar($this->evento);
+        $this->simular(['procesados' => [], 'rechazados' => $rechazados]);
+        $this->service()->consultar(LoteDte::sole());
+        $this->assertSame(3, Dte::where('estado', EstadoDte::Rechazado->value)->count());
+
+        $this->get(route('facturacion.contingencia.pendientes'))->assertOk()
+            ->assertSee('Motivo de Hacienda: Motivo inventado en la descripción')
+            ->assertSee('Motivo de Hacienda: Observación inventada uno; {"campo":"receptor.nrc"}')
+            ->assertSee('Motivo de Hacienda: sin motivo informado.');
+    }
+
     public function test_bandeja_sin_tabla_no_falla(): void
     {
         $real = Schema::getFacadeRoot();

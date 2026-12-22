@@ -14,6 +14,7 @@ use App\Enums\TipoDte;
 use App\Exceptions\Dte\DteNoMapeableException;
 use App\Models\Dte;
 use App\Models\DteLinea;
+use App\Support\Dte\DocumentoIdentidadMh;
 use App\Support\Dte\NrcMh;
 use App\Support\Dte\NumeroALetras;
 
@@ -93,8 +94,8 @@ class MapeadorDteSalida
         $emp = $est?->empresa;
 
         return new EmisorDteData(
-            nit: (string) ($emp?->nit ?? ''),
-            // Solo dígitos, como lo exige el MH, aunque la empresa lo tenga con guion.
+            // NIT y NRC solo con dígitos, como los exige el MH, aunque la empresa los tenga con guion.
+            nit: (string) DocumentoIdentidadMh::normalizarNumero('36', $emp?->nit),
             nrc: (string) NrcMh::normalizar($emp?->nrc),
             nombre: (string) ($emp?->razon_social ?? ''),
             codigoEstablecimiento: (string) ($est?->codigo ?? ''),
@@ -113,6 +114,31 @@ class MapeadorDteSalida
             tipoRegimen: $dte->tipo_regimen,
             regimen: $dte->regimen,
         );
+    }
+
+    /**
+     * La dirección del receptor que viaja: la de la sala de entrega o, sin sala, la del cliente.
+     * El cliente que solo llenó «Complemento de dirección» manda ese texto. Va recortado a lo
+     * que admite el esquema: antes salía con «—» y un texto largo no puede empezar a frenar el
+     * documento. Pública porque el borrador y el PDF tienen que mostrar esta misma.
+     */
+    public static function direccionReceptor(Dte $dte): ?string
+    {
+        $complemento = $dte->clienteSucursal ? null : $dte->cliente?->complemento_direccion;
+        $direccion = ($dte->clienteSucursal ?? $dte->cliente)?->direccion;
+
+        return blank($direccion) && filled($complemento) ? mb_substr($complemento, 0, 200) : $direccion;
+    }
+
+    /**
+     * El teléfono del receptor que viaja: el de la sala o, si no llega a 8 caracteres, el del
+     * cliente. Con «s/n» o siete números el esquema frena el documento, así que si ninguno
+     * llega va null, que admiten todos los tipos. Pública por lo mismo que la dirección.
+     */
+    public static function telefonoReceptor(Dte $dte): ?string
+    {
+        return collect([$dte->clienteSucursal?->telefono, $dte->cliente?->telefono])
+            ->first(fn (?string $telefono) => mb_strlen(trim((string) $telefono)) >= 8);
     }
 
     private function receptor(Dte $dte): ?ReceptorDteData
@@ -138,7 +164,7 @@ class MapeadorDteSalida
         // cliente. `filled()` descarta null y cadenas vacías/espacios, así que una
         // sala sin contacto no borra el del cliente. Sin sala (incl. exportación,
         // que nunca la tiene) el resultado es exactamente el contacto del cliente.
-        $telefono = filled($sala?->telefono) ? $sala->telefono : $cliente->telefono;
+        // El teléfono, además, tiene que medir 8 o más: ver telefonoReceptor().
         $correo = filled($sala?->correo) ? $sala->correo : $cliente->correo;
 
         return new ReceptorDteData(
@@ -155,8 +181,8 @@ class MapeadorDteSalida
             departamento: $ubicacion->departamento?->codigo,
             municipio: $ubicacion->municipio?->codigo,
             distrito: $ubicacion->distrito?->codigo,
-            direccion: $ubicacion->direccion,
-            telefono: $telefono,
+            direccion: self::direccionReceptor($dte),
+            telefono: self::telefonoReceptor($dte),
             correo: $correo,
             tipoPersona: $cliente->tipo_persona?->value,
             sucursalNombre: $sala?->nombre,
@@ -175,7 +201,8 @@ class MapeadorDteSalida
             precioUnitario: (string) $l->precio_unitario,     // snapshot
             totalLinea: (string) $l->total_linea,
             tipoItem: $l->tipo_producto !== null ? (int) $l->tipo_producto->value : null, // CAT-011 snapshot
-            codigo: $l->codigo,                                // snapshot
+            // Snapshot; el esquema admite 25 letras y el sistema guarda hasta 50.
+            codigo: $l->codigo !== null ? mb_substr($l->codigo, 0, 25) : null,
             codigoBarra: $l->codigo_barra,                     // snapshot
             unidadMedida: $l->unidad_codigo,                   // CAT-014 snapshot
             descuento: (string) $l->descuento_monto,
@@ -224,7 +251,12 @@ class MapeadorDteSalida
         $apendice = [];
 
         if (filled($dte->numero_orden_compra)) {
-            $etiqueta = $dte->cliente?->etiqueta_orden_compra ?: 'Orden de compra';
+            // La nota de crédito pide 3 letras o más y repite la etiqueta del CCF: con «OC» el
+            // CCF salía y la nota se trababa.
+            $etiqueta = (string) $dte->cliente?->etiqueta_orden_compra;
+            if (mb_strlen(trim($etiqueta)) < 3) {
+                $etiqueta = 'Orden de compra';
+            }
             $apendice[] = ApendiceDteData::ordenCompra($dte->numero_orden_compra, $etiqueta);
         }
 

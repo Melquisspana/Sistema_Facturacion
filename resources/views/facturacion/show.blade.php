@@ -79,7 +79,7 @@
                 $aceptadoMock = \Illuminate\Support\Str::startsWith((string) $dte->sello_recepcion, 'MOCK');
                 [$stTxt, $stColor, $stSub] = match (true) {
                     $dte->estado === \App\Enums\EstadoDte::Invalidado => ['Invalidado', 'rose', 'Documento anulado/invalidado internamente.'],
-                    $dte->estado === \App\Enums\EstadoDte::Rechazado  => ['Rechazado por Hacienda', 'rose', 'Revisá el motivo en la respuesta del MH.'],
+                    $dte->estado === \App\Enums\EstadoDte::Rechazado  => ['Rechazado por Hacienda', 'rose', 'El motivo está acá abajo.'],
                     $dte->estado === \App\Enums\EstadoDte::Aceptado && $aceptadoMock => ['Aceptado simulado (MOCK)', 'amber', 'Aceptación simulada en modo prueba: no es válida ante Hacienda.'],
                     $dte->estado === \App\Enums\EstadoDte::Aceptado   => ['Aceptado por Hacienda', 'green', $correoEnviado ? 'Correo enviado al cliente.' : 'Pendiente de enviar el correo al cliente.'],
                     $dte->estado === \App\Enums\EstadoDte::Firmado    => ['Firmado (pendiente de transmitir)', 'indigo', 'Firmado localmente; falta transmitir a Hacienda.'],
@@ -109,6 +109,39 @@
                     @endif
                 </div>
             </div>
+
+            {{-- Rechazado: el motivo de Hacienda y qué hacer, siempre a la vista. Antes salía una sola
+                 vez, en el aviso al emitir. Sin role="alert": al emitir ya lo lee ese aviso. --}}
+            @if ($dte->estado === \App\Enums\EstadoDte::Rechazado)
+                <div class="bg-white shadow sm:rounded-lg p-4 space-y-3">
+                    <div class="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                        <p class="break-words"><strong>Motivo de Hacienda:</strong> {{ $dte->motivoRechazo() }}</p>
+                        {{-- Qué hacer: solo a quien puede hacer documentos. Las copias son las hechas
+                             mientras figuraba rechazado: si ya hay una, no se pide otra. --}}
+                        @if (! $dte->estaArchivado() && auth()->user()?->can('create', \App\Models\Dte::class))
+                            <p class="mt-1">
+                                {{-- La misma condición que «Volver a consultar en Hacienda», en Pendientes de envío. --}}
+                                @if ($dte->loteDte?->estado === 'procesado' && filled($dte->loteDte->codigo_lote))
+                                    Primero volvé a consultarlo en Hacienda, en «Pendientes de envío»: puede tenerlo aceptado.
+                                @endif
+                                @if (in_array($refacturacion['rol'] ?? null, ['refactura', 'anula'], true))
+                                    Corregí lo que haga falta y volvé a tocar «Refacturar» en la ficha del CCF viejo.
+                                @elseif ($copiasDelAceptado->isNotEmpty())
+                                    Ya se duplicó: seguí desde
+                                    @foreach ($copiasDelAceptado as $copia)<a href="{{ $copia->esEditable() ? route('facturacion.edit', $copia) : route('facturacion.show', $copia) }}" class="underline font-semibold">{{ $copia->tituloDocumento() }}</a> ({{ $copia->estado->label() }}){{ $loop->last ? '.' : ', ' }}@endforeach
+                                    No dupliques este otra vez: la misma venta quedaría facturada dos veces.
+                                @elseif ($dte->tipo_dte === \App\Enums\TipoDte::CreditoFiscal)
+                                    Revisá el motivo, corregí lo que haga falta y usá «Duplicar», en «Acciones del documento», para emitirlo de nuevo.
+                                    Si el dato es de un producto, en la copia quitá esa línea y volvé a agregarla.
+                                @else
+                                    Revisá el motivo, corregí lo que haga falta y hacé el documento de nuevo: el rechazado no se puede volver a enviar.
+                                @endif
+                            </p>
+                        @endif
+                    </div>
+                    @include('facturacion.partials.respuesta-mh', ['dte' => $dte])
+                </div>
+            @endif
 
             @include('facturacion.partials.datos-documento', ['dte' => $dte])
 
@@ -212,31 +245,7 @@
                         <div class="sm:col-span-2"><dt class="text-gray-500">Código de generación</dt><dd class="font-mono break-all">{{ $dte->codigo_generacion ?? '—' }}</dd></div>
                     </dl>
 
-                    @if ($dte->respuesta_mh)
-                        @php $r = $dte->respuesta_mh; @endphp
-                        <details class="mt-4 group">
-                            <summary class="cursor-pointer text-sm font-medium text-indigo-600 hover:text-indigo-800">Ver respuesta MH</summary>
-                            <dl class="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                                <div><dt class="text-gray-500">Estado MH</dt><dd>{{ $r['estado'] ?? '—' }}</dd></div>
-                                <div><dt class="text-gray-500">Código</dt><dd class="font-mono">{{ $r['codigoMsg'] ?? '—' }}</dd></div>
-                                <div class="md:col-span-2"><dt class="text-gray-500">Descripción</dt><dd>{{ $r['descripcionMsg'] ?? '—' }}</dd></div>
-                                @if (! empty($r['clasificaMsg']))
-                                    <div><dt class="text-gray-500">Clasificación</dt><dd>{{ $r['clasificaMsg'] }}</dd></div>
-                                @endif
-                            </dl>
-                            @if (! empty($r['observaciones']))
-                                <div class="mt-3 text-sm">
-                                    <dt class="text-gray-500">Observaciones</dt>
-                                    <ul class="list-disc ml-5 text-gray-700">
-                                        @foreach ($r['observaciones'] as $o)<li>{{ $o }}</li>@endforeach
-                                    </ul>
-                                </div>
-                            @endif
-                            @if ($dte->respuesta_mh_path)
-                                <p class="mt-3 text-xs text-gray-400 font-mono break-all">Respuesta guardada: {{ $dte->respuesta_mh_path }}</p>
-                            @endif
-                        </details>
-                    @endif
+                    <div class="mt-4">@include('facturacion.partials.respuesta-mh', ['dte' => $dte])</div>
                 </div>
             @endif
 

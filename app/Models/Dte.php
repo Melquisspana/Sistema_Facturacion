@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Arr;
 
 /**
  * Documento Tributario Electrónico (en esta fase: borrador).
@@ -292,6 +293,44 @@ class Dte extends Model
             && $sello !== ''
             && ! str_starts_with(strtoupper($sello), 'MOCK')
             && $this->fecha_procesamiento_mh !== null;
+    }
+
+    /**
+     * La respuesta guardada de Hacienda, siempre como texto, para mostrarla. Una observación
+     * que no vino como texto (el MH puede mandar objetos) sale tal cual, en JSON: ni rompe la
+     * pantalla ni se pierde.
+     *
+     * @return array{estado: string, codigoMsg: string, descripcionMsg: string, clasificaMsg: string, observaciones: list<string>}
+     */
+    public function respuestaMhEnTexto(): array
+    {
+        $texto = fn (mixed $valor): string => trim(is_array($valor)
+            ? (string) json_encode($valor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            : (string) $valor);
+        $dato = fn (string $clave): string => $texto(data_get($this->respuesta_mh, $clave));
+
+        return [
+            'estado' => $dato('estado'),
+            'codigoMsg' => $dato('codigoMsg'),
+            'descripcionMsg' => $dato('descripcionMsg'),
+            'clasificaMsg' => $dato('clasificaMsg'),
+            'observaciones' => collect(Arr::wrap(data_get($this->respuesta_mh, 'observaciones')))
+                ->map($texto)->filter(fn (string $observacion) => $observacion !== '')->values()->all(),
+        ];
+    }
+
+    /**
+     * Por qué rechazó Hacienda el documento, en una línea: la descripción y las observaciones.
+     * El único texto del motivo: lo muestran la ficha, «Pendientes de envío» y el pedido web.
+     */
+    public function motivoRechazo(): string
+    {
+        $respuesta = $this->respuestaMhEnTexto();
+        // «Sin mensaje.» no lo dice Hacienda: es el relleno de DteTransmisionService cuando no manda descripción.
+        $descripcion = $respuesta['descripcionMsg'] === 'Sin mensaje.' ? '' : $respuesta['descripcionMsg'];
+        $partes = array_filter([$descripcion, implode('; ', $respuesta['observaciones'])]);
+
+        return $partes !== [] ? implode(' — ', $partes) : 'sin motivo informado.';
     }
 
     /** ¿Ya tiene numeración global visible del sistema? (solo producción generada). */

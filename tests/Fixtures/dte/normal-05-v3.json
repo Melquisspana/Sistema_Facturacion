@@ -1,0 +1,114 @@
+{
+    "identificacion": {
+        "version": 3,
+        "ambiente": "00",
+        "tipoDte": "05",
+        "numeroControl": "DTE-05-M001P001-000000000000041",
+        "codigoGeneracion": "A0000000-0000-4000-8000-000000000001",
+        "tipoModelo": 1,
+        "tipoOperacion": 1,
+        "tipoContingencia": null,
+        "motivoContin": null,
+        "fecEmi": "2026-12-15",
+        "horEmi": "10:30:00",
+        "tipoMoneda": "USD"
+    },
+    "documentoRelacionado": [
+        {
+            "tipoDocumento": "03",
+            "tipoGeneracion": 2,
+            "numeroDocumento": "A0000000-0000-4000-8000-000000000003",
+            "fechaEmision": "2026-12-15"
+        }
+    ],
+    "emisor": {
+        "nit": "06140000000000",
+        "nrc": "1234567",
+        "nombre": "Dulces La Negrita",
+        "codActividad": "10730",
+        "descActividad": "Fabricación de cacao, chocolates y productos de confitería",
+        "nombreComercial": null,
+        "tipoEstablecimiento": "02",
+        "direccion": {
+            "departamento": "01",
+            "municipio": "13",
+            "complemento": "Km 30 Carretera a Zacatecoluca"
+        },
+        "telefono": "2200-0000",
+        "correo": "facturacion@example.com"
+    },
+    "receptor": {
+        "nit": "06140101011011",
+        "nrc": "1234567",
+        "nombre": "Cliente de prueba, S.A. de C.V.",
+        "codActividad": "10730",
+        "descActividad": "Fabricación de cacao, chocolates y productos de confitería",
+        "nombreComercial": "Sala de prueba Norte",
+        "direccion": {
+            "departamento": "01",
+            "municipio": "13",
+            "complemento": "Kilómetro 5 de prueba"
+        },
+        "telefono": "2500-9999",
+        "correo": "sala@example.com"
+    },
+    "ventaTercero": null,
+    "cuerpoDocumento": [
+        {
+            "numItem": 1,
+            "tipoItem": 1,
+            "numeroDocumento": "A0000000-0000-4000-8000-000000000003",
+            "cantidad": 4,
+            "codigo": "DUL-1",
+            "codTributo": null,
+            "uniMedida": 59,
+            "descripcion": "Producto de prueba",
+            "precioUni": 10,
+            "montoDescu": 0,
+            "ventaNoSuj": 0,
+            "ventaExenta": 0,
+            "ventaGravada": 40,
+            "tributos": [
+                "20"
+            ]
+        }
+    ],
+    "resumen": {
+        "totalNoSuj": 0,
+        "totalExenta": 0,
+        "totalGravada": 40,
+        "subTotalVentas": 40,
+        "descuNoSuj": 0,
+        "descuExenta": 0,
+        "descuGravada": 0,
+        "totalDescu": 0,
+        "tributos": [
+            {
+                "codigo": "20",
+                "descripcion": "Impuesto al Valor Agregado 13%",
+                "valor": 5.2
+            }
+        ],
+        "subTotal": 40,
+        "ivaPerci1": 0,
+        "ivaRete1": 0,
+        "reteRenta": 0,
+        "montoTotalOperacion": 45.2,
+        "totalLetras": "CUARENTA Y CINCO 20/100 DÓLARES",
+        "condicionOperacion": 1
+    },
+    "extension": {
+        "nombEntrega": null,
+        "docuEntrega": null,
+        "nombRecibe": null,
+        "docuRecibe": null,
+        "observaciones": null
+    },
+    "apendice": [
+        {
+            "campo": "ordenCompra",
+            "etiqueta": "Orden",
+            "valor": "OC-000123"
+        }
+    ]
+}

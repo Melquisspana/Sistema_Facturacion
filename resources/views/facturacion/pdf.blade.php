@@ -112,8 +112,9 @@
     $cliDocumento = $cli?->num_documento;
     $cliNrc = $cli?->nrc;
     $cliActividad = $cli?->actividadEconomica?->nombre;
-    $cliDireccion = $cli?->direccion;
-    $cliComplemento = $cli?->complemento_direccion;
+    // Sin sala, la dirección que viaja: el cliente que solo llenó el complemento manda ese texto.
+    $cliDireccion = $suc ? $cli?->direccion : \App\Services\Dte\MapeadorDteSalida::direccionReceptor($dte);
+    $cliComplemento = filled($cli?->direccion) ? $cli?->complemento_direccion : null;
     $salaNombre = $suc?->nombre;
     $salaDireccion = $suc?->direccion;
     if (($datosFiscalesEmision ?? null) !== null) {

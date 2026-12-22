@@ -118,7 +118,11 @@
                             @if (!$final && $dte->loteDte?->haciendaYaLoTenia())
                                 <p>{{ \App\Services\Dte\LoteDteService::MENSAJE_YA_LO_TENIA }}</p>
                             @endif
-                            @foreach (($dte->respuesta_mh['observaciones'] ?? []) as $observacion)<p>{{ is_string($observacion) ? $observacion : json_encode($observacion) }}</p>@endforeach
+                            @if ($dte->estado === \App\Enums\EstadoDte::Rechazado)
+                                <p>Motivo de Hacienda: {{ $dte->motivoRechazo() }}</p>
+                            @else
+                                @foreach ($dte->respuestaMhEnTexto()['observaciones'] as $observacion)<p>{{ $observacion }}</p>@endforeach
+                            @endif
                         </td>
                         <td class="p-3">{{ $recibido ? '72 h (lote)' : '24 h (evento)' }}
                             @if ($eventos->requiereInformeTecnico($dte->contingencia))

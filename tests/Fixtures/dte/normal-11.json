@@ -1,0 +1,110 @@
+{
+    "identificacion": {
+        "version": 3,
+        "ambiente": "00",
+        "tipoDte": "11",
+        "numeroControl": "DTE-11-M001P001-000000000000041",
+        "codigoGeneracion": "A0000000-0000-4000-8000-000000000001",
+        "tipoModelo": 1,
+        "tipoOperacion": 1,
+        "tipoContingencia": null,
+        "motivoContin": null,
+        "fecEmi": "2026-12-15",
+        "horEmi": "10:30:00",
+        "tipoMoneda": "USD"
+    },
+    "documentoRelacionado": null,
+    "emisor": {
+        "nit": "06140000000000",
+        "nrc": "1234567",
+        "nombre": "Dulces La Negrita",
+        "codActividad": "10730",
+        "descActividad": "Fabricación de cacao, chocolates y productos de confitería",
+        "nombreComercial": null,
+        "direccion": {
+            "departamento": "01",
+            "municipio": "13",
+            "distrito": "03",
+            "complemento": "Km 30 Carretera a Zacatecoluca"
+        },
+        "telefono": "2200-0000",
+        "correo": "facturacion@example.com",
+        "codEstable": "M001",
+        "codPuntoVenta": "P001",
+        "tipoItemExpor": 1,
+        "recintoFiscal": "01",
+        "tipoRegimen": "EX-1",
+        "regimen": "1000.000"
+    },
+    "receptor": {
+        "nombre": "Cliente del exterior de prueba",
+        "tipoDocumento": "03",
+        "numDocumento": "P-123456",
+        "descActividad": "Fabricación de cacao, chocolates y productos de confitería",
+        "nombreComercial": "Exterior de prueba",
+        "codPais": "GT",
+        "nombrePais": "Guatemala",
+        "complemento": "Avenida de prueba 2",
+        "tipoPersona": 2,
+        "telefono": "+502 2200-3333",
+        "correo": "exterior@example.com"
+    },
+    "otrosDocumentos": null,
+    "ventaTercero": null,
+    "compraTercero": null,
+    "cuerpoDocumento": [
+        {
+            "numItem": 1,
+            "tipoItem": 1,
+            "numeroDocumento": null,
+            "cantidad": 10,
+            "codigo": "DUL-1",
+            "codTributo": null,
+            "uniMedida": 59,
+            "descripcion": "Producto de prueba",
+            "precioUni": 10,
+            "montoDescu": 0,
+            "ventaGravada": 100,
+            "tributos": [
+                "C3"
+            ],
+            "noGravado": 0
+        }
+    ],
+    "resumen": {
+        "totalGravada": 100,
+        "descuGravada": 0,
+        "porcentajeDescuento": 0,
+        "totalDescu": 0,
+        "seguro": 2,
+        "flete": 5,
+        "tributos": [
+            {
+                "codigo": "C3",
+                "descripcion": "Impuesto al Valor Agregado (exportaciones) 0%",
+                "valor": 0
+            }
+        ],
+        "montoTotalOperacion": 107,
+        "totalNoGravado": 0,
+        "totalNoOnerosas": 0,
+        "totalPagar": 107,
+        "totalLetras": "CIENTO SIETE 00/100 DÓLARES",
+        "saldoFavor": 0,
+        "condicionOperacion": 1,
+        "pagos": [
+            {
+                "codigo": "01",
+                "montoPago": 107,
+                "referencia": null,
+                "plazo": null,
+                "periodo": null
+            }
+        ],
+        "codIncoterms": "09",
+        "descIncoterms": "FOB-Libre a bordo",
+        "numPagoElectronico": null,
+        "observaciones": null
+    },
+    "apendice": null
+}

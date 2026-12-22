@@ -96,7 +96,7 @@ Fuera de este issue: la ventana de la fecha de emisión respecto de la transmisi
 
 | N.º | Campo | Regla | Tipos | Estado |
 |---|---|---|---|---|
-| 18-22 | nit, nrc, nombre | Obligatorios; NIT de 9 o 14 dígitos sin guiones; NRC sin guiones ni ceros a la izquierda | todos | Cubierta: `ValidacionPreJsonService::validarEmisor()`, `CoherenciaConfiguracionFiscal`; `ValidacionPreJsonTest`, `CoherenciaConfiguracionFiscalTest`. Esquema (patrones). |
+| 18-22 | nit, nrc, nombre | Obligatorios; NIT de 9 o 14 dígitos sin guiones; NRC sin guiones ni ceros a la izquierda | todos | Cubierta: `ValidacionPreJsonService::validarEmisor()`, `CoherenciaConfiguracionFiscal`; `ValidacionPreJsonTest`, `CoherenciaConfiguracionFiscalTest`. Los guiones los quita `MapeadorDteSalida::emisor()` (el esquema local no trae ese patrón); `MapeadorDteSalidaTest`. |
 | 23-24 | codActividad, descActividad | CAT-019; descripción del código | todos | Cubierta: `descActividad()`; `SincronizadorActividadesEconomicasTest`. |
 | 26-28 | departamento, municipio, distrito | CAT-012/013/008 coherentes entre sí | todos | Cubierta: `CoherenciaUbicacion` en `ValidacionPreJsonService`; `ValidacionPreJsonTest`. |
 | 29-31 | complemento, teléfono, correo | Obligatorios; teléfono de 8 a 30 caracteres | todos | Esquema. |

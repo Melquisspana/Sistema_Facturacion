@@ -20,6 +20,8 @@ use App\Support\Dte\DocumentoIdentidadMh;
 use App\Support\HoraNegocio;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class SerializadorInvalidacionMhTest extends TestCase
@@ -129,6 +131,59 @@ class SerializadorInvalidacionMhTest extends TestCase
         $this->assertSame('06140000000901', $evento['emisor']['nit']);
         $this->assertSame('M001', $evento['emisor']['codEstableMH']);
         $this->assertSame('P001', $evento['emisor']['codPuntoVentaMH']);
+    }
+
+    /** @return array<string, array{0: TipoDte, 1: array<string, string>, 2: string}> */
+    public static function receptoresEmitidos(): array
+    {
+        return [
+            'exportación con número tributario de letra' => [TipoDte::FacturaExportacion, ['tipoDocumento' => '37', 'numDocumento' => '1234567-K'], '1234567-K'],
+            'exportación con pasaporte sin números' => [TipoDte::FacturaExportacion, ['tipoDocumento' => '03', 'numDocumento' => 'ABCDEF'], 'ABCDEF'],
+            'factura con carnet de residente' => [TipoDte::Factura, ['tipoDocumento' => '02', 'numDocumento' => 'R-00123'], 'R-00123'],
+            'factura vieja con el NIT con guiones' => [TipoDte::Factura, ['tipoDocumento' => '36', 'numDocumento' => '0614-555555-101-5'], '06145555551015'],
+            'factura vieja con el DUI con guion' => [TipoDte::Factura, ['tipoDocumento' => '13', 'numDocumento' => '01234567-8'], '012345678'],
+            'crédito fiscal, que emite solo el NIT' => [TipoDte::CreditoFiscal, ['nit' => '0614-555555-101-5'], '06145555551015'],
+            'nota de crédito v4' => [TipoDte::NotaCredito, ['tipoDocumento' => '36', 'numDocumento' => '06145555551015'], '06145555551015'],
+        ];
+    }
+
+    /**
+     * El número del receptor va igual que en el documento que se invalida. Los signos se quitan
+     * solo del NIT y del DUI: a un pasaporte le cambiaban el número, y si no tenía dígitos el
+     * evento no se podía armar.
+     *
+     * @param  array<string, string>  $receptor
+     */
+    #[DataProvider('receptoresEmitidos')]
+    public function test_el_numero_del_receptor_solo_pierde_los_signos_si_es_nit_o_dui(TipoDte $tipo, array $receptor, string $esperado): void
+    {
+        Storage::fake('local');
+        $dte = $this->ncAceptada();
+        $dte->tipo_dte = $tipo;
+        $dte->json_generado_path = 'dte/json/emitido.json';
+        Storage::disk('local')->put($dte->json_generado_path, json_encode([
+            'emisor' => ['nit' => '06140000000901'],
+            'receptor' => $receptor + ['nombre' => 'Cliente de prueba', 'telefono' => null, 'correo' => null],
+        ]));
+
+        $evento = app(SerializadorInvalidacionMh::class)->serializar($dte, $this->evento());
+
+        $this->assertSame($esperado, $evento['documento']['numDocumento']);
+        $res = app(DteSchemaValidator::class)->validarInvalidacion($evento);
+        $this->assertTrue($res['valido'], 'Errores: '.implode(' | ', $res['errores']));
+    }
+
+    /** Sin el JSON emitido a mano se usa el del cliente, con la misma regla; el CCF y la nota siempre como NIT. */
+    public function test_sin_el_json_emitido_el_numero_sale_del_cliente_con_la_misma_regla(): void
+    {
+        $dte = $this->ncAceptada();
+        $dte->cliente->fill(['tipo_documento' => '37', 'num_documento' => '1234567-K']);
+        $numero = fn () => app(SerializadorInvalidacionMh::class)->serializar($dte, $this->evento())['documento']['numDocumento'];
+
+        $this->assertSame('1234567', $numero(), 'La nota de crédito identifica al receptor por el NIT.');
+
+        $dte->tipo_dte = TipoDte::FacturaExportacion;
+        $this->assertSame('1234567-K', $numero());
     }
 
     /** Normativa 2.0, Anexo V, campos 24-27 (p.124-125). Issue #54. */

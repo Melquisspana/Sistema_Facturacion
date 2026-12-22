@@ -6157,6 +6157,12 @@ parameters:
 			path: app/Services/Dte/CopiaDeAceptadoTardio.php
 
 		-
+			message: '#^Strict comparison using \!\=\= between string and App\\Enums\\EstadoDte\:\:Rechazado will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Services/Dte/CopiaDeAceptadoTardio.php
+
+		-
 			message: '#^Strict comparison using \!\=\= between string and App\\Enums\\TipoDte\:\:CreditoFiscal will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
 			count: 1
@@ -7567,6 +7573,12 @@ parameters:
 			path: app/Services/Dte/MapeadorDteSalida.php
 
 		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$complemento_direccion\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Dte/MapeadorDteSalida.php
+
+		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$correo\.$#'
 			identifier: property.notFound
 			count: 2
@@ -8061,6 +8073,12 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$tipo_documento\.$#'
 			identifier: property.notFound
+			count: 1
+			path: app/Services/Dte/Serializadores/SerializadorInvalidacionMh.php
+
+		-
+			message: '#^Call to function in_array\(\) with arguments string, array\{App\\Enums\\TipoDte\:\:CreditoFiscal, App\\Enums\\TipoDte\:\:NotaCredito\} and true will always evaluate to false\.$#'
+			identifier: function.impossibleType
 			count: 1
 			path: app/Services/Dte/Serializadores/SerializadorInvalidacionMh.php
 
