@@ -1,0 +1,107 @@
+{
+    "identificacion": {
+        "version": 2,
+        "ambiente": "00",
+        "tipoDte": "01",
+        "numeroControl": "DTE-01-M001P001-000000000000041",
+        "codigoGeneracion": "A0000000-0000-4000-8000-000000000001",
+        "tipoModelo": 1,
+        "tipoOperacion": 1,
+        "tipoContingencia": null,
+        "motivoContin": null,
+        "fecEmi": "2026-12-15",
+        "horEmi": "10:30:00",
+        "tipoMoneda": "USD"
+    },
+    "documentoRelacionado": null,
+    "emisor": {
+        "nit": "06140000000000",
+        "nrc": "1234567",
+        "nombre": "Dulces La Negrita",
+        "codActividad": "10730",
+        "descActividad": "Fabricación de cacao, chocolates y productos de confitería",
+        "nombreComercial": null,
+        "direccion": {
+            "departamento": "01",
+            "municipio": "13",
+            "distrito": "03",
+            "complemento": "Km 30 Carretera a Zacatecoluca"
+        },
+        "telefono": "2200-0000",
+        "correo": "facturacion@example.com",
+        "codEstable": "M001",
+        "codPuntoVenta": "P001"
+    },
+    "receptor": {
+        "tipoDocumento": "36",
+        "numDocumento": "06140101011011",
+        "nrc": "1234567",
+        "nombre": "Cliente de prueba, S.A. de C.V.",
+        "codActividad": "10730",
+        "descActividad": "Fabricación de cacao, chocolates y productos de confitería",
+        "direccion": {
+            "departamento": "01",
+            "municipio": "13",
+            "distrito": "03",
+            "complemento": "Calle de prueba 1"
+        },
+        "telefono": "2100-1111",
+        "correo": "cliente@example.com"
+    },
+    "otrosDocumentos": null,
+    "ventaTercero": null,
+    "cuerpoDocumento": [
+        {
+            "numItem": 1,
+            "tipoItem": 1,
+            "numeroDocumento": null,
+            "cantidad": 10,
+            "codigo": "DUL-1",
+            "codTributo": null,
+            "uniMedida": 59,
+            "descripcion": "Producto de prueba",
+            "precioUni": 10,
+            "montoDescu": 0,
+            "ventaNoSuj": 0,
+            "ventaExenta": 0,
+            "ventaGravada": 100,
+            "tributos": null,
+            "psv": 0,
+            "noGravado": 0,
+            "ivaItem": 11.5
+        }
+    ],
+    "resumen": {
+        "totalNoSuj": 0,
+        "totalExenta": 0,
+        "totalGravada": 100,
+        "subTotalVentas": 100,
+        "descuNoSuj": 0,
+        "descuExenta": 0,
+        "descuGravada": 0,
+        "porcentajeDescuento": 0,
+        "totalDescu": 0,
+        "tributos": null,
+        "subTotal": 100,
+        "ivaRete": 0,
+        "montoTotalOperacion": 100,
+        "totalNoGravado": 0,
+        "totalPagar": 100,
+        "totalLetras": "CIEN 00/100 DÓLARES",
+        "totalIva": 11.5,
+        "saldoFavor": 0,
+        "condicionOperacion": 1,
+        "pagos": [
+            {
+                "codigo": "01",
+                "montoPago": 100,
+                "referencia": null,
+                "plazo": null,
+                "periodo": null
+            }
+        ],
+        "numPagoElectronico": null,
+        "observaciones": null
+    },
+    "apendice": null
+}
