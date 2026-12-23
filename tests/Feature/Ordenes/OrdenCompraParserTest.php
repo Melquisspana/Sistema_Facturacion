@@ -117,6 +117,40 @@ class OrdenCompraParserTest extends TestCase
         $this->assertSame('26110932001726', $parser->desdeTexto(self::texto('26110932001726'))['numero']);
     }
 
+    public function test_lee_numeros_de_11_y_12_digitos_en_los_dos_formatos(): void
+    {
+        $parser = new OrdenCompraParser;
+
+        foreach (['26110932001', '261109320017'] as $numero) {
+            $this->assertSame($numero, $parser->desdeTexto(self::texto($numero))['numero']);
+        }
+        foreach (['26110917008', '261109170081'] as $numero) {
+            $datos = $parser->desdeTexto(self::textoEdi(numero: $numero));
+            $this->assertSame($numero, $datos['numero']);
+            $this->assertSame('leida', $datos['estado']);
+            $this->assertCount(10, $datos['lineas']);
+        }
+        // Con 10 o con 16 dígitos sigue «sin leer».
+        foreach (['2611091700', '2611091700813612'] as $numero) {
+            $this->assertNull($parser->desdeTexto(self::textoEdi(numero: $numero))['numero'], $numero);
+        }
+    }
+
+    public function test_un_codigo_de_barras_de_12_digitos_no_es_el_numero_de_orden(): void
+    {
+        $parser = new OrdenCompraParser;
+
+        // Un código de 12 que empieza como una orden de la sala, pero sin los dos ceros.
+        $this->assertNull($parser->desdeTexto(self::textoEdi(numero: '261109175012'))['numero']);
+        // Tampoco si la hoja no trae la fecha con que comparar.
+        $sinFecha = str_replace("FECHA:\n", '', self::textoEdi(numero: '261109175012'));
+        $this->assertNull($parser->desdeTexto($sinFecha)['fecha_creacion']);
+        $this->assertNull($parser->desdeTexto($sinFecha)['numero']);
+        // Con el código después del pie, sigue mandando el número verdadero.
+        $conCodigo = self::textoEdi(numero: '261109170081')."261109175012\n";
+        $this->assertSame('261109170081', $parser->desdeTexto($conCodigo)['numero']);
+    }
+
     public function test_el_total_impreso_manda_sobre_la_suma(): void
     {
         $datos = (new OrdenCompraParser)->desdeTexto(self::texto('261109320017265')."\nTotal: 1,025.88\n");

@@ -177,7 +177,7 @@ class PedidosSalaTest extends TestCase
             ->assertDontSee('Número de orden de compra');
         $this->get(route('rutas.sacar-pedido.create', $this->salaOc))->assertOk()
             ->assertSee('Número de orden de compra')
-            ->assertSeeText('Si ya la tenés, son de 13 a 15 números.')
+            ->assertSeeText('Si ya la tenés, son de 11 a 15 números.')
             ->assertDontSeeText('14 dígitos');
     }
 
@@ -360,11 +360,11 @@ class PedidosSalaTest extends TestCase
         $this->assertSame([], PedidoSala::sole()->avisosOrdenCompra());
         PedidoSala::query()->delete();
 
-        $this->sacar(['numero_orden_compra' => ' 261109360073 '], $this->salaOc)->assertSessionHasNoErrors()
-            ->assertSessionHas('status', fn ($m) => str_contains($m, 'tiene 12 dígitos y deben ser de 13 a 15'));
+        $this->sacar(['numero_orden_compra' => ' 2611093600 '], $this->salaOc)->assertSessionHasNoErrors()
+            ->assertSessionHas('status', fn ($m) => str_contains($m, 'tiene 10 dígitos y deben ser de 11 a 15'));
         $pedido = PedidoSala::sole();
-        $this->assertSame('261109360073', $pedido->numero_orden_compra);
-        $this->get(route('rutas.sacar-pedido.index'))->assertSee('tiene 12 dígitos y deben ser de 13 a 15');
+        $this->assertSame('2611093600', $pedido->numero_orden_compra);
+        $this->get(route('rutas.sacar-pedido.index'))->assertSee('tiene 10 dígitos y deben ser de 11 a 15');
 
         $this->put(route('rutas.sacar-pedido.update', $pedido), [
             'cantidades' => [$this->galleta->id => '12'], 'numero_orden_compra' => '26080936007318',
@@ -383,10 +383,10 @@ class PedidosSalaTest extends TestCase
 
         $this->actingAs($this->oficina);
         $this->get(route('rutas.pedidos.show', $pedido))->assertOk()->assertSee('Todavía sin OC')->assertSee('Agregar la OC')
-            ->assertSeeText('De 13 a 15 números, del portal EDI.')->assertDontSeeText('14 dígitos');
-        $this->patch(route('rutas.pedidos.orden-compra', $pedido), ['numero_orden_compra' => '261109360073'])
+            ->assertSeeText('De 11 a 15 números, del portal EDI.')->assertDontSeeText('14 dígitos');
+        $this->patch(route('rutas.pedidos.orden-compra', $pedido), ['numero_orden_compra' => '2611093600'])
             ->assertRedirect(route('rutas.pedidos.show', $pedido))
-            ->assertSessionHas('status', fn ($m) => str_starts_with($m, 'Orden de compra guardada.') && str_contains($m, '12 dígitos'));
+            ->assertSessionHas('status', fn ($m) => str_starts_with($m, 'Orden de compra guardada.') && str_contains($m, '10 dígitos'));
         $this->patch(route('rutas.pedidos.orden-compra', $pedido), ['numero_orden_compra' => '26110936007318'])
             ->assertSessionHas('status', 'Orden de compra guardada.');
         $this->assertSame('26110936007318', $pedido->refresh()->numero_orden_compra);

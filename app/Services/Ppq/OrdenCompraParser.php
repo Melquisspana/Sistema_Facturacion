@@ -17,7 +17,7 @@ use Smalot\PdfParser\Parser;
  * expresiones tolerantes. Lo que no se encuentra queda en null; si falta el NÚMERO, la
  * orden vuelve como `sin_leer` para revisarla a mano. Nunca se descarta.
  *
- * Forma del número: AAMM + sala de 4 dígitos (empieza con 0) + correlativo, de 13 a 15
+ * Forma del número: AAMM + sala de 4 dígitos (empieza con 0) + correlativo, de 11 a 15
  * dígitos en total (ver ReglaOrdenCompra).
  *
  * El PDF real del EDI sale de smalot sin etiquetas junto a los datos y con la tabla POR
@@ -33,7 +33,7 @@ class OrdenCompraParser
      * Versión del lector. Cambiarla cuando el lector aprenda algo nuevo: así
      * `ordenes:sincronizar` vuelve a intentar, una vez, las órdenes «sin leer».
      */
-    public const VERSION = '2026-11-08';
+    public const VERSION = '2026-12-21';
 
     /** Separador entre columnas de una línea: espacios, tabuladores o barras. */
     private const SEP = '[\h|]+';
@@ -135,10 +135,10 @@ class OrdenCompraParser
 
     /**
      * «Orden de Compra # 261109320017265». El encabezado de la página también dice
-     * «Orden de Compra # 4», por eso se exigen de 13 a 15 dígitos.
+     * «Orden de Compra # 4», por eso se exigen de 11 a 15 dígitos.
      *
      * Sin la etiqueta pegada al número, el del EDI real va solo en su línea al pie: se
-     * toma la ÚLTIMA línea que sea solo un número de 13 a 15 dígitos con la forma de la
+     * toma la ÚLTIMA línea que sea solo un número de 11 a 15 dígitos con la forma de la
      * orden. Si tampoco, un número suelto con la sala de «Entrega en» en su lugar.
      *
      * Todos, también el de la etiqueta, pasan por los mismos controles: la forma de la
@@ -169,9 +169,9 @@ class OrdenCompraParser
     }
 
     /**
-     * Sala de 4 dígitos que empieza con 0 (y es la del encabezado, si se leyó) y AAMM
-     * válido. Con la fecha del encabezado, además, el AAMM a no más de un mes de ella,
-     * con la misma regla que avisa al emitir el CCF (ReglaOrdenCompra::problemasForma).
+     * Sala de 4 dígitos que empieza con 0 (y es la del encabezado, si se leyó) y la misma
+     * forma que avisa al emitir el CCF (ReglaOrdenCompra::problemasForma): con la fecha del
+     * encabezado, el AAMM a no más de un mes de ella; sin fecha, un AAMM válido.
      */
     private function tieneFormaDeOrden(string $candidato, ?string $sala, ?string $fecha): bool
     {
@@ -180,13 +180,15 @@ class OrdenCompraParser
             return false;
         }
 
-        if ($fecha !== null) {
-            return ReglaOrdenCompra::problemasForma($candidato, Carbon::parse($fecha)) === [];
+        $mes = (int) substr($candidato, 2, 2);
+        if ($mes < 1 || $mes > 12) {
+            return false;
         }
 
-        $mes = (int) substr($candidato, 2, 2);
-
-        return $mes >= 1 && $mes <= 12;
+        // Sin fecha con que comparar, el número se compara con su propio AAMM.
+        return ReglaOrdenCompra::problemasForma($candidato, $fecha !== null
+            ? Carbon::parse($fecha)
+            : Carbon::createFromDate(2000 + (int) substr($candidato, 0, 2), $mes, 1)) === [];
     }
 
     /**
