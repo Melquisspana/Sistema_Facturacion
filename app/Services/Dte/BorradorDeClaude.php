@@ -547,9 +547,9 @@ class BorradorDeClaude
     }
 
     /**
-     * Lo que no cuadra entre el borrador y las órdenes que llegaron por correo: el monto de esa
+     * Lo que no cuadra entre el borrador y las órdenes que se leyeron del correo: el monto de esa
      * orden o, si no está, que la sala tenga otra sin facturar. Solo avisa: lo dictado puede
-     * estar bien y ser la orden la que cambió o todavía no llegó.
+     * estar bien y ser la orden la que cambió, la que todavía no llegó o la que no se pudo leer.
      */
     private function avisoDeLaOrden(Dte $dte, Cliente $cliente, ?ClienteSucursal $sala): ?string
     {
@@ -570,7 +570,7 @@ class BorradorDeClaude
         }
         ['numero' => $numero, 'detalle' => $detalle] = $pendientes->first();
 
-        return 'Ojo: la orden '.$dte->numero_orden_compra.' no está entre las que llegaron por correo. De esta sala está sin facturar la '.$numero
+        return 'Ojo: la orden '.$dte->numero_orden_compra.' no está entre las que se pudieron leer del correo. De esta sala está sin facturar la '.$numero
             .($detalle === '' ? '' : ' ('.Str::lcfirst($detalle).')').($pendientes->count() === 1 ? '' : ' y '.($pendientes->count() - 1).' más').'. Si está mal dictada, eliminá este borrador en la lista de Facturación y volvé a pedirlo.';
     }
 

@@ -605,11 +605,11 @@ class BorradorDeClaudeTest extends TestCase
 
     // --- La orden de compra y el emisor ---
 
-    private function ordenDelCorreo(string $numero, ClienteSucursal $sala, ?string $total = '22.90', string $creada = '2026-12-19'): OrdenCompraRecibida
+    private function ordenDelCorreo(string $numero, ClienteSucursal $sala, ?string $total = '22.90', string $creada = '2026-12-19', bool $leida = true): OrdenCompraRecibida
     {
         return OrdenCompraRecibida::create([
-            'numero' => $numero, 'sala_codigo' => $sala->codigo, 'cliente_sucursal_id' => $sala->id, 'fecha_creacion' => $creada, 'total' => $total,
-            'pdf_path' => 'ppq/ordenes-compra/'.$numero.'.pdf', 'pdf_hash' => hash('sha256', $numero), 'gmail_message_id' => 'm-'.$numero, 'estado' => OrdenCompraRecibida::LEIDA,
+            'numero' => $leida ? $numero : null, 'sala_codigo' => $sala->codigo, 'cliente_sucursal_id' => $sala->id, 'fecha_creacion' => $creada, 'total' => $total,
+            'pdf_path' => 'ppq/ordenes-compra/'.$numero.'.pdf', 'pdf_hash' => hash('sha256', $numero), 'gmail_message_id' => 'm-'.$numero, 'estado' => $leida ? OrdenCompraRecibida::LEIDA : OrdenCompraRecibida::SIN_LEER,
         ]);
     }
 
@@ -708,11 +708,19 @@ class BorradorDeClaudeTest extends TestCase
         // Dos números cambiados de lugar: nombra la que se le parece, aunque no sea la más nueva.
         $respuesta = $this->dejar(['orden_compra' => '26120960001762']);
         $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
-        $this->assertStringContainsString('Ojo: la orden 26120960001762 no está entre las que llegaron por correo. De esta sala está sin facturar la 26120960001726 (creada 18/12/2026 · $22.90) y 1 más. Si está mal dictada, eliminá este borrador en la lista de Facturación y volvé a pedirlo.', $respuesta['texto']);
+        $this->assertStringContainsString('Ojo: la orden 26120960001762 no está entre las que se pudieron leer del correo. De esta sala está sin facturar la 26120960001726 (creada 18/12/2026 · $22.90) y 1 más. Si está mal dictada, eliminá este borrador en la lista de Facturación y volvé a pedirlo.', $respuesta['texto']);
         Dte::sole()->delete();
 
         // Si ninguna se le parece más que otra, la más nueva.
         $this->assertStringContainsString('está sin facturar la 26120960005480 (creada 19/12/2026) y 1 más.', $this->dejar(['orden_compra' => 'PEDIDO-9'])['texto']);
+    }
+
+    public function test_la_que_llego_por_correo_y_quedo_sin_leer_no_se_da_por_no_llegada(): void
+    {
+        $this->ordenDelCorreo('26120960001726', $this->sala, null, leida: false);
+        $this->ordenDelCorreo('26120960001500', $this->sala);
+
+        $this->assertStringContainsString('Ojo: la orden 26120960001726 no está entre las que se pudieron leer del correo.', $this->dejar(['orden_compra' => '26120960001726'])['texto']);
     }
 
     public function test_la_del_correo_que_ya_se_facturo_con_un_cero_menos_no_se_da_por_sin_facturar(): void
