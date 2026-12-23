@@ -715,6 +715,14 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertStringContainsString('está sin facturar la 26120960005480 (creada 19/12/2026) y 1 más.', $this->dejar(['orden_compra' => 'PEDIDO-9'])['texto']);
     }
 
+    public function test_con_un_cero_de_menos_nombra_la_misma_orden_y_no_otra_igual_de_parecida(): void
+    {
+        $this->ordenDelCorreo('26120960000990', $this->sala, creada: '2026-12-18');
+        $this->ordenDelCorreo('26120960001990', $this->sala);
+
+        $this->assertStringContainsString('está sin facturar la 26120960000990 (creada 18/12/2026 · $22.90) y 1 más.', $this->dejar(['orden_compra' => '2612096000990'])['texto']);
+    }
+
     public function test_la_que_llego_por_correo_y_quedo_sin_leer_no_se_da_por_no_llegada(): void
     {
         $this->ordenDelCorreo('26120960001726', $this->sala, null, leida: false);

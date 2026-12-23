@@ -562,9 +562,10 @@ class BorradorDeClaude
                     .', los dos sin IVA y antes del descuento. Revisá los productos, las cantidades y los precios.';
         }
 
-        // Vienen de la más nueva a la más vieja: la que más se parece y, si empatan, la más nueva.
+        // La misma con un cero de más o de menos; si no, la que más se parece y, si empatan, la más nueva.
         $pendientes = $this->delCorreoSinFacturar($cliente, $sala, $dte)
-            ->sortBy(fn (array $o) => levenshtein(self::ordenLimpia($dte->numero_orden_compra), $o['numero']));
+            ->sortBy(fn (array $o) => self::mismaOrden($dte->numero_orden_compra, $o['numero']) ? 0
+                : levenshtein(self::ordenLimpia($dte->numero_orden_compra), $o['numero']));
         if ($pendientes->isEmpty()) {
             return null;
         }
