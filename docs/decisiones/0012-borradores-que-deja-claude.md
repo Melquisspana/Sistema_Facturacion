@@ -25,10 +25,11 @@ Un programa que lee correos y PDF se puede equivocar o lo pueden engañar. Por e
   3. hay un CCF rechazado de esa sala, sin archivar y sin una copia hecha con «Duplicar»: se duplica o, si ya se volvió a facturar de otra forma, se archiva;
   4. la sala tiene mercadería de la fábrica sin facturar: va por «Llegó de pedidos».
 
-  No hay campo para decir «hacelo igual»: lo podría llenar Claude solo al reintentar. Esos casos van por la pantalla. Si la sala tiene un pedido que la fábrica todavía no mandó, o ese día ya salió otro CCF, no frena: lo avisa en la respuesta, porque puede ser otra venta.
+  No hay campo para decir «hacelo igual»: lo podría llenar Claude solo al reintentar. Esos casos van por la pantalla. Si la sala tiene un pedido que la fábrica todavía no mandó, ese día ya salió otro CCF o hay otro borrador con los mismos productos y cantidades y otra orden, no frena: lo avisa en la respuesta, porque puede ser otra venta.
 - **La orden contra la del correo.** Con el borrador ya hecho, la respuesta avisa, sin frenar:
   - si esa orden llegó por correo y su total no es el **subtotal** del CCF. Los dos son la suma de los renglones, sin IVA y antes del descuento; el total a pagar no sirve para comparar. Se perdona medio centavo por renglón, por el redondeo, y siempre menos que media unidad del producto más barato;
   - si no está entre las que se pudieron leer del correo y la sala tiene otras sin facturar: nombra la que más se le parece. Si la sala no tiene ninguna, no dice nada.
+- **Los avisos llegan a quien emite.** Quedan en la bitácora con el borrador: los muestran la ficha y el editor mientras sea borrador, y vuelven a salir si se repite el pedido.
 - **El mismo pedido no se duplica.** El servidor calcula una huella (cliente, sala, orden y productos con cantidad) y, en las 24 horas siguientes, devuelve el mismo documento o, si Hacienda lo rechazó y se duplicó, la copia que vale. Si ese borrador se eliminó, se puede volver a pedir.
 - **Tope.** Hasta 5 borradores de Claude sin emitir a la vez, 10 pedidos por minuto y 60 por día.
 - **Sin usuario inventado.** `created_by` queda vacío, como en la 0011. Quién lo dejó, qué se le pidió, los productos y el total van en la bitácora con el nombre `claude`, escritos en la misma transacción que el borrador.

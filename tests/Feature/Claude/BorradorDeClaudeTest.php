@@ -237,6 +237,50 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertSame('Revisalo y emitilo vos.', end($renglones));
     }
 
+    public function test_avisa_si_ya_hay_otro_borrador_de_la_misma_sala_con_lo_mismo(): void
+    {
+        // Dictó mal la orden y pidió la buena antes de eliminar el primero: son dos de una venta.
+        $this->dejar(['orden_compra' => '26120960001786']);
+        $texto = $this->dejar(['orden_compra' => '26120960001726'])['texto'];
+
+        $this->assertSame(2, Dte::count());
+        $this->assertStringContainsString("Ojo: ya hay otro borrador para esta sala con los mismos productos y cantidades, con la orden 26120960001786. Si es la misma venta, hay que eliminar el que sobra en la lista de Facturación y no emitir los dos.\n", $texto);
+    }
+
+    public function test_si_la_respuesta_se_perdio_el_mismo_pedido_trae_otra_vez_los_avisos(): void
+    {
+        $this->ordenDelCorreo('26120960001726', $this->sala, '37.65');
+        $avisos = fn (): array => array_values(preg_grep('/^Ojo: /', explode("\n", $this->dejar(['orden_compra' => '26120960001726'])['texto'])));
+
+        $primera = $avisos();
+        $this->assertCount(1, $primera);
+        $this->assertSame($primera, $avisos());
+
+        // Ya emitido, no hay nada que revisar.
+        $this->poner(Dte::sole(), EstadoDte::Aceptado);
+        $this->assertSame([], $avisos());
+    }
+
+    public function test_si_ese_otro_borrador_es_de_la_oficina_dice_que_se_pregunte(): void
+    {
+        $this->dejar(['orden_compra' => '26120960001786']);
+        Activity::query()->delete();
+
+        $this->assertStringContainsString('y no emitir los dos. No lo dejó Claude: preguntá en la oficina antes de eliminarlo.', $this->dejar(['orden_compra' => '26120960001726'])['texto']);
+    }
+
+    public function test_otro_borrador_con_otra_cantidad_otra_sala_o_ya_emitido_no_avisa(): void
+    {
+        $norte = $this->salaDePrueba(['nombre' => 'Norte', 'codigo' => '0961']);
+        $this->dejar(['sala' => 'norte', 'orden_compra' => '26120961000001']);
+        $this->dejar(['orden_compra' => '26120960001786', 'productos' => [['producto' => 'coco', 'cantidad' => 12]]]);
+        $this->poner(Dte::where('cliente_sucursal_id', $norte->id)->sole(), EstadoDte::Borrador);
+        $this->assertStringNotContainsString('otro borrador', $this->dejar(['orden_compra' => '26120960001726'])['texto']);
+
+        $this->poner(Dte::where('numero_orden_compra', '26120960001726')->sole(), EstadoDte::Aceptado);
+        $this->assertStringNotContainsString('otro borrador', $this->dejar(['orden_compra' => '26120960001800'])['texto']);
+    }
+
     public function test_un_nombre_con_salto_de_linea_no_parte_su_renglon(): void
     {
         $this->cliente->update(['nombre' => "Súper\nEjemplo"]);
@@ -634,7 +678,7 @@ class BorradorDeClaudeTest extends TestCase
         $this->ordenDelCorreo('26120960001726', $this->sala);
         $respuesta = $this->dejar();
         $this->assertPregunta($respuesta, 'orden_compra', '¿Qué orden de compra lleva?', ['26120960001726']);
-        $this->assertSame('26120960001726 · Creada 19/12/2026 · $22.90', $respuesta['preguntas'][0]['opciones'][0]['texto']);
+        $this->assertSame('26120960001726 · Creada 19/12/2026 · $22.90 sin IVA', $respuesta['preguntas'][0]['opciones'][0]['texto']);
 
         $this->assertSame('hecho', $this->dejar(['orden_compra' => '26120960001726'])['estado']);
         $this->assertSame('26120960001726', Dte::sole()->numero_orden_compra);
@@ -720,7 +764,7 @@ class BorradorDeClaudeTest extends TestCase
         // Dos números cambiados de lugar: nombra la que se le parece, aunque no sea la más nueva.
         $respuesta = $this->dejar(['orden_compra' => '26120960001762']);
         $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
-        $this->assertStringContainsString('Ojo: la orden 26120960001762 no está entre las que se pudieron leer del correo. De esta sala está sin facturar la 26120960001726 (creada 18/12/2026 · $22.90) y 1 más. Si está mal dictada, eliminá este borrador en la lista de Facturación y volvé a pedirlo.', $respuesta['texto']);
+        $this->assertStringContainsString('Ojo: la orden 26120960001762 no está entre las que se pudieron leer del correo. De esta sala está sin facturar la 26120960001726 (creada 18/12/2026 · $22.90 sin IVA) y 1 más. Si está mal dictada, hay que eliminar este borrador en la lista de Facturación y hacerlo de nuevo.', $respuesta['texto']);
         Dte::sole()->delete();
 
         // Si ninguna se le parece más que otra, la más nueva.
@@ -732,7 +776,7 @@ class BorradorDeClaudeTest extends TestCase
         $this->ordenDelCorreo('26120960000990', $this->sala, creada: '2026-12-18');
         $this->ordenDelCorreo('26120960001990', $this->sala);
 
-        $this->assertStringContainsString('está sin facturar la 26120960000990 (creada 18/12/2026 · $22.90) y 1 más.', $this->dejar(['orden_compra' => '2612096000990'])['texto']);
+        $this->assertStringContainsString('está sin facturar la 26120960000990 (creada 18/12/2026 · $22.90 sin IVA) y 1 más.', $this->dejar(['orden_compra' => '2612096000990'])['texto']);
     }
 
     public function test_la_que_llego_por_correo_y_quedo_sin_leer_no_se_da_por_no_llegada(): void
@@ -1054,7 +1098,7 @@ class BorradorDeClaudeTest extends TestCase
         $otro = $this->ccf('26120104000990', null, EstadoDte::Aceptado, ['numero_control' => 'DTE-03-M001P001-000000000000777']);
 
         $this->assertFrena($this->dejar(['orden_compra' => '2612010400990']), 'orden_compra',
-            'La orden 2612010400990 ya está en el CCF 777, escrita «26120104000990». Revisalo antes de facturarla otra vez.', $this->ficha($otro), 1);
+            'La orden 2612010400990 ya está en el CCF 777, escrita «26120104000990». Si es otra entrega, lleva su propia orden: volvé a pedirlo con el número que viene en ella.', $this->ficha($otro), 1);
 
         // La orden de un borrador no se cambia con «Editar»: si la mala es la de ahí, se hace de nuevo.
         $this->poner($otro, EstadoDte::Borrador);

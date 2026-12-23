@@ -483,6 +483,8 @@ class BorradorDeClaude
 
             return $this->listo('ya_estaba', [
                 'Ese ya estaba hecho y '.($enBorrador ? 'sigue en borrador' : 'está '.Str::lower($hecho->getAttribute('estado')->label())).'.',
+                // Otra vez los avisos: la primera respuesta se pudo perder en un corte.
+                ...($enBorrador ? $hecho->marcaDeClaude?->getExtraProperty('avisos') ?? [] : []),
                 ...$this->resumen($hecho),
                 'Si es otra venta, hacela por la pantalla.',
                 ...($enBorrador ? ['Si es esta, falta revisarlo y emitirlo.'] : []),
@@ -494,6 +496,9 @@ class BorradorDeClaude
         // Lo que ya salió de la fábrica frena; un pedido sin mandar puede ser otra venta: se avisa.
         $porMandar = $sala !== null && PedidoSala::query()->porMandar()->where('origen', OrigenPedidoSala::Sala->value)
             ->where('cliente_sucursal_id', $sala->id)->exists();
+        // Con otra orden no frena, pero puede ser la misma venta con la orden mal dictada.
+        $igual = $this->ccfDeLaSala($cliente, $sala)->where('estado', EstadoDte::Borrador->value)->with('lineas')->latest('id')->get()
+            ->first(fn (Dte $d) => $d->lineas->pluck('cantidad', 'producto_id')->map(fn ($cantidad) => (int) $cantidad)->sortKeys()->all() === $cantidades);
 
         $dte = $this->borradores->crearBorrador([
             'tipo_dte' => TipoDte::CreditoFiscal->value,
@@ -520,9 +525,20 @@ class BorradorDeClaude
             self::frenar('datos', $problemas, $deSuFicha === null ? null : self::enlace('clientes.show', $cliente));
         }
 
+        // Antes del resumen: al final, en el celular, se pierden. Quedan también en la bitácora,
+        // para que los vea en la ficha quien lo emita.
+        $avisos = array_values(array_filter([
+            $igual === null ? null : 'Ojo: ya hay otro borrador para '.($sala === null ? 'este cliente' : 'esta sala').' con los mismos productos y cantidades, con la orden '.$igual->numero_orden_compra
+                .'. Si es la misma venta, hay que eliminar el que sobra en la lista de Facturación y no emitir los dos.'.self::siEsAjeno($igual),
+            $deHoy === null ? null : 'Ojo: hoy ya salió '.self::nombre($deHoy).' para '.($sala === null ? 'este cliente' : 'esta sala').'.',
+            $porMandar ? 'Ojo: la sala tiene un pedido que la fábrica todavía no mandó; si es esta misma venta, facturalo cuando llegue y no emitas este.' : null,
+            $this->avisoDeLaOrden($dte, $cliente, $sala),
+        ]));
+
         $marca = activity(self::BITACORA)->performedOn($dte)->withProperties([
             'huella' => $huella,
             'mensaje' => $mensaje,
+            'avisos' => $avisos,
             'orden_compra' => $orden,
             'productos' => array_values(array_map(fn (array $l) => ['producto_id' => $l['producto']->id, 'cantidad' => $l['cantidad']], $lineas)),
             'total' => $dte->total_pagar,
@@ -531,16 +547,9 @@ class BorradorDeClaude
             throw new RuntimeException('La bitácora está apagada: sin ella no se reconoce un pedido repetido de Claude.');
         }
 
-        // Antes del resumen: al final, en el celular, se pierden.
-        $avisos = array_filter([
-            $deHoy === null ? null : 'Ojo: hoy ya salió '.self::nombre($deHoy).' para '.($sala === null ? 'este cliente' : 'esta sala').'.',
-            $porMandar ? 'Ojo: la sala tiene un pedido que la fábrica todavía no mandó; si es esta misma venta, facturalo cuando llegue y no emitas este.' : null,
-            $this->avisoDeLaOrden($dte, $cliente, $sala),
-        ]);
-
         return $this->listo('hecho', [
             'Ya está el borrador.',
-            ...array_values($avisos),
+            ...$avisos,
             ...$this->resumen($dte, array_map(fn (array $l) => $l['origen'], $lineas)),
             'Revisalo y emitilo vos.',
         ], $dte);
@@ -572,7 +581,7 @@ class BorradorDeClaude
         ['numero' => $numero, 'detalle' => $detalle] = $pendientes->first();
 
         return 'Ojo: la orden '.$dte->numero_orden_compra.' no está entre las que se pudieron leer del correo. De esta sala está sin facturar la '.$numero
-            .($detalle === '' ? '' : ' ('.Str::lcfirst($detalle).')').($pendientes->count() === 1 ? '' : ' y '.($pendientes->count() - 1).' más').'. Si está mal dictada, eliminá este borrador en la lista de Facturación y volvé a pedirlo.';
+            .($detalle === '' ? '' : ' ('.Str::lcfirst($detalle).')').($pendientes->count() === 1 ? '' : ' y '.($pendientes->count() - 1).' más').'. Si está mal dictada, hay que eliminar este borrador en la lista de Facturación y hacerlo de nuevo.';
     }
 
     /**
@@ -637,8 +646,9 @@ class BorradorDeClaude
 
         if ($orden !== null && ($usada = $this->ccfConLaOrden($cliente, $orden)) !== null) {
             $escrita = self::ordenLimpia($usada->numero_orden_compra) === self::ordenLimpia($orden) ? '' : ', escrita «'.$usada->numero_orden_compra.'»';
-            self::frenar('orden_compra', 'La orden '.$orden.' ya está en '.self::nombre($usada).$escrita.'. Revisalo antes de facturarla otra vez.'
-                .($usada->esEditable() ? ' Si es esta misma venta, corregilo con «Editar».' : '')
+            self::frenar('orden_compra', 'La orden '.$orden.' ya está en '.self::nombre($usada).$escrita.'. '
+                .($usada->esEditable() ? 'Revisalo antes de facturarla otra vez. Si es esta misma venta, corregilo con «Editar».'
+                    : 'Si es otra entrega, lleva su propia orden: volvé a pedirlo con el número que viene en ella.')
                 .($usada->esEditable() && $escrita !== '' ? ' La orden no se edita: si la de ese borrador está mal, eliminalo en la lista de Facturación y volvé a pedirlo.'.self::siEsAjeno($usada) : ''), self::ficha($usada));
         }
 
