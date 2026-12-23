@@ -9,6 +9,7 @@ use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\Planilla\PlanillaRentaAcumulado;
 use App\Models\User;
 use App\Services\Planilla\AltaEmpleado;
+use App\Services\Planilla\BajaEmpleado;
 use App\Services\Planilla\ConfirmarPlanilla;
 use App\Services\Planilla\PrepararPlanilla;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -246,6 +247,45 @@ class RentaRecalculoPlanillaTest extends TestCase
             ->assertSee('value="2026-10-31"', false)
             ->assertSee('value="8975.00"', false)
             ->assertSee('value="604.60"', false);
+    }
+
+    public function test_quien_se_dio_de_baja_en_el_ano_se_confirma_y_la_ultima_quincena_sale(): void
+    {
+        $vieja = $this->persona('Vieja', true, 'FICTICIO-3');
+        $vieja->update(['alta_el' => '2025-01-01', 'activo' => false, 'baja_el' => '2025-11-30']);
+        Carbon::setTestNow('2026-12-23 10:00:00');
+        app(BajaEmpleado::class)->dar($this->actor, $this->ana, '2026-12-23', 'otro');
+
+        // Sin su cifra la quincena no sale, y la pantalla que la pide la muestra.
+        $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-12-16'))->assertSessionHasErrors('reparos');
+        $this->get(route('planilla.renta.index', ['anio' => 2026]))->assertOk()
+            ->assertSee('Ana Ficticia')
+            ->assertSee('Falta confirmar')
+            ->assertDontSee('Vieja Ficticia');
+        $this->confirmarAcumulado(['hasta' => '2026-12-15', 'gravado' => '10321.25', 'renta_retenida' => '695.29'])->assertSessionHasNoErrors();
+
+        $this->assertNotNull($this->renta($this->generar('2026-12-16'), $this->ana));
+
+        // La baja de 2025 se ve en su año.
+        $this->get(route('planilla.renta.index', ['anio' => 2025]))->assertSee('Vieja Ficticia');
+    }
+
+    public function test_en_enero_abre_en_el_ano_que_se_cierra_y_desde_febrero_en_el_nuevo(): void
+    {
+        Carbon::setTestNow('2027-01-01 00:01:00');
+        $nueva = $this->persona('Nueva', true, 'FICTICIO-4');
+        $nueva->update(['alta_el' => '2027-01-01']);
+
+        $this->actingAs($this->actor)->get(route('planilla.renta.index'))->assertOk()
+            ->assertViewHas('anio', 2026)
+            ->assertViewHas('anios', [2025, 2026, 2027])
+            ->assertSee('Ana Ficticia')
+            // Quien entró en 2027 no tiene nada que confirmar de 2026.
+            ->assertDontSee('Nueva Ficticia');
+        $this->get(route('planilla.renta.index', ['anio' => 2027]))->assertViewHas('anio', 2027)->assertSee('Nueva Ficticia');
+
+        Carbon::setTestNow('2027-02-01 00:01:00');
+        $this->get(route('planilla.renta.index'))->assertViewHas('anio', 2027);
     }
 
     public function test_confirmar_guarda_una_por_ano_y_la_bitacora_no_lleva_importes(): void

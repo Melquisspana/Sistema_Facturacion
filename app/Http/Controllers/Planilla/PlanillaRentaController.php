@@ -23,7 +23,9 @@ class PlanillaRentaController extends Controller
 
         $hoy = now();
         $anios = range(2025, $hoy->year);
-        $anio = in_array((int) $request->query('anio'), $anios, true) ? (int) $request->query('anio') : $hoy->year;
+        // En enero todavía se cierra el año que terminó: la última quincena de diciembre lo pide.
+        $anio = in_array((int) $request->query('anio'), $anios, true) ? (int) $request->query('anio')
+            : ($hoy->month === 1 ? $hoy->year - 1 : $hoy->year);
 
         // Cuando la persona no tiene ninguna quincena en el sistema ese año, se propone
         // hasta el recálculo que viene.
@@ -32,8 +34,11 @@ class PlanillaRentaController extends Controller
         $confirmadas = PlanillaRentaAcumulado::where('anio', $anio)->with('registrador:id,name')->get()->keyBy('planilla_empleado_id');
 
         $personas = PlanillaEmpleado::where('con_descuentos_ley', true)
-            ->where('activo', true)
-            ->where(fn ($q) => $q->whereNull('baja_el')->orWhereDate('baja_el', '>=', $anio.'-01-01'))
+            // También quien se fue durante el año: su última quincena lleva el recálculo. Quien
+            // entró después no tiene nada de ese año.
+            ->where(fn ($q) => $q->where(fn ($q) => $q->where('activo', true)->whereNull('baja_el'))
+                ->orWhereDate('baja_el', '>=', $anio.'-01-01'))
+            ->where(fn ($q) => $q->whereNull('alta_el')->orWhereDate('alta_el', '<=', $anio.'-12-31'))
             ->orderBy('nombre')
             ->get()
             ->map(fn (PlanillaEmpleado $e) => [
