@@ -172,6 +172,10 @@ class BorradorDeClaude
         $paraQuien = $preguntas === [] ? $cliente : null;
         $lineas = $this->lineas(array_values($pedido['productos']), $paraQuien, $sala, $preguntas);
         $orden = trim((string) ($pedido['orden_compra'] ?? ''));
+        // Donde la orden se exige es un número: con espacios o guiones se busca y se guarda limpia.
+        if ($paraQuien !== null && ReglaOrdenCompra::requerida($paraQuien, $sala) && ctype_digit(self::ordenLimpia($orden))) {
+            $orden = self::ordenLimpia($orden);
+        }
         $orden = $orden === '' ? null : $orden;
         if ($paraQuien !== null) {
             $this->revisarOrden($orden, $paraQuien, $sala, $preguntas);
@@ -559,7 +563,8 @@ class BorradorDeClaude
         }
 
         if ($orden !== null && ($usada = $this->ccfConLaOrden($cliente, $orden)) !== null) {
-            self::frenar('orden_compra', 'La orden '.$orden.' ya está en '.self::nombre($usada).'. Revisalo antes de facturarla otra vez.', self::ficha($usada));
+            $escrita = self::ordenLimpia($usada->numero_orden_compra) === self::ordenLimpia($orden) ? '' : ', escrita «'.$usada->numero_orden_compra.'»';
+            self::frenar('orden_compra', 'La orden '.$orden.' ya está en '.self::nombre($usada).$escrita.'. Revisalo antes de facturarla otra vez.', self::ficha($usada));
         }
 
         // Dos órdenes distintas son dos ventas; sin las dos no se sabe.
@@ -632,12 +637,16 @@ class BorradorDeClaude
         return $id === false ? null : Dte::find($id);
     }
 
-    /** La misma orden de un mismo cliente: «OC-77», «oc 77», «#77» y «77» son una sola. */
+    /**
+     * La misma orden de un mismo cliente: «OC-77», «oc 77», «#77» y «77» son una sola. También
+     * «26120104000990» y «2612010400990»: entre los 8 dígitos del año, el mes y la sala y el
+     * número del pedido van ceros de relleno, y al dictarla se pierde o se suma alguno.
+     */
     private static function mismaOrden(?string $una, ?string $otra): bool
     {
-        $sinOc = fn (?string $orden) => preg_replace('/^(oc|orden)(?=\d)/', '', self::ordenLimpia($orden));
+        $pelada = fn (?string $orden) => preg_replace(['/^(oc|orden)(?=\d)/', '/^(?=\d{11,15}$)(\d{8})0+(?=\d)/'], ['', '$1'], self::ordenLimpia($orden));
 
-        return $sinOc($una) === $sinOc($otra);
+        return $pelada($una) === $pelada($otra);
     }
 
     private static function ordenLimpia(?string $orden): string

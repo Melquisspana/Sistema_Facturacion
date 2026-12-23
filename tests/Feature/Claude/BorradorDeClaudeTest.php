@@ -602,6 +602,26 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertCount(2, $this->dejar()['preguntas']);
     }
 
+    public function test_si_se_exige_la_orden_los_espacios_y_guiones_no_cuentan_y_queda_limpia(): void
+    {
+        $this->sala->update(['requiere_orden_compra' => true]);
+        $usada = $this->ccf('26120960000990', null, EstadoDte::Aceptado);
+        $this->assertFrena($this->dejar(['orden_compra' => '2612 0960-000990']), 'orden_compra', 'La orden 26120960000990 ya está en ', $this->ficha($usada), 1);
+
+        $respuesta = $this->dejar(['orden_compra' => '2612 0960-001726']);
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertSame('26120960001726', Dte::latest('id')->first()->numero_orden_compra);
+        // Dicha limpia es el mismo pedido, no otro.
+        $this->assertSame('ya_estaba', $this->dejar(['orden_compra' => '26120960001726'])['estado']);
+    }
+
+    public function test_si_no_se_exige_la_orden_queda_escrita_como_se_dijo(): void
+    {
+        $this->dejar(['orden_compra' => '2612 0960-001726']);
+
+        $this->assertSame('2612 0960-001726', Dte::sole()->numero_orden_compra);
+    }
+
     public function test_sin_un_punto_de_venta_claro_no_crea_nada(): void
     {
         config(['dte.punto_venta_predeterminado' => 'P999']);
@@ -761,6 +781,9 @@ class BorradorDeClaudeTest extends TestCase
             'con numeral' => ['77', '#77', EstadoDte::Aceptado],
             'con OC adelante' => ['26120960001726', 'OC 26120960001726', EstadoDte::Aceptado],
             'sin el OC que tenía' => ['Orden 77', '77', EstadoDte::Aceptado],
+            'con un cero menos después de la sala' => ['26120104000990', '2612010400990', EstadoDte::Aceptado],
+            'con un cero de más después de la sala' => ['26120104000990', '261201040000990', EstadoDte::Borrador],
+            'sin los ceros de después de la sala' => ['26120104000990', '26120104990', EstadoDte::Aceptado],
         ];
     }
 
@@ -781,6 +804,31 @@ class BorradorDeClaudeTest extends TestCase
 
         $this->assertSame('hecho', $this->dejar(['orden_compra' => '26120960001726'])['estado']);
         $this->assertSame('hecho', $this->dejar(['orden_compra' => 'OC-77'])['estado']);
+    }
+
+    public function test_un_cero_de_mas_o_de_menos_solo_iguala_la_misma_orden_del_mismo_cliente(): void
+    {
+        $norte = $this->salaDePrueba(['nombre' => 'Norte', 'codigo' => '0104']);
+        // Otro pedido, otra sala y un número que no tiene el largo de una orden.
+        foreach (['26120104009900', '26120104000099', '26120140000990', '1234567805'] as $otra) {
+            $this->ccf($otra, $norte, EstadoDte::Aceptado);
+        }
+        // El número de otro cliente se busca tal cual.
+        $this->ccf('26120104000990', $this->salaDePrueba(['nombre' => 'Ajena'], $this->clienteDePrueba(['nombre' => 'Otro Cliente'])), EstadoDte::Aceptado);
+
+        foreach (['2612010400990', '123456785'] as $orden) {
+            $respuesta = $this->dejar(['orden_compra' => $orden]);
+            $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        }
+    }
+
+    public function test_si_la_orden_esta_escrita_distinto_en_el_otro_ccf_dice_como(): void
+    {
+        $this->sala->update(['codigo' => '0104', 'requiere_orden_compra' => true]);
+        $otro = $this->ccf('26120104000990', null, EstadoDte::Aceptado, ['numero_control' => 'DTE-03-M001P001-000000000000777']);
+
+        $this->assertFrena($this->dejar(['orden_compra' => '2612010400990']), 'orden_compra',
+            'La orden 2612010400990 ya está en el CCF 777, escrita «26120104000990». Revisalo antes de facturarla otra vez.', $this->ficha($otro), 1);
     }
 
     public function test_un_rechazado_sin_rehacer_manda_a_duplicarlo(): void
