@@ -83,9 +83,9 @@
                         @if ($loteConError->contingenciaEvento)
                             <a class="underline" href="{{ route('facturacion.contingencia.show', $loteConError->contingenciaEvento->contingencia_id) }}">Ver contingencia</a>
                         @endif
-                        <p>{{ $loteConError->respuesta_envio['mensaje'] ?? $loteConError->respuesta_envio['descripcionMsg'] ?? 'Revisar respuesta de Hacienda.' }}</p>
-                        @foreach (($loteConError->respuesta_envio['observaciones'] ?? []) as $observacion)
-                            <p>{{ is_string($observacion) ? $observacion : json_encode($observacion, JSON_UNESCAPED_UNICODE) }}</p>
+                        <p>{{ \App\Support\Dte\TextoRespuestaMh::de($loteConError->respuesta_envio['mensaje'] ?? $loteConError->respuesta_envio['descripcionMsg'] ?? 'Revisar respuesta de Hacienda.') }}</p>
+                        @foreach (\App\Support\Dte\TextoRespuestaMh::observaciones($loteConError->respuesta_envio['observaciones'] ?? null) as $observacion)
+                            <p>{{ $observacion }}</p>
                         @endforeach
                     </div>
                 @endforeach
@@ -146,9 +146,9 @@
                                 <form method="POST" action="{{ $recibido ? route('facturacion.contingencia.lotes.enviar', $evento) : route('facturacion.contingencia.enviar', $dte->contingencia) }}">@csrf<button class="underline" type="submit">Enviar a Hacienda</button></form>
                             @endif
                             @if ($dte->loteDte?->estado === 'error')
-                                <p role="alert">Lote rechazado: {{ $dte->loteDte->respuesta_envio['mensaje'] ?? $dte->loteDte->respuesta_envio['descripcionMsg'] ?? 'Revisar respuesta de Hacienda.' }}</p>
-                                @foreach (($dte->loteDte->respuesta_envio['observaciones'] ?? []) as $observacion)
-                                    <p>{{ is_string($observacion) ? $observacion : json_encode($observacion, JSON_UNESCAPED_UNICODE) }}</p>
+                                <p role="alert">Lote rechazado: {{ \App\Support\Dte\TextoRespuestaMh::de($dte->loteDte->respuesta_envio['mensaje'] ?? $dte->loteDte->respuesta_envio['descripcionMsg'] ?? 'Revisar respuesta de Hacienda.') }}</p>
+                                @foreach (\App\Support\Dte\TextoRespuestaMh::observaciones($dte->loteDte->respuesta_envio['observaciones'] ?? null) as $observacion)
+                                    <p>{{ $observacion }}</p>
                                 @endforeach
                             @endif
                             @if ($dte->loteDte?->estado === 'recibido')

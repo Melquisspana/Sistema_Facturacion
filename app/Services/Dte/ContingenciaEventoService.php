@@ -16,6 +16,7 @@ use App\Support\Dte\CandadoEndpointOficial;
 use App\Support\Dte\CodigoGeneracion;
 use App\Support\Dte\EndpointsHacienda;
 use App\Support\Dte\PedidoSinSalida;
+use App\Support\Dte\TextoRespuestaMh;
 use App\Support\HoraNegocio;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
@@ -295,7 +296,7 @@ class ContingenciaEventoService
                 }
                 activity('dte_contingencia')->performedOn($evento)->withProperties(['estado' => $evento->estado])->log('Evento de contingencia enviado');
 
-                return ['resultado' => $evento->estado, 'mensaje' => $enDuda ? $this->mensajeEnDuda($evento) : ($cuerpo['mensaje'] ?? ''), 'evento_id' => $evento->id];
+                return ['resultado' => $evento->estado, 'mensaje' => $enDuda ? $this->mensajeEnDuda($evento) : TextoRespuestaMh::de($cuerpo['mensaje'] ?? ''), 'evento_id' => $evento->id];
             });
             if (in_array(end($resultados)['resultado'], ['error_conexion', 'respuesta_incierta'], true)) {
                 break;

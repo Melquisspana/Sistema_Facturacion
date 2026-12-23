@@ -8,6 +8,7 @@ use App\Exceptions\Dte\DteTransmisionException;
 use App\Models\Dte;
 use App\Support\Dte\CandadoEndpointOficial;
 use App\Support\Dte\EndpointsHacienda;
+use App\Support\Dte\TextoRespuestaMh;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -223,7 +224,7 @@ class DteConsultaService
         }
 
         $estado = strtoupper(trim((string) ($cuerpo['estado'] ?? '')));
-        $mensaje = (string) ($cuerpo['descripcionMsg'] ?? $cuerpo['mensaje'] ?? 'Sin mensaje.');
+        $mensaje = TextoRespuestaMh::de($cuerpo['descripcionMsg'] ?? $cuerpo['mensaje'] ?? 'Sin mensaje.');
         $sello = filled($cuerpo['selloRecibido'] ?? null) ? (string) $cuerpo['selloRecibido'] : null;
 
         // Mismo vocabulario de estados que interpreta la recepción, para que un

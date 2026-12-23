@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Dte;
+use App\Support\Dte\TextoRespuestaMh;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
 
@@ -101,7 +102,7 @@ class DteInvalidacionDebugCommand extends Command
         }
         foreach ($archivos as $f) {
             $cuerpo = json_decode((string) $disk->get($f), true);
-            $this->line('  · '.basename($f).' → '.($cuerpo['estado'] ?? '?').' ('.($cuerpo['codigoMsg'] ?? '?').') '.($cuerpo['descripcionMsg'] ?? ''));
+            $this->line('  · '.basename($f).' → '.($cuerpo['estado'] ?? '?').' ('.($cuerpo['codigoMsg'] ?? '?').') '.TextoRespuestaMh::de($cuerpo['descripcionMsg'] ?? ''));
         }
 
         // --- ¿Próximo intento regenera o reutiliza? ---

@@ -725,6 +725,25 @@ class ContingenciaEventoTest extends TestCase
             ->assertSessionHas('status', 'Hacienda rechazó el aviso. Responsable incorrecto');
     }
 
+    /** Hacienda puede mandar un objeto donde va un texto, o un texto suelto en lugar de la lista. */
+    public function test_el_rechazo_del_aviso_que_no_viene_como_texto_se_lee_igual(): void
+    {
+        $this->documento();
+        Http::swap(new Factory);
+        Http::fake([
+            '*firmardocumento*' => Http::response(['status' => 'OK', 'body' => 'FIRMA.INVENTADA.JWS']),
+            '*consultadte*' => Http::response([], 404),
+            '*fesv/contingencia' => Http::response(['estado' => 'RECHAZADO', 'mensaje' => ['texto' => 'Responsable incorrecto'],
+                'observaciones' => 'Corregir responsable inventado'], 400),
+        ]);
+
+        $this->post(route('facturacion.contingencia.enviar', $this->contingencia))
+            ->assertSessionHas('status', 'Hacienda rechazó el aviso. {"texto":"Responsable incorrecto"}');
+        $this->get(route('facturacion.contingencia.show', $this->contingencia))->assertOk()
+            ->assertSee('{"texto":"Responsable incorrecto"}')
+            ->assertSee('Corregir responsable inventado');
+    }
+
     public function test_con_la_firma_apagada_el_aviso_muestra_su_propio_mensaje_y_no_un_error_del_servidor(): void
     {
         $this->documento();

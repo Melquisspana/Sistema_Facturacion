@@ -287,6 +287,38 @@ class ContingenciaLotesTest extends TestCase
             ->assertSee('Motivo de Hacienda: sin motivo informado.');
     }
 
+    /** Hacienda puede mandar un objeto donde va un texto, o un texto suelto en lugar de la lista. */
+    public function test_un_motivo_que_no_viene_como_texto_se_guarda_y_se_ve_en_la_bandeja(): void
+    {
+        $objeto = $this->documento();
+        $suelto = $this->documento();
+        $this->service()->enviar($this->evento);
+        $this->simular(['procesados' => [], 'rechazados' => [
+            ['codigoGeneracion' => $objeto->codigo_generacion, 'descripcionMsg' => ['texto' => 'Motivo inventado'], 'observaciones' => []],
+            ['codigoGeneracion' => $suelto->codigo_generacion, 'descripcionMsg' => 'Motivo dos', 'observaciones' => 'Observación suelta inventada'],
+        ]]);
+        $this->service()->consultar(LoteDte::sole());
+        $this->assertSame('{"texto":"Motivo inventado"}', $objeto->refresh()->respuesta_mh['descripcionMsg']);
+        $this->assertSame(['Observación suelta inventada'], $suelto->refresh()->respuesta_mh['observaciones']);
+
+        $this->get(route('facturacion.contingencia.pendientes'))->assertOk()
+            ->assertSee('Motivo de Hacienda: {"texto":"Motivo inventado"}')
+            ->assertSee('Motivo de Hacienda: Motivo dos — Observación suelta inventada');
+    }
+
+    public function test_el_motivo_de_un_lote_rechazado_entero_que_no_viene_como_texto_se_ve_en_la_bandeja(): void
+    {
+        $this->documento();
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake(['*recepcionlote' => Http::response(['estado' => 'RECHAZADO', 'mensaje' => ['texto' => 'Lote inventado'], 'observaciones' => 'Observación del lote'], 400)]);
+        $this->assertSame('error', $this->service()->enviar($this->evento)[0]['resultado']);
+
+        $this->get(route('facturacion.contingencia.pendientes'))->assertOk()
+            ->assertSee('{"texto":"Lote inventado"}')
+            ->assertSee('Observación del lote');
+    }
+
     public function test_bandeja_sin_tabla_no_falla(): void
     {
         $real = Schema::getFacadeRoot();

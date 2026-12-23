@@ -12,6 +12,7 @@ use App\Support\Dte\CandadoEndpointOficial;
 use App\Support\Dte\EndpointsHacienda;
 use App\Support\Dte\IdentidadRespuestaHacienda;
 use App\Support\Dte\PedidoSinSalida;
+use App\Support\Dte\TextoRespuestaMh;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -288,10 +289,10 @@ class DteTransmisionService
         return $this->aplicarResultado($dte, [
             'resultado' => (string) ($resultado['resultado'] ?? 'desconocido'),
             'http_status' => $resultado['http_status'] ?? null,
-            'mensaje' => (string) ($resultado['mensaje'] ?? ''),
+            'mensaje' => TextoRespuestaMh::de($resultado['mensaje'] ?? ''),
             'sello' => $resultado['sello'] ?? null,
             'cuerpo' => $resultado['cuerpo'] ?? null,
-            'observaciones' => $resultado['observaciones'] ?? $resultado['cuerpo']['observaciones'] ?? [],
+            'observaciones' => TextoRespuestaMh::observaciones($resultado['observaciones'] ?? $resultado['cuerpo']['observaciones'] ?? []),
         ], $ambienteConsultado);
     }
 
@@ -636,7 +637,7 @@ class DteTransmisionService
             'estado' => $get('estado'),
             'http_status' => $resultado['http_status'] ?? null,
             'codigoMsg' => $get('codigoMsg'),
-            'descripcionMsg' => $get('descripcionMsg') ?? ($resultado['mensaje'] ?? null),
+            'descripcionMsg' => $get('descripcionMsg') !== null ? TextoRespuestaMh::de($get('descripcionMsg')) : ($resultado['mensaje'] ?? null),
             'clasificaMsg' => $get('clasificaMsg'),
             'selloRecibido' => $resultado['sello'] ?? $get('selloRecibido'),
             'fhProcesamiento' => $get('fhProcesamiento'),
@@ -1102,8 +1103,8 @@ class DteTransmisionService
 
         if (is_array($cuerpo) && filled($cuerpo['estado'] ?? null)) {
             $estado = strtoupper((string) $cuerpo['estado']);
-            $mensaje = (string) ($cuerpo['descripcionMsg'] ?? $cuerpo['mensaje'] ?? 'Sin mensaje.');
-            $observaciones = $this->observaciones($cuerpo['observaciones'] ?? null);
+            $mensaje = TextoRespuestaMh::de($cuerpo['descripcionMsg'] ?? $cuerpo['mensaje'] ?? 'Sin mensaje.');
+            $observaciones = TextoRespuestaMh::observaciones($cuerpo['observaciones'] ?? null);
             // El sello se interpreta pero NO se guarda en esta fase.
             $sello = isset($cuerpo['selloRecibido']) ? (string) $cuerpo['selloRecibido'] : null;
 
@@ -1125,19 +1126,6 @@ class DteTransmisionService
         }
 
         return $this->resultado('error_http', $status, 'Recepción respondió HTTP '.$status.' sin estado reconocible.');
-    }
-
-    /**
-     * @param  mixed  $obs
-     * @return array<int, string>
-     */
-    private function observaciones($obs): array
-    {
-        if (! is_array($obs)) {
-            return [];
-        }
-
-        return array_values(array_filter(array_map(fn ($o) => trim((string) $o), $obs), fn ($o) => $o !== ''));
     }
 
     /**
