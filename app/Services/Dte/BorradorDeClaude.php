@@ -173,8 +173,9 @@ class BorradorDeClaude
         $paraQuien = $preguntas === [] ? $cliente : null;
         $lineas = $this->lineas(array_values($pedido['productos']), $paraQuien, $sala, $preguntas);
         $orden = trim((string) ($pedido['orden_compra'] ?? ''));
-        // Donde la orden se exige es un número: con espacios o guiones se busca y se guarda limpia.
-        if ($paraQuien !== null && ReglaOrdenCompra::requerida($paraQuien, $sala) && ctype_digit(self::ordenLimpia($orden))) {
+        // Donde la orden se exige es un número: con signos entre el mes, la sala, los dos ceros y
+        // el pedido se busca y se guarda limpia. Lo que venga después no: «…990/1» sería otra orden.
+        if ($paraQuien !== null && ReglaOrdenCompra::requerida($paraQuien, $sala) && preg_match('/^\W*(?:\d\W*){8}(?:00\W*)?\d+\W*$/u', $orden) === 1) {
             $orden = self::ordenLimpia($orden);
         }
         $orden = $orden === '' ? null : $orden;

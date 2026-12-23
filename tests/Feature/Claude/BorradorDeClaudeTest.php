@@ -747,6 +747,46 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertSame('ya_estaba', $this->dejar(['orden_compra' => '26120960001726'])['estado']);
     }
 
+    /** @return array<string, array{string}> */
+    public static function ordenesConAlgoDespues(): array
+    {
+        return [
+            'una barra' => ['26120104000990/1'],
+            'un guion' => ['26120104000990-2'],
+            'un decimal' => ['26120104000990.0'],
+            'otro número' => ['26120104000990 1'],
+            'dos órdenes juntas' => ['2612010493857, 58'],
+        ];
+    }
+
+    #[DataProvider('ordenesConAlgoDespues')]
+    public function test_lo_que_va_despues_de_la_orden_no_se_le_pega_y_pregunta(string $dicha): void
+    {
+        $this->sala->update(['codigo' => '0104', 'requiere_orden_compra' => true]);
+        $this->ccf('26120104000990', null, EstadoDte::Aceptado);
+
+        $this->assertFrena($this->dejar(['orden_compra' => $dicha]), 'orden_compra', 'La orden de compra «'.$dicha.'» tiene caracteres que no son números.', null, 1);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function ordenesPartidas(): array
+    {
+        return [
+            'cada parte aparte' => ['# 2612 0104 00 0990.'],
+            'el año y el mes aparte' => ['26/12/0104/000990'],
+            'con la raya del celular' => ['2612 – 0104 – 000990'],
+        ];
+    }
+
+    #[DataProvider('ordenesPartidas')]
+    public function test_los_signos_entre_las_partes_de_la_orden_no_la_cambian(string $dicha): void
+    {
+        $this->sala->update(['codigo' => '0104', 'requiere_orden_compra' => true]);
+        $usada = $this->ccf('26120104000990', null, EstadoDte::Aceptado);
+
+        $this->assertFrena($this->dejar(['orden_compra' => $dicha]), 'orden_compra', 'La orden 26120104000990 ya está en ', $this->ficha($usada), 1);
+    }
+
     public function test_si_no_se_exige_la_orden_queda_escrita_como_se_dijo(): void
     {
         $this->dejar(['orden_compra' => '2612 0960-001726']);
