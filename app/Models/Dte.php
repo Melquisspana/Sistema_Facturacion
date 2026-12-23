@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Arr;
 
 /**
  * Documento Tributario Electrónico (en esta fase: borrador).
@@ -303,14 +304,14 @@ class Dte extends Model
      */
     public function respuestaMhEnTexto(): array
     {
-        $dato = fn (string $clave): string => TextoRespuestaMh::de(data_get($this->respuesta_mh, $clave));
+        $dato = fn (string $clave): mixed => Arr::get($this->respuesta_mh ?? [], $clave);
 
         return [
-            'estado' => $dato('estado'),
-            'codigoMsg' => $dato('codigoMsg'),
-            'descripcionMsg' => $dato('descripcionMsg'),
-            'clasificaMsg' => $dato('clasificaMsg'),
-            'observaciones' => TextoRespuestaMh::observaciones(data_get($this->respuesta_mh, 'observaciones')),
+            'estado' => TextoRespuestaMh::de($dato('estado')),
+            'codigoMsg' => TextoRespuestaMh::de($dato('codigoMsg')),
+            'descripcionMsg' => TextoRespuestaMh::de($dato('descripcionMsg')),
+            'clasificaMsg' => TextoRespuestaMh::de($dato('clasificaMsg')),
+            'observaciones' => TextoRespuestaMh::observaciones($dato('observaciones')),
         ];
     }
 
