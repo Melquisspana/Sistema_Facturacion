@@ -165,6 +165,8 @@ class DteController extends Controller
                 ->whereColumn('dte_id', 'dtes.id')
                 ->latest('id')
                 ->limit(1)])
+            // La etiqueta «De Claude», también en la misma consulta.
+            ->withExists('marcaDeClaude')
             ->with(['cliente', 'clienteSucursal', 'dteRelacionado.cliente', 'dteRelacionado.clienteSucursal'])
             ->when($filtros['tipo_dte'], fn ($qb, $v) => $qb->where('tipo_dte', $v))
             ->when($filtros['estado'], function ($qb, $v) {
@@ -761,7 +763,7 @@ class DteController extends Controller
 
         $this->authorize('view', $dte);
 
-        $dte->load(['cliente.pais', 'cliente.actividadEconomica', 'clienteSucursal', 'lineas', 'establecimiento', 'puntoVenta', 'dteRelacionado', 'anuladoPor', 'envios',
+        $dte->load(['cliente.pais', 'cliente.actividadEconomica', 'clienteSucursal', 'lineas', 'establecimiento', 'puntoVenta', 'dteRelacionado', 'anuladoPor', 'envios', 'marcaDeClaude',
             // «Viene del pedido N» (los envíos de la fábrica que se facturaron acá).
             'enviosPedido' => fn ($q) => $q->vigentes()->orderBy('numero'), 'enviosPedido.pedido']);
 
@@ -969,6 +971,9 @@ class DteController extends Controller
         // Orden de compra recibida por correo con el número de este CCF: habilita «PDF + orden».
         $ordenRecibida = OrdenCompraRecibida::deCcf($dte);
 
+        // El aviso de orden repetida, también acá: desde la ficha de un borrador se emite.
+        $ocDuplicada = $dte->esEditable() ? $this->ccfConLaMismaOrden($dte) : null;
+
         // La copia de un rechazado que Hacienda después aceptó: el aviso va en la ficha de
         // la copia (con el original) y en la del original (con sus copias).
         $copias = app(CopiaDeAceptadoTardio::class);
@@ -1022,7 +1027,29 @@ class DteController extends Controller
             ];
         }
 
-        return view('facturacion.show', compact('originalAceptado', 'copiaSinDeterminar', 'copiasDelAceptado', 'dte', 'esAgenteRetencion', 'tecnico', 'invalidacion', 'correosAtascados', 'emisionProduccion', 'copiaContabilidad', 'enReporteContadora', 'datosExportacion', 'datosReceptor', 'salasNotaCredito', 'confirmacionProduccion', 'ordenRecibida', 'refacturacion', 'refacturar'));
+        return view('facturacion.show', compact('originalAceptado', 'copiaSinDeterminar', 'copiasDelAceptado', 'dte', 'esAgenteRetencion', 'tecnico', 'invalidacion', 'correosAtascados', 'emisionProduccion', 'copiaContabilidad', 'enReporteContadora', 'datosExportacion', 'datosReceptor', 'salasNotaCredito', 'confirmacionProduccion', 'ordenRecibida', 'ocDuplicada', 'refacturacion', 'refacturar'));
+    }
+
+    /**
+     * Aviso SUAVE de OC duplicada: la misma orden de compra ya usada en otro CCF del mismo
+     * cliente que ya fue emitido (no borrador) y sigue vigente (no invalidado ni rechazado: la
+     * misma regla que las órdenes recibidas). Solo advierte con link; NO bloquea generar (hay
+     * casos legítimos).
+     */
+    private function ccfConLaMismaOrden(Dte $dte): ?Dte
+    {
+        if ($dte->getAttribute('tipo_dte') !== TipoDte::CreditoFiscal || blank($dte->numero_orden_compra)) {
+            return null;
+        }
+
+        return Dte::query()
+            ->where('id', '!=', $dte->id)
+            ->where('tipo_dte', TipoDte::CreditoFiscal->value)
+            ->where('cliente_id', $dte->cliente_id)
+            ->where('numero_orden_compra', $dte->numero_orden_compra)
+            ->whereNotIn('estado', [EstadoDte::Borrador->value, ...OrdenCompraRecibida::estadosQueNoFacturan()])
+            ->orderByDesc('id')
+            ->first();
     }
 
     /**
@@ -1859,7 +1886,7 @@ class DteController extends Controller
             return $this->editNotaCredito($dte);
         }
 
-        $dte->load(['cliente.pais', 'cliente.actividadEconomica', 'clienteSucursal', 'lineas', 'establecimiento', 'puntoVenta', 'exportacionOrigen']);
+        $dte->load(['cliente.pais', 'cliente.actividadEconomica', 'clienteSucursal', 'lineas', 'establecimiento', 'puntoVenta', 'exportacionOrigen', 'marcaDeClaude']);
 
         // Catálogo de productos disponibles para agregar al borrador (ya visible,
         // con precio resuelto y filtro en vivo en la vista).
@@ -1889,21 +1916,7 @@ class DteController extends Controller
             ->mapWithKeys(fn (DteLinea $l) => [$l->producto_id => (int) $l->cantidad])
             ->all();
 
-        // Aviso SUAVE de OC duplicada: la misma orden de compra ya usada en otro CCF del
-        // mismo cliente que ya fue emitido (no borrador) y sigue vigente (no invalidado ni
-        // rechazado: la misma regla que las órdenes recibidas). Solo advierte con link; NO
-        // bloquea generar (hay casos legítimos).
-        $ocDuplicada = null;
-        if ($dte->tipo_dte === TipoDte::CreditoFiscal && filled($dte->numero_orden_compra)) {
-            $ocDuplicada = Dte::query()
-                ->where('id', '!=', $dte->id)
-                ->where('tipo_dte', TipoDte::CreditoFiscal->value)
-                ->where('cliente_id', $dte->cliente_id)
-                ->where('numero_orden_compra', $dte->numero_orden_compra)
-                ->whereNotIn('estado', [EstadoDte::Borrador->value, ...OrdenCompraRecibida::estadosQueNoFacturan()])
-                ->orderByDesc('id')
-                ->first();
-        }
+        $ocDuplicada = $this->ccfConLaMismaOrden($dte);
 
         // Orden de compra con otra forma o sala sin código: aviso con «Generar igual».
         $avisosOc = ReglaOrdenCompra::avisos($dte);
