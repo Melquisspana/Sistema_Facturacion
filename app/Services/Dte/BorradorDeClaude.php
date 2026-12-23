@@ -507,7 +507,13 @@ class BorradorDeClaude
 
         // Lo que en la pantalla recién se sabe al generar: acá frena antes.
         if (($problemas = $this->validacion->problemasDeDatos($dte)) !== []) {
-            throw ValidationException::withMessages(['datos' => $problemas]);
+            $deSuFicha = array_key_last(array_filter($problemas, fn (string $p) => Str::contains($p, ['receptor', 'sala de entrega'])));
+            // Los mensajes son los de la emisión: acá se leen en el celular, sin catálogos ni «receptor».
+            $problemas = (array) preg_replace(['/ ?\(CAT-\d+\)/', '/\breceptor\b/'], ['', 'cliente'], $problemas);
+            if ($deSuFicha !== null) {
+                $problemas[$deSuFicha] .= ' Eso se carga en la ficha del cliente, en Clientes.';
+            }
+            self::frenar('datos', $problemas, $deSuFicha === null ? null : self::enlace('clientes.show', $cliente));
         }
 
         $marca = activity(self::BITACORA)->performedOn($dte)->withProperties([
@@ -593,8 +599,12 @@ class BorradorDeClaude
         }
     }
 
-    /** @throws ValidationException */
-    private static function frenar(string $campo, string $mensaje, ?string $enlace = null): never
+    /**
+     * @param  string|array<int, string>  $mensaje
+     *
+     * @throws ValidationException
+     */
+    private static function frenar(string $campo, string|array $mensaje, ?string $enlace = null): never
     {
         $freno = ValidationException::withMessages([$campo => $mensaje]);
 

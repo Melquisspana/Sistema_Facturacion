@@ -940,11 +940,24 @@ class BorradorDeClaudeTest extends TestCase
     public function test_sin_un_dato_que_hacienda_pide_no_queda_nada_y_dice_cual_falta(): void
     {
         $this->sala->update(['distrito_id' => null]);
+        $this->cliente->update(['nrc' => null]);
 
         $respuesta = $this->dejar();
         $this->assertSame(0, Dte::withTrashed()->count() + DteLinea::count() + DteEstadoHistorial::count());
-        $this->assertSame(['datos'], array_values(array_unique(array_column($respuesta['preguntas'], 'campo'))));
-        $this->assertStringContainsString('Falta distrito (CAT-008) en la sala de entrega "Centro".', $respuesta['texto']);
+        $this->assertSame(['datos', 'datos'], array_column($respuesta['preguntas'], 'campo'));
+        // Con palabras que se entienden desde el celular, y con el enlace a donde se carga.
+        $this->assertSame('No lo hice todavía. 1) Falta NRC del cliente. 2) Falta distrito en la sala de entrega "Centro". Eso se carga en la ficha del cliente, en Clientes.', $respuesta['texto']);
+        $this->assertSame(rtrim(config('app.url'), '/').'/clientes/'.$this->cliente->id, $respuesta['enlace']);
+    }
+
+    public function test_si_lo_que_falta_no_es_del_cliente_no_manda_a_su_ficha(): void
+    {
+        $this->emisor['empresa']->update(['nrc' => null]);
+
+        $respuesta = $this->dejar();
+        $this->assertStringContainsString('Falta NRC del emisor.', $respuesta['texto']);
+        $this->assertStringNotContainsString('en Clientes', $respuesta['texto']);
+        $this->assertNull($respuesta['enlace']);
     }
 
     public function test_si_falla_el_segundo_producto_no_queda_nada_y_no_revienta(): void

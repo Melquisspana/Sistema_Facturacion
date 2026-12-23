@@ -6,6 +6,7 @@ use App\Enums\EstadoDte;
 use App\Enums\ModuloSistema;
 use App\Facades\Ajustes;
 use App\Models\Dte;
+use App\Models\Producto;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route as Ruta;
@@ -105,6 +106,20 @@ class PuertaDeClaudeTest extends TestCase
         $this->assertSame('0.00', $dte->lineas->sole()->descuento_monto);
     }
 
+    public function test_un_pedido_largo_entra_con_la_frase_tal_cual(): void
+    {
+        $productos = [];
+        foreach (range(1, 60) as $n) {
+            Producto::factory()->create(['codigo' => 'ZZ-'.$n, 'nombre' => 'Dulce surtido '.$n, 'precio_unitario' => 1]);
+            $productos[] = ['producto' => 'dulce surtido '.$n, 'cantidad' => 12];
+        }
+        $frase = 'haceme uno para súper ejemplo centro con '.collect($productos)->map(fn (array $p) => $p['cantidad'].' '.$p['producto'])->implode(', ');
+        $this->assertGreaterThan(1200, mb_strlen($frase));
+
+        $this->pedir(['mensaje' => $frase, 'productos' => $productos])->assertCreated();
+        $this->assertSame($frase, Dte::sole()->marcaDeClaude->getExtraProperty('mensaje'));
+    }
+
     public function test_hay_una_sola_ruta_y_solo_deja_borradores(): void
     {
         $rutas = collect(Route::getRoutes()->getRoutes())->filter(fn (Ruta $r) => str_starts_with($r->uri(), 'api/claude'))->values();
@@ -177,7 +192,7 @@ class PuertaDeClaudeTest extends TestCase
         return [
             'vacío' => ['{}', ['sistema', 'cliente', 'productos.0']],
             'no es JSON' => ['{mal', ['sistema', 'cliente', 'productos.0']],
-            'mensaje muy largo' => [['mensaje' => str_repeat('a', 501)], ['sistema']],
+            'mensaje muy largo' => [['mensaje' => str_repeat('a', 3001)], ['sistema']],
             'cliente que no es texto' => [['cliente' => ['id' => 1]], ['cliente']],
             'sala muy larga' => [['sala' => str_repeat('a', 201)], ['sala']],
             'orden muy larga' => [['orden_compra' => str_repeat('1', 51)], ['orden_compra']],

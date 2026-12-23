@@ -26,7 +26,8 @@ class BorradorClaudeRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'mensaje' => ['bail', 'required', 'string', 'max:500'],
+            // Alcanza para los 60 productos dichos de corrido. Va a la bitácora, en JSON.
+            'mensaje' => ['bail', 'required', 'string', 'max:3000'],
             'cliente' => ['bail', 'required', 'string', 'max:200'],
             'sala' => ['bail', 'nullable', 'string', 'max:200'],
             'orden_compra' => ['bail', 'nullable', 'string', 'max:50'],
@@ -43,7 +44,7 @@ class BorradorClaudeRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'mensaje' => 'Falta la frase con la que se pidió, o pasa de 500 letras.',
+            'mensaje' => 'Falta la frase con la que se pidió, o pasa de 3000 letras.',
             'cliente' => '¿Para qué cliente es? Va el nombre, el NIT o el NRC, en 200 letras como mucho.',
             'sala' => '¿Para qué sala es? Va el nombre o el código, en 200 letras como mucho.',
             'orden_compra' => '¿Qué orden de compra lleva? Tiene 50 letras como mucho.',
