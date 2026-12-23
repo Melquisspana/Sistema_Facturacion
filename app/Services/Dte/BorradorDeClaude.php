@@ -71,6 +71,9 @@ class BorradorDeClaude
     /** Borradores de Claude sin emitir a la vez: si un correo o un PDF lo engañara, no pasa de acá. */
     private const MAXIMO_ABIERTOS = 5;
 
+    /** Lo que se dice al pedir y no ayuda a encontrar nada: «pa la sala de Lourdes». */
+    private const NO_CUENTAN = ['de', 'd', 'del', 'la', 'las', 'el', 'los', 'y', 'con', 'para', 'pa', 'sala'];
+
     /** De dónde salió el precio ({@see PrecioProductoResolver::resolverConOrigen()}). */
     private const ORIGENES = ['sucursal' => 'precio de la sala', 'cliente' => 'precio del cliente', 'general' => 'precio general'];
 
@@ -189,7 +192,8 @@ class BorradorDeClaude
                 default => null,
             },
             opcion: self::nombreCliente(...),
-            noHay: 'un cliente activo y contribuyente que se llame «'.$dicho.'». Revisá el nombre o cargalo en Clientes.',
+            noHay: 'un cliente activo y contribuyente que se llame «'.$dicho.'».',
+            cargar: 'Revisá el nombre o cargalo en Clientes. Si es el nombre de una sala, decime también de qué cliente es.',
             preguntas: $preguntas);
     }
 
@@ -219,7 +223,8 @@ class BorradorDeClaude
             nombres: fn (ClienteSucursal $s) => [$s->nombre],
             impedimento: $impedimento,
             opcion: $opcion,
-            noHay: 'una sala activa de '.$cliente->nombre.' que se llame «'.$dicho.'». Revisá el nombre o cargala en la ficha del cliente.',
+            noHay: 'una sala activa de '.$cliente->nombre.' que se llame «'.$dicho.'».',
+            cargar: 'Revisá el nombre o cargala en la ficha del cliente.',
             preguntas: $preguntas);
     }
 
@@ -239,7 +244,8 @@ class BorradorDeClaude
                 nombres: fn (Producto $p) => [$p->nombre],
                 impedimento: fn (Producto $p) => $p->activo ? null : 'está inactivo en Productos',
                 opcion: fn (Producto $p) => $p->nombre.' ('.$p->codigo.')',
-                noHay: 'un producto activo que se llame «'.$dicho.'». Revisá el nombre o cargalo en Productos.',
+                noHay: 'un producto activo que se llame «'.$dicho.'».',
+                cargar: 'Revisá el nombre o cargalo en Productos.',
                 preguntas: $preguntas);
             if ($producto === null) {
                 continue;
@@ -325,8 +331,9 @@ class BorradorDeClaude
     /**
      * El único que calza con lo que se dijo, o null y la pregunta. Primero lo exacto (la
      * referencia de una opción, un código o el nombre completo) y, si no hay, todas las
-     * palabras dentro del nombre. Lo exacto que no se puede usar no deja lugar a uno
-     * parecido: se dice por qué.
+     * palabras dentro del nombre. Lo que se nombró y no se puede usar no deja lugar a uno
+     * parecido: se dice por qué. Lo que solo se parece se ofrece y nunca se elige: «coco» no
+     * es «Cocoa».
      *
      * @template T of Model
      *
@@ -338,18 +345,19 @@ class BorradorDeClaude
      * @param  list<Pregunta>  $preguntas
      * @return T|null
      */
-    private function buscar(string $tipo, string $campo, string $dicho, Collection $todos, Closure $codigos, Closure $nombres, Closure $impedimento, Closure $opcion, string $noHay, array &$preguntas): ?Model
+    private function buscar(string $tipo, string $campo, string $dicho, Collection $todos, Closure $codigos, Closure $nombres, Closure $impedimento, Closure $opcion, string $noHay, string $cargar, array &$preguntas): ?Model
     {
+        $dichas = [];
         if (preg_match('/^'.$tipo.':(\d+)$/', trim($dicho), $m) === 1) {
             $hallados = $todos->where('id', (int) $m[1]);
         } else {
             $codigo = self::codigo($dicho);
             $palabras = self::palabras($dicho);
+            $dichas = array_diff($palabras, self::NO_CUENTAN);
             $hallados = $todos->filter(fn (Model $x) => ($codigo !== '' && in_array($codigo, array_map(self::codigo(...), $codigos($x)), true))
                 || ($palabras !== [] && in_array($palabras, array_map(self::palabras(...), $nombres($x)), true)));
             if ($hallados->isEmpty()) {
-                $hallados = $todos->filter(fn (Model $x) => $impedimento($x) === null
-                    && self::contiene(self::palabras(implode(' ', $nombres($x))), $palabras));
+                $hallados = $todos->filter(fn (Model $x) => self::contiene(self::palabras(implode(' ', $nombres($x))), $dichas, enteras: true));
             }
         }
 
@@ -358,10 +366,15 @@ class BorradorDeClaude
             return $sirven->first();
         }
 
+        $usables = $todos->filter(fn (Model $x) => $impedimento($x) === null);
+        $empiezan = $usables->filter(fn (Model $x) => self::contiene(self::palabras(implode(' ', $nombres($x))), $dichas, enteras: false));
         $preguntas[] = match (true) {
             $sirven->isNotEmpty() => self::cual($campo, '¿Cuál «'.$dicho.'»?', $tipo, $sirven, $opcion),
             $hallados->isNotEmpty() => self::pregunta($campo, '«'.$opcion($hallados->first()).'» '.$impedimento($hallados->first()).'.'),
-            default => self::pregunta($campo, 'No encontré '.$noHay),
+            $empiezan->isNotEmpty() => self::cual($campo, '¿Cuál «'.$dicho.'»?', $tipo, $empiezan, $opcion),
+            ($comparten = self::comparten($usables, $dichas, $codigos, $nombres))->isNotEmpty() => self::cual($campo,
+                'No encontré '.$noHay.' ¿Es alguna de estas opciones?', $tipo, $comparten, $opcion),
+            default => self::pregunta($campo, 'No encontré '.$noHay.' '.$cargar),
         };
 
         return null;
@@ -378,7 +391,8 @@ class BorradorDeClaude
      */
     private static function cual(string $campo, string $pregunta, string $tipo, Collection $entre, Closure $opcion): array
     {
-        $sobran = $entre->count() > self::MAXIMO_OPCIONES ? ' Son '.$entre->count().'; acá van '.self::MAXIMO_OPCIONES.'.' : '';
+        $sobran = $entre->count() > self::MAXIMO_OPCIONES ? ' Son '.$entre->count().'; acá van '.self::MAXIMO_OPCIONES
+            .'. Si no es ninguna, decime el nombre más completo o el código.' : '';
 
         return self::pregunta($campo, $pregunta.$sobran, $entre->take(self::MAXIMO_OPCIONES)->values()
             ->map(fn (Model $x) => ['valor' => $tipo.':'.$x->getKey(), 'texto' => $opcion($x)])->all());
@@ -403,19 +417,53 @@ class BorradorDeClaude
     }
 
     /**
-     * ¿Está todo lo que se dijo en el nombre? Alcanza el comienzo de cada palabra; un número
-     * tiene que ser el mismo («100 g» no es «1000 g»). «de», «la»… no cuentan.
+     * ¿Está todo lo que se dijo en el nombre? Con la palabra entera, en singular o plural, o
+     * solo con su comienzo. Un número tiene que ser el mismo: «100 g» no es «1000 g».
      *
      * @param  list<string>  $nombre
-     * @param  list<string>  $dichas
+     * @param  array<int, string>  $dichas
      */
-    private static function contiene(array $nombre, array $dichas): bool
+    private static function contiene(array $nombre, array $dichas, bool $enteras): bool
     {
-        $dichas = array_diff($dichas, ['de', 'del', 'la', 'las', 'el', 'los', 'y', 'con', 'para']);
+        return $dichas !== [] && collect($dichas)->every(fn (string $d) => collect($nombre)->contains(fn (string $n) => $enteras || ctype_digit($d)
+            ? array_intersect(self::formas($d), self::formas($n)) !== []
+            : Str::startsWith($n, self::formas($d))));
+    }
 
-        return $dichas !== [] && collect($dichas)->every(fn (string $d) => collect($nombre)->contains(fn (string $n) => ctype_digit($d)
-            ? $n === $d
-            : str_starts_with($n, (string) preg_replace('/(?<=[a-z]{3})s$/', '', $d))));
+    /**
+     * La palabra y su singular, si está en plural: «cocos» también es «coco», y «turrones», «turron».
+     *
+     * @return list<string>
+     */
+    private static function formas(string $palabra): array
+    {
+        return [$palabra, (string) preg_replace('/(?<=[a-z]{3})s$/', '', $palabra), (string) preg_replace('/(?<=[a-z]{3})es$/', '', $palabra)];
+    }
+
+    /**
+     * Los que comparten alguna palabra con lo que se dijo, o el código; primero los que
+     * comparten más. Un número que no es el código, o una palabra de una o dos letras, no
+     * hacen parecido a nadie: con «100 g» saldría medio catálogo.
+     *
+     * @template T of Model
+     *
+     * @param  Collection<int, T>  $entre
+     * @param  array<int, string>  $dichas
+     * @param  Closure(T): list<?string>  $codigos
+     * @param  Closure(T): list<?string>  $nombres
+     * @return Collection<int, T>
+     */
+    private static function comparten(Collection $entre, array $dichas, Closure $codigos, Closure $nombres): Collection
+    {
+        $cuantas = function (Model $x) use ($dichas, $codigos, $nombres): int {
+            $nombre = self::palabras(implode(' ', $nombres($x)));
+            $propios = array_filter(array_map(self::codigo(...), $codigos($x)));
+
+            return count(array_filter($dichas, fn (string $d) => in_array(self::codigo($d), $propios, true)
+                || (strlen($d) > 2 && ! ctype_digit($d) && self::contiene($nombre, [$d], enteras: false))));
+        };
+
+        return $entre->filter(fn (Model $x) => $cuantas($x) > 0)->sortByDesc($cuantas);
     }
 
     /**

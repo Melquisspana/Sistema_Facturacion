@@ -296,7 +296,7 @@ class BorradorDeClaudeTest extends TestCase
 
         $respuesta = $this->dejar(['cliente' => 'tienda repetida']);
         $this->assertCount(6, $respuesta['preguntas'][0]['opciones']);
-        $this->assertSame('¿Cuál «tienda repetida»? Son 8; acá van 6.', $respuesta['preguntas'][0]['pregunta']);
+        $this->assertSame('¿Cuál «tienda repetida»? Son 8; acá van 6. Si no es ninguna, decime el nombre más completo o el código.', $respuesta['preguntas'][0]['pregunta']);
     }
 
     public function test_un_cliente_que_no_se_puede_usar_no_deja_lugar_a_uno_parecido(): void
@@ -317,6 +317,26 @@ class BorradorDeClaudeTest extends TestCase
         foreach (['no existe', 'cliente borrado', 'cliente:'.$borrado->id, 'cliente:999999', '¿?', 'de la'] as $dicho) {
             $this->assertPregunta($this->dejar(['cliente' => $dicho]), 'cliente', 'No encontré un cliente activo y contribuyente que se llame «'.$dicho.'».');
         }
+    }
+
+    public function test_un_nombre_que_solo_empieza_igual_se_pregunta_y_no_se_elige(): void
+    {
+        $rosales = $this->clienteDePrueba(['nombre' => 'Rosales e Hijos', 'num_documento' => '0614-020202-102-2', 'nrc' => '765432-1']);
+        $this->assertPregunta($this->dejar(['cliente' => 'rosa', 'sala' => null]), 'cliente', '¿Cuál «rosa»?', ['cliente:'.$rosales->id]);
+
+        // Un producto apagado tampoco deja lugar a otra palabra: «coco» no es «Cocoa».
+        $this->coco->update(['activo' => false]);
+        $cocoa = Producto::factory()->create(['codigo' => 'CC-01', 'nombre' => 'Cocoa en polvo 100 g', 'precio_unitario' => 4]);
+        $this->assertPregunta($this->dejar(), 'productos.1', '«Coco 100 g (CO-01)» está inactivo en Productos.');
+        $this->coco->delete();
+        $this->assertPregunta($this->dejar(), 'productos.1', '¿Cuál «coco»?', ['producto:'.$cocoa->id]);
+    }
+
+    public function test_si_lo_dicho_como_cliente_es_una_sala_pide_tambien_el_cliente(): void
+    {
+        $this->salaDePrueba(['nombre' => 'Lourdes', 'codigo' => '0101']);
+
+        $this->assertPregunta($this->dejar(['cliente' => 'la de lourdes', 'sala' => null]), 'cliente', 'Si es el nombre de una sala, decime también de qué cliente es.');
     }
 
     // --- Encontrar la sala ---
@@ -356,6 +376,36 @@ class BorradorDeClaudeTest extends TestCase
 
         $this->assertSame('hecho', $this->dejar(['sala' => $dicho])['estado']);
         $this->assertSame($this->sala->id, Dte::sole()->cliente_sucursal_id);
+    }
+
+    /** @return array<string, array{string, bool}> lo que se dijo y si alcanza para elegirla */
+    public static function formasDeDecirLaSala(): array
+    {
+        return [
+            'con «sala»' => ['sala lourdes', true],
+            'con «pa la de»' => ['pa la de lourdes', true],
+            'su código y otra palabra' => ['la 0109', false],
+            'su código sin el cero' => ['sala 109', false],
+            'el texto de una opción' => ['Lourdes (0109)', false],
+            'con el nombre del cliente' => ['súper ejemplo lourdes', false],
+        ];
+    }
+
+    #[DataProvider('formasDeDecirLaSala')]
+    public function test_la_sala_se_encuentra_o_se_ofrece_como_la_diga(string $dicho, bool $alcanza): void
+    {
+        $lourdes = $this->salaDePrueba(['nombre' => 'Lourdes', 'codigo' => '0109']);
+        $this->salaDePrueba(['nombre' => 'Norte', 'codigo' => '0961']);
+
+        $respuesta = $this->dejar(['sala' => $dicho]);
+        if ($alcanza) {
+            $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+            $this->assertSame($lourdes->id, Dte::sole()->cliente_sucursal_id);
+
+            return;
+        }
+        $this->assertPregunta($respuesta, 'sala', 'que se llame «'.$dicho.'». ¿Es alguna de estas opciones?', ['sala:'.$lourdes->id]);
+        $this->assertStringNotContainsString('cargala', $respuesta['texto']);
     }
 
     public function test_la_sala_que_no_calza_se_pregunta_o_se_dice_por_que_no(): void
@@ -399,6 +449,49 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertSame([$this->coco->id], Dte::sole()->lineas->pluck('producto_id')->all());
     }
 
+    /** @return array<string, array{string, string}> */
+    public static function plurales(): array
+    {
+        return [
+            'dicho en plural' => ['Turrón de maní', 'turrones de maní'],
+            'guardado en plural' => ['Turrones de maní', 'turrón'],
+            'con ene' => ['Marañón confitado', 'marañones'],
+            'termina en e' => ['Dulce surtido', 'dulces surtidos'],
+            'abreviado' => ['Dulce de tamarindo', 'dulce d tamarindo'],
+        ];
+    }
+
+    #[DataProvider('plurales')]
+    public function test_el_plural_no_cambia_el_producto(string $nombre, string $dicho): void
+    {
+        $producto = Producto::factory()->create(['codigo' => 'ZZ-01', 'nombre' => $nombre, 'precio_unitario' => 2]);
+
+        $respuesta = $this->dejar(['productos' => [['producto' => $dicho, 'cantidad' => 3]]]);
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertSame([$producto->id], Dte::sole()->lineas->pluck('producto_id')->all());
+    }
+
+    public function test_si_no_lo_encuentra_ofrece_los_que_comparten_una_palabra_y_primero_los_mas_parecidos(): void
+    {
+        $otros = [];
+        foreach (range(1, 7) as $n) {
+            $otros[] = Producto::factory()->create(['codigo' => 'AA-'.$n, 'nombre' => 'Almendra rayada '.$n, 'precio_unitario' => 1])->id;
+        }
+        $pedir = fn (string $dicho) => $this->dejar(['productos' => [['producto' => $dicho, 'cantidad' => 1]]]);
+
+        // El peso solo no hace parecido a otro producto, ni una palabra de una o dos letras.
+        foreach (['coco 100 gramos', 'bolsas de coco', 'Coco 100 g (CO-01)'] as $dicho) {
+            $this->assertPregunta($pedir($dicho), 'productos.0', 'No encontré un producto activo que se llame «'.$dicho.'». ¿Es alguna de estas opciones?', ['producto:'.$this->coco->id]);
+        }
+
+        $exacto = Producto::factory()->create(['codigo' => 'ZZ-02', 'nombre' => 'Zapote con almendra rayada', 'precio_unitario' => 1]);
+        $respuesta = $pedir('zapote almendra rayada molida');
+        $this->assertSame('producto:'.$exacto->id, $respuesta['preguntas'][0]['opciones'][0]['valor']);
+        $this->assertStringContainsString('Son 8; acá van 6.', $respuesta['texto']);
+
+        $this->assertPregunta($pedir('guayaba'), 'productos.0', 'No encontré un producto activo que se llame «guayaba». Revisá el nombre o cargalo en Productos.');
+    }
+
     public function test_el_producto_que_no_calza_se_pregunta_o_se_dice_por_que_no(): void
     {
         $grande = Producto::factory()->create(['codigo' => 'CO-02', 'nombre' => 'Coco 250 g', 'precio_unitario' => 2]);
@@ -409,13 +502,15 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertSame('No lo hice todavía. 1) ¿Cuál «coco»? Coco 100 g (CO-01) / Coco 250 g (CO-02).', $respuesta['texto']);
 
         // Un número distinto es otro producto: «coco 1000 g» no es «coco 100 g».
-        $this->assertPregunta($pedir('coco 1000 g'), 'productos.1', 'No encontré un producto activo que se llame «coco 1000 g».');
+        $this->assertPregunta($pedir('coco 1000 g'), 'productos.1', 'No encontré un producto activo que se llame «coco 1000 g».', ['producto:'.$this->coco->id, 'producto:'.$grande->id]);
 
         $grande->update(['activo' => false]);
         $this->assertPregunta($pedir('coco 250 g'), 'productos.1', '«Coco 250 g (CO-02)» está inactivo en Productos.');
 
         $grande->delete();
-        $this->assertPregunta($pedir('coco 250 g'), 'productos.1', 'No encontré un producto activo que se llame «coco 250 g».');
+        $this->assertPregunta($pedir('coco 250 g'), 'productos.1', 'No encontré un producto activo que se llame «coco 250 g».', ['producto:'.$this->coco->id]);
+        // Una referencia que ya no está no se busca como palabras.
+        $this->assertPregunta($pedir('producto:'.$grande->id), 'productos.1', 'No encontré un producto activo que se llame «producto:'.$grande->id.'».');
     }
 
     public function test_un_producto_sin_precio_no_se_factura(): void
