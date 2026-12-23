@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Forma de la orden de compra del cliente que la exige (#169): `AAMM` + sala de 4
- * dígitos que empieza con 0 + correlativo, de 13 a 15 dígitos en total, con el año
+ * dígitos que empieza con 0 + correlativo, de 11 a 15 dígitos en total, con el año
  * y el mes a no más de un mes de la fecha del CCF. Órdenes ficticias.
  */
 class ReglaOrdenCompraFormaTest extends TestCase
@@ -32,24 +32,41 @@ class ReglaOrdenCompraFormaTest extends TestCase
         $this->assertSame([], $this->problemas('27010123456789', '2026-12-28'));
     }
 
-    public function test_de_13_a_15_digitos_cuadran_porque_el_correlativo_crece(): void
+    public function test_de_11_a_15_digitos_cuadran_porque_el_correlativo_crece(): void
     {
-        // Como vienen de Calleja: 2611 + sala 0932 + correlativo de 5, 6 o 7 cifras.
+        // Como vienen de Calleja: 2611 + sala 0932 + dos ceros + el número del pedido sin
+        // rellenar. Una sala nueva empieza con el pedido 1.
+        $this->assertSame([], $this->problemas('26110932001'));
+        $this->assertSame([], $this->problemas('261109320017'));
         $this->assertSame([], $this->problemas('2611093200172'));
         $this->assertSame([], $this->problemas('26110932001726'));
         $this->assertSame([], $this->problemas('261109320017265'));
     }
 
-    public function test_menos_de_13_o_mas_de_15_digitos_avisa(): void
+    public function test_menos_de_11_o_mas_de_15_digitos_avisa(): void
     {
         $this->assertSame(
-            ['La orden de compra «2611093200172651» tiene 16 dígitos y deben ser de 13 a 15.'],
+            ['La orden de compra «2611093200172651» tiene 16 dígitos y deben ser de 11 a 15.'],
             $this->problemas('2611093200172651'),
         );
         $this->assertSame(
-            ['La orden de compra «261109320017» tiene 12 dígitos y deben ser de 13 a 15.'],
-            $this->problemas('261109320017'),
+            ['La orden de compra «2611093200» tiene 10 dígitos y deben ser de 11 a 15.'],
+            $this->problemas('2611093200'),
         );
+    }
+
+    public function test_una_orden_corta_sin_los_dos_ceros_despues_de_la_sala_avisa(): void
+    {
+        // A 26110932001726 le comieron dos números: el largo ya no lo delata, la forma sí.
+        foreach (['261109320126', '261109321726', '26110932172', '261109320001'] as $orden) {
+            $this->assertSame(
+                ['A la orden de compra «'.$orden.'» parece faltarle algún número: cuando tiene '.strlen($orden)
+                    .' dígitos, después de la sala van dos ceros y el número del pedido.'],
+                $this->problemas($orden),
+            );
+        }
+        // Con 13 dígitos o más no se mira: hay órdenes que no llevan los dos ceros.
+        $this->assertSame([], $this->problemas('2611093293857'));
     }
 
     public function test_letras_o_simbolos_avisan(): void

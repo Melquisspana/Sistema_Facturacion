@@ -189,6 +189,22 @@ class CobrosAlbaranOrdenCasiIgualTest extends TestCase
         $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, app(VinculadorAlbaranes::class)->auditar($documento)['estado']);
     }
 
+    /** Con órdenes cortas, dos pedidos de la misma sala y del mismo mes siempre se parecen. */
+    public function test_el_albaran_con_la_orden_exacta_de_otro_ccf_vigente_no_se_ofrece(): void
+    {
+        $documento = $this->ccf('270109170081', '1010', codigoSala: '0917');
+        $otro = $this->ccf('270109170082', '1011');
+        $albaran = $this->albaran('AC01/0917/00/8', '270109170082', '0917');
+
+        $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, app(VinculadorAlbaranes::class)->auditar($documento)['estado']);
+
+        // Si el otro se invalidó en Hacienda, su orden ya no es de nadie: se vuelve a pedir revisión.
+        $otro->dte->forceFill(['estado' => 'invalidado'])->save();
+        $veredicto = app(VinculadorAlbaranes::class)->auditar($documento->fresh());
+        $this->assertSame(EstadoVinculacionAlbaran::Revisar, $veredicto['estado']);
+        $this->assertSame([$albaran->id], array_column($veredicto['candidatos'], 'id'));
+    }
+
     public function test_con_dos_candidatos_marca_y_dice_cuantos_pero_no_ofrece_el_clic(): void
     {
         $documento = $this->ccf('20100918002615', '1007');

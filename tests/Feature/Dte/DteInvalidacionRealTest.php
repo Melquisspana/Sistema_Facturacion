@@ -28,6 +28,7 @@ use App\Services\Rutas\EntregasCcf;
 use App\Support\HoraNegocio;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -841,6 +842,32 @@ class DteInvalidacionRealTest extends TestCase
 
         $log = Activity::where('log_name', 'dte_invalidacion')->latest('id')->first();
         $this->assertTrue($log->properties->get('revisar'));
+    }
+
+    /** Hacienda puede mandar un objeto donde va un texto, o un texto suelto en lugar de la lista. */
+    public function test_un_rechazo_que_no_viene_como_texto_se_guarda_como_texto(): void
+    {
+        $dte = $this->ncAceptada();
+        $casos = [
+            [['descripcionMsg' => ['texto' => 'Motivo inventado'], 'observaciones' => [['campo' => 'motivo.tipoAnulacion']]],
+                '{"texto":"Motivo inventado"}', ['{"campo":"motivo.tipoAnulacion"}']],
+            [['descripcionMsg' => 'Motivo inventado', 'observaciones' => 'Observación suelta inventada'],
+                'Motivo inventado', ['Observación suelta inventada']],
+        ];
+        foreach ($casos as [$respuesta, $descripcion, $observaciones]) {
+            Http::swap(new Factory);
+            $this->fakeHttp(['_http' => 400, 'estado' => 'RECHAZADO'] + $respuesta);
+
+            $r = $this->servicio()->transmitir($dte->refresh(), $this->evento(), true, true);
+
+            $this->assertSame('rechazado', $r['resultado']);
+            $this->assertSame($descripcion, $r['mensaje']);
+            $guardada = $dte->refresh()->respuesta_mh_invalidacion;
+            $this->assertSame($descripcion, $guardada['descripcionMsg']);
+            $this->assertSame($observaciones, $guardada['observaciones']);
+            $this->assertSame(EstadoDte::Aceptado, $dte->estado);
+            $this->artisan('dte:invalidacion-debug', ['dte' => $dte->id])->expectsOutputToContain($descripcion)->assertSuccessful();
+        }
     }
 
     public function test_rechazo_que_dice_ya_invalidado_queda_para_revision(): void

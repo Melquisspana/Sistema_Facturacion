@@ -15,6 +15,7 @@ use App\Services\Rutas\FacturarPedido;
 use App\Support\Dte\CandadoEndpointOficial;
 use App\Support\Dte\EndpointsHacienda;
 use App\Support\Dte\IdentidadRespuestaHacienda;
+use App\Support\Dte\TextoRespuestaMh;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -398,7 +399,11 @@ class DteInvalidacionService
             'estado' => is_array($cuerpo) ? ($cuerpo['estado'] ?? null) : null,
             'http_status' => $interpretado['http_status'],
             'codigoMsg' => is_array($cuerpo) ? ($cuerpo['codigoMsg'] ?? null) : null,
-            'descripcionMsg' => is_array($cuerpo) ? ($cuerpo['descripcionMsg'] ?? null) : $interpretado['mensaje'],
+            'descripcionMsg' => match (true) {
+                ! is_array($cuerpo) => $interpretado['mensaje'],
+                isset($cuerpo['descripcionMsg']) => TextoRespuestaMh::de($cuerpo['descripcionMsg']),
+                default => null,
+            },
             'selloRecibido' => $interpretado['sello'],
             'observaciones' => $interpretado['observaciones'] ?? [],
         ];
@@ -639,10 +644,8 @@ class DteInvalidacionService
 
         if (is_array($cuerpo) && filled($cuerpo['estado'] ?? null)) {
             $estado = strtoupper((string) $cuerpo['estado']);
-            $mensaje = (string) ($cuerpo['descripcionMsg'] ?? $cuerpo['mensaje'] ?? 'Sin mensaje.');
-            $obs = is_array($cuerpo['observaciones'] ?? null)
-                ? array_values(array_filter(array_map(fn ($o) => trim((string) $o), $cuerpo['observaciones']), fn ($o) => $o !== ''))
-                : [];
+            $mensaje = TextoRespuestaMh::de($cuerpo['descripcionMsg'] ?? $cuerpo['mensaje'] ?? 'Sin mensaje.');
+            $obs = TextoRespuestaMh::observaciones($cuerpo['observaciones'] ?? null);
             $sello = isset($cuerpo['selloRecibido']) ? (string) $cuerpo['selloRecibido'] : null;
 
             if (in_array($estado, ['PROCESADO', 'ACEPTADO', 'RECIBIDO'], true)) {

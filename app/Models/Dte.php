@@ -15,6 +15,7 @@ use App\Services\Dte\ValidadorReglasInvalidacion;
 use App\Support\Dinero;
 use App\Support\Dte\PoliticaInvalidacion;
 use App\Support\Dte\ReglaOrdenCompra;
+use App\Support\Dte\TextoRespuestaMh;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -299,26 +300,21 @@ class Dte extends Model
     }
 
     /**
-     * La respuesta guardada de Hacienda, siempre como texto, para mostrarla. Una observación
-     * que no vino como texto (el MH puede mandar objetos) sale tal cual, en JSON: ni rompe la
-     * pantalla ni se pierde.
+     * La respuesta guardada de Hacienda, siempre como texto, para mostrarla
+     * ({@see TextoRespuestaMh}).
      *
      * @return array{estado: string, codigoMsg: string, descripcionMsg: string, clasificaMsg: string, observaciones: list<string>}
      */
     public function respuestaMhEnTexto(): array
     {
-        $texto = fn (mixed $valor): string => trim(is_array($valor)
-            ? (string) json_encode($valor, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-            : (string) $valor);
-        $dato = fn (string $clave): string => $texto(data_get($this->respuesta_mh, $clave));
+        $dato = fn (string $clave): mixed => Arr::get($this->respuesta_mh ?? [], $clave);
 
         return [
-            'estado' => $dato('estado'),
-            'codigoMsg' => $dato('codigoMsg'),
-            'descripcionMsg' => $dato('descripcionMsg'),
-            'clasificaMsg' => $dato('clasificaMsg'),
-            'observaciones' => collect(Arr::wrap(data_get($this->respuesta_mh, 'observaciones')))
-                ->map($texto)->filter(fn (string $observacion) => $observacion !== '')->values()->all(),
+            'estado' => TextoRespuestaMh::de($dato('estado')),
+            'codigoMsg' => TextoRespuestaMh::de($dato('codigoMsg')),
+            'descripcionMsg' => TextoRespuestaMh::de($dato('descripcionMsg')),
+            'clasificaMsg' => TextoRespuestaMh::de($dato('clasificaMsg')),
+            'observaciones' => TextoRespuestaMh::observaciones($dato('observaciones')),
         ];
     }
 

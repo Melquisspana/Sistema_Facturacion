@@ -23,14 +23,16 @@ use Carbon\CarbonInterface;
  * representación gráfica, para que la UI y el backend nunca discrepen.
  *
  * También guarda la FORMA de la orden del cliente que la exige: `AAMM` + la sala
- * (4 dígitos, empieza con 0) + un correlativo que crece con el tiempo, así que
- * vienen de 13, 14 y 15 dígitos (ej. 2611 0932 0017265). El año y el mes de la
- * orden van a no más de un mes de la fecha del CCF. La forma solo AVISA (el
- * usuario confirma y se genera igual); la usan la emisión y la auditoría de Auditoría › Órdenes de compra.
+ * (4 dígitos, empieza con 0) + el correlativo, que crece con el tiempo (ej. 2611 0932
+ * 0017265): una sala nueva empieza con 11 dígitos y ya hay de 15. En las de 11 y 12 el
+ * correlativo son dos ceros y el número del pedido, y solo a esas se les exige: hay de 13
+ * a 15 que no llevan los ceros (ej. 2606 0936 907318). El año y el mes de la orden van a no
+ * más de un mes de la fecha del CCF. La forma solo AVISA (el usuario confirma y se genera
+ * igual); la usan la emisión y la auditoría de Auditoría › Órdenes de compra.
  */
 final class ReglaOrdenCompra
 {
-    public const LARGO_MINIMO = 13;
+    public const LARGO_MINIMO = 11;
 
     public const LARGO_MAXIMO = 15;
 
@@ -76,6 +78,13 @@ final class ReglaOrdenCompra
         $problemas = [];
         if ($orden[4] !== '0') {
             $problemas[] = 'El quinto dígito de la orden de compra «'.$orden.'» debería ser 0.';
+        }
+
+        // Una orden corta puede ser una de 14 a la que le comieron números: con 11 o 12 dígitos
+        // se mira también lo que sigue a la sala. Con más no, porque no todas llevan los dos ceros.
+        if (strlen($orden) < 13 && preg_match('/^\d{8}00[1-9]/', $orden) !== 1) {
+            $problemas[] = 'A la orden de compra «'.$orden.'» parece faltarle algún número: cuando tiene '.strlen($orden)
+                .' dígitos, después de la sala van dos ceros y el número del pedido.';
         }
 
         $anio = 2000 + (int) substr($orden, 0, 2);

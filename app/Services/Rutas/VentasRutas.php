@@ -330,7 +330,8 @@ class VentasRutas
             $linea->ruta_id = $zona?->id;
             $linea->ruta_nombre = $zona?->nombre;
             $nc = $linea->tipo === '05';
-            $factor = ! $nc && (float) $linea->base != 0 ? 1 - (float) $linea->descuento / (float) $linea->base : 1;
+            // El descuento va en el resumen y las líneas sin descontar, en la venta y en la nota.
+            $factor = (float) $linea->base != 0 ? 1 - (float) $linea->descuento / (float) $linea->base : 1;
             // Las FEX de listas de empaque no tienen producto_id ni código: la descripción
             // congelada identifica la presentación entre meses. El cliente DTE es el vinculado de exportación.
             if ($linea->tipo_referencia === '11') {

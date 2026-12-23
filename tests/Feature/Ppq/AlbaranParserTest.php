@@ -138,6 +138,21 @@ class AlbaranParserTest extends TestCase
         $this->assertSame('26090911006492', $this->parser()->desdeTexto($texto)['oc']);
     }
 
+    public function test_la_oc_del_pedido_se_lee_con_11_a_15_digitos(): void
+    {
+        // El número del pedido va sin rellenar: una sala nueva empieza con 11 dígitos y
+        // una con muchos pedidos ya va por 15.
+        $texto = fn (string $oc) => "Albarán de Compras\nPedido de Compras 00/8/27 de Fecha 05/01/2027 Ref. \n{$oc}\n"
+            ."AC01/0917/00/7\nTOTAL ALBARAN 168.62";
+
+        foreach (['27010917008', '270109170081', '2701091700813', '27010917008136', '270109170081365'] as $oc) {
+            $this->assertSame($oc, $this->parser()->desdeTexto($texto($oc))['oc']);
+        }
+        foreach (['2701091700', '2701091700813650'] as $oc) {
+            $this->assertNull($this->parser()->desdeTexto($texto($oc))['oc'], $oc);
+        }
+    }
+
     public function test_monto_formato_europeo(): void
     {
         // 1.234,56 (punto miles, coma decimal)

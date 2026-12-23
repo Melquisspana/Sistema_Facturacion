@@ -87,9 +87,9 @@
                 @if ($evento->estado === 'recibido' && ! $evento->sello_recibido)
                     <p>Dada por recibida: se verificó en Hacienda que tiene este aviso.</p>
                 @elseif ($evento->respuesta_mh)
-                    <p>{{ $evento->respuesta_mh['mensaje'] ?? $evento->respuesta_mh['descripcionMsg'] ?? '' }}</p>
-                    @foreach (($evento->respuesta_mh['observaciones'] ?? []) as $observacion)
-                        <p role="alert">{{ is_string($observacion) ? $observacion : json_encode($observacion, JSON_UNESCAPED_UNICODE) }}</p>
+                    <p>{{ \App\Support\Dte\TextoRespuestaMh::de($evento->respuesta_mh['mensaje'] ?? $evento->respuesta_mh['descripcionMsg'] ?? '') }}</p>
+                    @foreach (\App\Support\Dte\TextoRespuestaMh::observaciones($evento->respuesta_mh['observaciones'] ?? null) as $observacion)
+                        <p role="alert">{{ $observacion }}</p>
                     @endforeach
                 @endif
             </section>

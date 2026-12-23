@@ -100,6 +100,21 @@ class OrdenCompraFormaAvisoTest extends TestCase
         $this->assertSame(EstadoDte::Generado, $dte->refresh()->estado);
     }
 
+    public function test_orden_de_una_sala_nueva_genera_sin_pedir_confirmacion(): void
+    {
+        // Los pedidos 81 y 8 de la sala en enero: órdenes de 12 y de 11 dígitos.
+        $this->travelTo(Carbon::parse('2027-01-06 10:00:00', HoraNegocio::zona()));
+
+        foreach (['270101230081', '27010123008'] as $orden) {
+            $dte = $this->borrador($orden);
+            $this->actingAs($this->usuario('facturacion'))
+                ->post(route('facturacion.generar', $dte))
+                ->assertRedirect(route('facturacion.show', $dte));
+
+            $this->assertSame(EstadoDte::Generado, $dte->refresh()->estado);
+        }
+    }
+
     public function test_orden_con_otra_forma_avisa_y_no_genera_sin_confirmar(): void
     {
         $dte = $this->borrador('2611012345678901');
@@ -107,8 +122,8 @@ class OrdenCompraFormaAvisoTest extends TestCase
 
         $this->actingAs($usuario)->get(route('facturacion.edit', $dte))
             ->assertOk()
-            ->assertSee('tiene 16 dígitos y deben ser de 13 a 15')
-            ->assertSeeText('Las órdenes de este cliente tienen de 13 a 15 números')
+            ->assertSee('tiene 16 dígitos y deben ser de 11 a 15')
+            ->assertSeeText('Las órdenes de este cliente tienen de 11 a 15 números')
             ->assertDontSeeText('14 números')
             ->assertSee('Revisé la orden: generar igual');
 
@@ -232,7 +247,7 @@ class OrdenCompraFormaAvisoTest extends TestCase
             ->get(route('auditoria.ordenes_compra'))
             ->assertOk()
             ->assertSee('INT-MALO')
-            ->assertSee('tiene 16 dígitos y deben ser de 13 a 15')
+            ->assertSee('tiene 16 dígitos y deben ser de 11 a 15')
             ->assertDontSee('INT-BUENO')
             ->assertDontSee('«99»', false);
 
@@ -302,7 +317,7 @@ class OrdenCompraFormaAvisoTest extends TestCase
         $this->actingAs($this->usuario('administrador'))
             ->get(route('auditoria.ordenes_compra'))
             ->assertOk()
-            ->assertSeeText('de 13 a 15 números')
+            ->assertSeeText('de 11 a 15 números')
             ->assertSeeText('el quinto es un 0')
             ->assertDontSeeText('14 números');
     }

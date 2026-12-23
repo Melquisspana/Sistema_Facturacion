@@ -51,8 +51,9 @@ class AlbaranParser
 
         $oc = $this->buscar($texto, '/(?:orden\s*de\s*compra|orden|o\.?\s*c\.?|OC)\D{0,15}(\d{8,})/i', $debug, 'oc');
         // Formato actual de Calleja: «Pedido de Compras 00/6492/26 de Fecha 23/09/2026 Ref.
-        // 26090911006492». La OC es la referencia de 14 dígitos que sigue a «Ref.».
-        $oc ??= $this->buscar($texto, '/Pedido\s+de\s+Compras[^\n]*?Ref\.?\s*(\d{14})\b/i', $debug, 'oc_pedido');
+        // 26090911006492». La OC es la referencia que sigue a «Ref.»: de 11 a 15 dígitos, porque
+        // termina en el número del pedido sin rellenar (el mismo 6492 de «00/6492/26»).
+        $oc ??= $this->buscar($texto, '/Pedido\s+de\s+Compras[^\n]*?Ref\.?\s*(\d{11,15})\b/i', $debug, 'oc_pedido');
         if (preg_match('/\bAC04\s*-\s*Albar[aá]n\s+Devoluci[oó]n\b/iu', $texto)) {
             return $this->devolucion($texto, $oc, $debug);
         }

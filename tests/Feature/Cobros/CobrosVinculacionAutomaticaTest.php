@@ -9,7 +9,14 @@ use App\Models\Cobros\CobroDocumento;
 use App\Models\Dte;
 use App\Models\Establecimiento;
 use App\Models\PpqAlbaran;
+use App\Models\User;
+use App\Services\Cobros\VinculadorAlbaranes;
+use App\Services\Ppq\AlbaranParser;
+use App\Services\Ppq\AlbaranPersistidor;
+use App\Services\Ppq\GmailClient;
+use App\Services\Rutas\EntregasCcf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\Concerns\PreparaEmisorDte;
 use Tests\TestCase;
@@ -51,11 +58,11 @@ class CobrosVinculacionAutomaticaTest extends TestCase
 
     // ------------------------------------------------------------------ utilidades
 
-    private function dte(string $control, string $oc = self::OC): Dte
+    private function dte(string $control, string $oc = self::OC, array $extra = []): Dte
     {
         $this->estab ??= $this->crearEmisorDte()['estab'];
 
-        return Dte::create([
+        return Dte::create($extra + [
             'establecimiento_id' => $this->estab->id,
             'tipo_dte' => '03',
             'estado' => 'aceptado',
@@ -188,6 +195,77 @@ class CobrosVinculacionAutomaticaTest extends TestCase
         $ccf->refresh();
         $this->assertNull($ccf->ppq_albaran_id);
         $this->assertNull($ccf->vinculado_en, 'Sin la llave, la corrida no debe escribir ningún vínculo.');
+    }
+
+    /**
+     * De punta a punta en enero: el correo de Calleja trae una orden de 12 dígitos (pedido 81
+     * de la sala). Entra con su orden, se une solo a su CCF y el CCF sale de «Por entregar».
+     */
+    public function test_albaran_del_correo_con_orden_de_12_digitos_se_une_a_su_ccf(): void
+    {
+        $this->travelTo('2027-01-06 10:00:00');
+        Storage::fake('local');
+        $sala = $this->cliente->sucursales()->create(['codigo' => '0917', 'nombre' => 'Sala de Ejemplo']);
+        config(['dte.ambiente' => '01', 'rutas.entregas_desde' => '2026-09-28', 'ppq.cliente_default_id' => $this->cliente->id,
+            'ppq.albaranes.sincronizacion_automatica' => true, 'cobros.alta.automatica' => true, 'cobros.vinculacion.automatica' => true]);
+        $dte = $this->dte('DTE-03-M001P002-000000000000012', '270109170081', ['fecha_emision' => '2027-01-05', 'cliente_sucursal_id' => $sala->id]);
+        $ccf = $this->documento($dte);
+        $ccf->update(['fecha_emision' => '2027-01-05']);
+        $this->assertCount(1, app(EntregasCcf::class)->porEntregar());
+
+        $this->app->instance(AlbaranParser::class, new class extends AlbaranParser
+        {
+            public function desdePdf(string $pdfBytes): array
+            {
+                return $this->desdeTexto($pdfBytes);
+            }
+        });
+        $this->app->instance(GmailClient::class, new class extends GmailClient
+        {
+            public function __construct() {}
+
+            public function disponible(): bool
+            {
+                return true;
+            }
+
+            protected function listar(string $q, int $limite): array
+            {
+                return [['id' => 'msg-enero', 'asunto' => 'Albarán AC01/0917/00/7', 'fecha' => '2027-01-06']];
+            }
+
+            public function adjuntos(string $messageId): array
+            {
+                return [['filename' => 'albaran.pdf', 'mime' => 'application/pdf', 'data' => "Albarán de Compras\n"
+                    ."Pedido de Compras 00/81/27 de Fecha 04/01/2027 Ref. \n270109170081\nAC01/0917/00/7\n06/01/2027\nTOTAL ALBARAN 118.46"]];
+            }
+        });
+        $this->artisan('ppq:sincronizar-albaranes', ['--desde' => '2027-01-06', '--hasta' => '2027-01-06', '--aplicar' => true])->assertSuccessful();
+        $this->artisan('cobros:sincronizar', ['--cliente' => $this->cliente->id, '--aplicar' => true, '--vincular' => true])->assertSuccessful();
+
+        $albaran = PpqAlbaran::sole();
+        $this->assertSame('270109170081', $albaran->numero_orden_compra);
+        $this->assertSame(EstadoVinculacionAlbaran::Vinculado, $ccf->refresh()->vinculacion_estado);
+        $this->assertSame($albaran->id, $ccf->ppq_albaran_id);
+        $this->assertCount(0, app(EntregasCcf::class)->porEntregar());
+    }
+
+    /** Entró sin orden, la oficina lo unió a mano, y vuelve a llegar con ella: sigue siendo el de su CCF. */
+    public function test_albaran_unido_a_mano_que_vuelve_a_llegar_con_su_orden_conserva_su_ccf(): void
+    {
+        $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000000013', '260909170081'));
+        $otro = $this->documento($this->dte('DTE-03-M001P002-000000000000014', '260909170092'));
+        $albaran = $this->albaranEntrega('AC01/0917/00/7', ['numero_orden_compra' => null]);
+        app(VinculadorAlbaranes::class)->vincularAMano($ccf, $albaran, User::factory()->create(), 'Lo revisé en el PDF.');
+
+        app(AlbaranPersistidor::class)->registrarConSala(['numero_albaran' => 'AC01/0917/00/7', 'numero_orden_compra' => '260909170081',
+            'fecha_albaran' => '17/09/2026', 'monto_albaran' => '118.46', 'gmail_message_id' => 'reenvio'], 'gmail');
+        config(['cobros.alta.automatica' => true, 'cobros.vinculacion.automatica' => true]);
+        $this->artisan('cobros:sincronizar', ['--cliente' => $this->cliente->id, '--aplicar' => true, '--vincular' => true])->assertSuccessful();
+
+        $this->assertSame($albaran->id, PpqAlbaran::sole()->id);
+        $this->assertSame($albaran->id, $ccf->refresh()->ppq_albaran_id);
+        $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, $otro->refresh()->vinculacion_estado, 'No se le ofrece la entrega de otro.');
     }
 
     /** El ensayo en seco audita la vinculación pero nunca la escribe, con la llave en cualquier estado. */
