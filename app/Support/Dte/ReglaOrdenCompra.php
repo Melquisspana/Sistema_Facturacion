@@ -23,11 +23,12 @@ use Carbon\CarbonInterface;
  * representación gráfica, para que la UI y el backend nunca discrepen.
  *
  * También guarda la FORMA de la orden del cliente que la exige: `AAMM` + la sala
- * (4 dígitos, empieza con 0) + dos ceros + el número del pedido sin rellenar, que crece
- * con el tiempo (ej. 2611 0932 00 17265): una sala nueva empieza con 11 dígitos y ya hay
- * de 15. El año y el mes de la orden van a no más de un mes de la fecha del CCF. La forma
- * solo AVISA (el usuario confirma y se genera igual); la usan la emisión y la auditoría de
- * Auditoría › Órdenes de compra.
+ * (4 dígitos, empieza con 0) + el correlativo, que crece con el tiempo (ej. 2611 0932
+ * 0017265): una sala nueva empieza con 11 dígitos y ya hay de 15. En las de 11 y 12 el
+ * correlativo son dos ceros y el número del pedido, y solo a esas se les exige: hay de 13
+ * a 15 que no llevan los ceros (ej. 2606 0936 907318). El año y el mes de la orden van a no
+ * más de un mes de la fecha del CCF. La forma solo AVISA (el usuario confirma y se genera
+ * igual); la usan la emisión y la auditoría de Auditoría › Órdenes de compra.
  */
 final class ReglaOrdenCompra
 {
