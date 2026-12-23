@@ -19,6 +19,7 @@ use App\Support\EjercicioControl;
 use App\Support\IdentidadPpq;
 use App\Support\OrdenCompra;
 use App\Support\Sala;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -242,7 +243,8 @@ class VinculadorAlbaranes
     /**
      * Albaranes de ENTREGA libres —sin otro documento ni otro DTE que los reclame, y no de
      * otro cliente— de la MISMA sala que el CCF, cuya OC es casi igual a la suya
-     * ({@see OrdenCompra::casiIgual()}). La sala del CCF es la de su sucursal o, si no la
+     * ({@see OrdenCompra::casiIgual()}) y no es la de otro CCF vigente: ese albarán es del
+     * otro, aunque las órdenes se parezcan. La sala del CCF es la de su sucursal o, si no la
      * tiene, la que trae su OC. Sin sala no se busca: sin ella «casi igual» es cualquiera.
      *
      * @return Collection<int, PpqAlbaran>
@@ -267,8 +269,24 @@ class VinculadorAlbaranes
             ->orderBy('id')
             ->get()
             ->filter(fn (PpqAlbaran $a) => Sala::normalizar($a->sala_codigo ?: Albaran::salaDesdeNumero($a->numero_albaran)) === $sala
-                && OrdenCompra::casiIgual($oc, $a->numero_orden_compra))
+                && OrdenCompra::casiIgual($oc, $a->numero_orden_compra)
+                && ! $this->otrosCcfConLaOrden($documento, OrdenCompra::normalizar($a->numero_orden_compra))->exists())
             ->values();
+    }
+
+    /**
+     * Los OTROS CCF vigentes con esta orden de compra. No cuenta el invalidado, ni el
+     * refacturado: su venta la factura ahora el CCF nuevo.
+     *
+     * @return Builder<CobroDocumento>
+     */
+    private function otrosCcfConLaOrden(CobroDocumento $documento, string $oc): Builder
+    {
+        return CobroDocumento::where('tipo_dte', '03')
+            ->where('id', '!=', $documento->id)
+            ->whereHas('dte', fn ($q) => $q->whereRaw("REPLACE(REPLACE(numero_orden_compra, '-', ''), ' ', '') = ?", [$oc])
+                ->where('estado', '!=', EstadoDte::Invalidado->value))
+            ->whereNotIn('dte_id', app(Refacturacion::class)->ccfRefacturados());
     }
 
     /**
@@ -442,13 +460,7 @@ class VinculadorAlbaranes
         // los aún no vinculados. El importe no decide cuál de dos facturas es la buena.
         $oc = OrdenCompra::normalizar($albaran->numero_orden_compra);
         if ($oc !== '') {
-            // Un CCF refacturado tampoco compite: su venta la factura ahora el CCF nuevo.
-            $competidores = CobroDocumento::where('tipo_dte', '03')
-                ->where('id', '!=', $documento->id)
-                ->whereHas('dte', fn ($q) => $q->whereRaw("REPLACE(REPLACE(numero_orden_compra, '-', ''), ' ', '') = ?", [$oc])
-                    ->where('estado', '!=', EstadoDte::Invalidado->value))
-                ->whereNotIn('dte_id', app(Refacturacion::class)->ccfRefacturados())
-                ->pluck('numero_control');
+            $competidores = $this->otrosCcfConLaOrden($documento, $oc)->pluck('numero_control');
             if ($competidores->isNotEmpty()) {
                 $contradicciones[] = 'otros CCF comparten la orden de compra: '.$competidores->implode(', ');
             }
