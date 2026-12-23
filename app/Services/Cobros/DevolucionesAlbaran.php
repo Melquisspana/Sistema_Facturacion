@@ -12,6 +12,7 @@ use App\Models\PpqAlbaran;
 use App\Services\Ppq\AlbaranParser;
 use App\Support\Albaran;
 use App\Support\Dinero;
+use App\Support\EjercicioControl;
 use App\Support\IdentidadPpq;
 use App\Support\NumeroAlbaran;
 use App\Support\OrdenCompra;
@@ -120,7 +121,7 @@ class DevolucionesAlbaran
             $referencia = $guardada;
         }
         if (filled($referencia)) {
-            $dte = IdentidadPpq::dteLocal($referencia, (string) config('dte.ambiente'));
+            $dte = $this->ccfReferenciado($referencia, $nota);
         } else {
             $oc = OrdenCompra::normalizar($nota->numero_orden_compra);
             $candidatos = $oc === '' ? collect() : Dte::where('tipo_dte', '03')
@@ -147,6 +148,24 @@ class DevolucionesAlbaran
         };
 
         return ['dte' => $motivo === null ? $dte : null, 'motivo' => $motivo];
+    }
+
+    /**
+     * El CCF que nombra la nota. El número vuelve a 1 cada año: si está en más de uno, es el
+     * emitido hasta la fecha de la nota y más cercano a ella. Sin fecha no se adivina.
+     */
+    private function ccfReferenciado(string $referencia, PpqAlbaran $nota): ?Dte
+    {
+        $ambiente = (string) config('dte.ambiente');
+        $dte = IdentidadPpq::dteLocal($referencia, $ambiente);
+        if ($dte !== null || $nota->fecha_albaran === null) {
+            return $dte;
+        }
+
+        $emision = Dte::where(IdentidadPpq::columnaNormalizada(), IdentidadPpq::normalizar($referencia))
+            ->where('ambiente', $ambiente)->whereDate('fecha_emision', '<=', $nota->fecha_albaran)->max('fecha_emision');
+
+        return $emision === null ? null : IdentidadPpq::dteLocal($referencia, $ambiente, EjercicioControl::de($emision));
     }
 
     public function vincularRecibida(PpqAlbaran $nota, ?string $referencia = null): string

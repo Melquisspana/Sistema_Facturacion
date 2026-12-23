@@ -9,6 +9,7 @@ use App\Models\Dte;
 use App\Models\Empresa;
 use App\Models\Establecimiento;
 use App\Models\PpqAlbaran;
+use App\Services\Cobros\DevolucionesAlbaran;
 use App\Services\Cobros\VinculadorAlbaranes;
 use App\Services\Ppq\AlbaranParser;
 use App\Services\Ppq\GmailClient;
@@ -42,12 +43,12 @@ class AlbaranAc04CorreoTest extends TestCase
         });
     }
 
-    private function ccf(?Cliente $cliente = null, string $control = 'DTE-03-M001P002-000000000004826'): Dte
+    private function ccf(?Cliente $cliente = null, string $control = 'DTE-03-M001P002-000000000004826', array $extra = []): Dte
     {
         $empresa = Empresa::create(['razon_social' => 'Dulcería de Ejemplo', 'ambiente' => '00', 'activo' => true]);
         $estab = Establecimiento::create(['empresa_id' => $empresa->id, 'codigo' => 'M001', 'nombre' => 'Matriz', 'activo' => true]);
 
-        return Dte::create(['establecimiento_id' => $estab->id, 'cliente_id' => ($cliente ?? $this->cliente)->id,
+        return Dte::create($extra + ['establecimiento_id' => $estab->id, 'cliente_id' => ($cliente ?? $this->cliente)->id,
             'tipo_dte' => '03', 'estado' => 'aceptado', 'ambiente' => '01', 'sello_recepcion' => 'SELLO-FICTICIO',
             'numero_control' => $control, 'numero_orden_compra' => '26110148008765',
             'fecha_emision' => '2026-11-17', 'hora_emision' => '09:00:00', 'total_pagar' => '245.60', 'total_gravado' => '220.00', 'descuento_porcentaje_aplicado' => '0.00', 'iva_retenido' => '0.00']);
@@ -157,6 +158,55 @@ class AlbaranAc04CorreoTest extends TestCase
         config(['cobros.alta.automatica' => true, 'cobros.vinculacion.automatica' => true]);
         $this->artisan('cobros:sincronizar', ['--cliente' => $this->cliente->id, '--aplicar' => true, '--vincular' => true])->assertSuccessful();
         $this->assertSame($ccf->id, PpqAlbaran::sole()->dte_id);
+    }
+
+    // ---------- El número vuelve a 1 cada año: el mismo CCF puede estar en 2026 y en 2027 ----------
+
+    /** Los dos CCF con el número de la nota: el de noviembre de 2026 y el que se diga de 2027. */
+    private function mismoNumeroEnDosAnios(string $fecha2027, array $extra2027 = []): array
+    {
+        return [$this->ccf(), $this->ccf(extra: $extra2027 + ['fecha_emision' => $fecha2027, 'numero_orden_compra' => '27010148008765'])];
+    }
+
+    public function test_con_el_mismo_numero_en_dos_anios_se_une_al_ccf_del_anio_de_la_nota(): void
+    {
+        [, $de2027] = $this->mismoNumeroEnDosAnios('2027-01-05');
+        $this->texto = str_replace('18/11/2026', '08/01/2027', $this->texto);
+        $this->sincronizar();
+        $this->assertSame($de2027->id, PpqAlbaran::sole()->dte_id);
+
+        // Con la nota unida, la diferencia de la entrega cuadra y el CCF queda vinculado.
+        $doc = CobroDocumento::create(['dte_id' => $de2027->id, 'cliente_id' => $this->cliente->id,
+            'tipo_dte' => '03', 'numero_control' => $de2027->numero_control, 'monto' => '245.60', 'fecha_emision' => '2027-01-05']);
+        PpqAlbaran::create(['numero_albaran' => 'AC01/0148/00/9427', 'numero_orden_compra' => '27010148008765',
+            'fecha_albaran' => '2027-01-06', 'monto_albaran' => '246.23']);
+        $this->assertSame(EstadoVinculacionAlbaran::Vinculado, app(VinculadorAlbaranes::class)->aplicar($doc));
+    }
+
+    public function test_un_ccf_del_anio_pasado_devuelto_en_enero_no_se_une_al_que_todavia_no_existia(): void
+    {
+        [$de2026] = $this->mismoNumeroEnDosAnios('2027-01-20');
+        $this->texto = str_replace('18/11/2026', '08/01/2027', $this->texto);
+        $this->sincronizar();
+        $this->assertSame($de2026->id, PpqAlbaran::sole()->dte_id);
+    }
+
+    public function test_sin_fecha_en_la_nota_y_con_dos_anios_posibles_no_se_adivina(): void
+    {
+        [, $de2027] = $this->mismoNumeroEnDosAnios('2027-01-05');
+        $nota = PpqAlbaran::create(['numero_albaran' => 'AC04/0148/00/8427', 'monto_albaran' => '2.10', 'origen' => 'gmail']);
+
+        $this->assertStringContainsString('sin vincular', app(DevolucionesAlbaran::class)->vincularRecibida($nota, $de2027->numero_control));
+        $this->assertNull($nota->refresh()->dte_id);
+    }
+
+    public function test_el_ccf_del_anio_de_la_nota_en_otra_sala_se_sigue_rechazando(): void
+    {
+        $otra = $this->cliente->sucursales()->create(['codigo' => '0149', 'nombre' => 'Otra Sala de Ejemplo']);
+        $this->mismoNumeroEnDosAnios('2027-01-05', ['cliente_sucursal_id' => $otra->id]);
+        $this->texto = str_replace('18/11/2026', '08/01/2027', $this->texto);
+        $this->sincronizar('otra sala');
+        $this->assertNull(PpqAlbaran::sole()->dte_id);
     }
 
     public function test_un_reenvio_no_cambia_la_referencia_de_la_evidencia_guardada(): void
