@@ -231,6 +231,7 @@ Tomado de las fichas de Gastos y Rutas.
 - Un solo componente `x-insignia` (sale de `x-planta.badge`) que recibe el color que da el enum: `x-rutas.estado-badge`, `x-estado-dte-badge` y `x-configuracion.badge` lo usan por dentro.
 - `x-planta.toggle-activo` se reemplaza por `x-asistencia.estado`, que ya hace lo mismo y además recibe el permiso; pasa a llamarse `x-estado-activo`.
 - Colores con significado: verde = listo/activo, ámbar = falta algo, rojo = rechazado/error, gris = inactivo/borrador, índigo/azul = en proceso.
+- **«De Claude»** (22/12/2026) no es un estado: dice de dónde salió el borrador. Va en celeste (`bg-sky-100 text-sky-700`) junto al tipo de documento, no en la columna de estado.
 
 ### Pantalla táctil (Pedidos)
 
@@ -362,6 +363,14 @@ Facturación › «Llegó de pedidos» (`facturacion/por-facturar`), con su luga
 - **«Facturar» va directo al borrador** cuando hay una sola OC clara (la que anotó el vendedor, o la única del correo) o la sala no pide OC, y el emisor se elige solo. El formulario sale solo si falta la OC, hay varias para elegir o hay que elegir el emisor; ahí la única OC del correo ya viene puesta. Si la sala tiene otro pedido abierto sin OC propia, la del correo puede ser de ese: no va directo ni viene puesta, sale en «Esperando OC» con «Revisar OC» y el aviso «La sala tiene otro pedido sin OC: revisá de cuál es esta OC.», y se elige en el formulario viendo su detalle. Si algo frena al ir directo, se abre el formulario con lo que falta. El resto que llega con una parte ya facturada nunca va directo: lleva la OC del CCF de esa parte (no una del correo, que suele ser la del próximo pedido), sale en «Esperando OC» con «Revisar OC» y el aviso «Esa OC ya tiene un CCF», y el formulario la trae puesta con ese aviso. La ficha del pedido usa el mismo botón (`facturacion/por-facturar/_facturar`).
 - Siguen igual: un borrador por sala, el CCF con todo lo que llegó (se baja en el editor lo que la OC no pide) y dos envíos en un solo CCF.
 - **«Volvió a la fábrica»** (27/11/2026): secundario, entre «Imprimir hoja» y «Facturar», solo para quien factura y solo si nada del pedido está en un CCF (tampoco en borrador). Abre un `x-modal` con la pregunta, qué va a pasar («no vuelve a pendiente ni se manda otra vez; no cambia inventario, cobros ni documentos»), el campo «Motivo» (obligatorio, hasta 200) y, al pie, «Cancelar» y el de peligro «Sí, volvió a la fábrica». Si el servidor rechaza el motivo, el diálogo vuelve abierto en esa fila con lo escrito. El pedido queda cerrado con la etiqueta gris «Volvió a la fábrica»; en su ficha, «Volvió a la fábrica el dd/mm/aaaa · Motivo: … · Lo marcó …», y sus envíos sin tachar, con «Salió y volvió a la fábrica», no como deshechos.
+
+### Borradores que deja Claude (22/12/2026)
+
+Un crédito fiscal que Claude dejó en borrador ([decisión 0012](decisiones/0012-borradores-que-deja-claude.md)) se ve como cualquier otro, más esto:
+
+- **Aviso arriba, en la ficha y en el editor** (`facturacion/partials/lo-dejo-claude`): la caja ámbar de «espera» con «Lo dejó Claude el 21/12/2026 19:05» en negrita, «Lo que pediste: «…»» con la frase tal cual, el cliente con su NIT y su NRC (los nombres se repiten) y qué revisar antes de emitir. Ya emitido queda una línea gris: «Lo dejó Claude el …».
+- **Etiqueta «De Claude»** en la lista de Facturación, en la tabla y en la tarjeta del celular, solo mientras sea borrador.
+- **Lo que hace falta para emitir está en la ficha de cualquier borrador**, no solo en los de Claude: el aviso «La orden de compra … ya se usó en el CCF …» (`facturacion/partials/aviso-oc-repetida`, el mismo del editor) y «Condición: Contado / Crédito» en «Datos del documento», que también sale en Cobros. Jefatura no la ve.
 
 ### Clientes de Rutas (28/11/2026)
 
