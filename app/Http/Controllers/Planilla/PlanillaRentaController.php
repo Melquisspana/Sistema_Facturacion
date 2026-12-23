@@ -31,20 +31,28 @@ class PlanillaRentaController extends Controller
         // hasta el recálculo que viene.
         $corte = $anio === $hoy->year && $hoy->toDateString() < $anio.'-06-16' ? $anio.'-06-16' : $anio.'-12-16';
 
+        // La última quincena de junio puede hacerse ya en julio, con quien se fue en esos días.
+        $finDeJunio = $hoy->format('Y-m') === $anio.'-07' ? $anio.'-07-31' : $anio.'-06-30';
+
         $confirmadas = PlanillaRentaAcumulado::where('anio', $anio)->with('registrador:id,name')->get()->keyBy('planilla_empleado_id');
 
         $personas = PlanillaEmpleado::where('con_descuentos_ley', true)
-            // También quien se fue durante el año: su última quincena lleva el recálculo. Quien
-            // entró después no tiene nada de ese año.
-            ->where(fn ($q) => $q->where(fn ($q) => $q->where('activo', true)->whereNull('baja_el'))
-                ->orWhereDate('baja_el', '>=', $anio.'-01-01'))
-            ->where(fn ($q) => $q->whereNull('alta_el')->orWhereDate('alta_el', '<=', $anio.'-12-31'))
+            // Quien ya tiene su cifra de ese año aparece siempre, para poder corregirla. De los
+            // demás, solo a quien se la puede pedir un recálculo: de quien se fue, el que se fue en
+            // junio o de diciembre en adelante; y quien entró después no tiene nada de ese año.
+            ->where(fn ($q) => $q->whereIn('id', $confirmadas->keys())
+                ->orWhere(fn ($q) => $q
+                    ->where(fn ($q) => $q->where(fn ($q) => $q->where('activo', true)->whereNull('baja_el'))
+                        ->orWhereDate('baja_el', '>=', $anio.'-12-01')
+                        ->orWhere(fn ($q) => $q->whereDate('baja_el', '>=', $anio.'-06-01')->whereDate('baja_el', '<=', $finDeJunio)))
+                    ->where(fn ($q) => $q->whereNull('alta_el')->orWhereDate('alta_el', '<=', $anio.'-12-31'))))
             ->orderBy('nombre')
             ->get()
             ->map(fn (PlanillaEmpleado $e) => [
                 'empleado' => $e,
                 'confirmada' => $confirmadas->get($e->id),
-                'propuesta' => $acumulados->propuesta($e, $anio, $corte),
+                // Quien se fue antes de diciembre solo pudo estar en el recálculo de junio.
+                'propuesta' => $acumulados->propuesta($e, $anio, $e->baja_el !== null && $e->baja_el < $anio.'-12-01' ? $anio.'-06-16' : $corte),
             ]);
 
         return view('planilla.renta', ['anio' => $anio, 'anios' => $anios, 'personas' => $personas]);

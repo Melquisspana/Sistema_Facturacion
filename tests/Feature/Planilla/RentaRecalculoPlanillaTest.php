@@ -252,7 +252,7 @@ class RentaRecalculoPlanillaTest extends TestCase
     public function test_quien_se_dio_de_baja_en_el_ano_se_confirma_y_la_ultima_quincena_sale(): void
     {
         $vieja = $this->persona('Vieja', true, 'FICTICIO-3');
-        $vieja->update(['alta_el' => '2025-01-01', 'activo' => false, 'baja_el' => '2025-11-30']);
+        $vieja->update(['alta_el' => '2025-01-01', 'activo' => false, 'baja_el' => '2025-12-31']);
         Carbon::setTestNow('2026-12-23 10:00:00');
         app(BajaEmpleado::class)->dar($this->actor, $this->ana, '2026-12-23', 'otro');
 
@@ -268,6 +268,49 @@ class RentaRecalculoPlanillaTest extends TestCase
 
         // La baja de 2025 se ve en su año.
         $this->get(route('planilla.renta.index', ['anio' => 2025]))->assertSee('Vieja Ficticia');
+    }
+
+    public function test_de_quien_se_fue_solo_aparece_quien_puede_estar_en_un_recalculo(): void
+    {
+        foreach (['Marzo' => '2026-03-31', 'Junio' => '2026-06-30', 'Julio' => '2026-07-02', 'Noviembre' => '2026-11-30', 'Diciembre' => '2026-12-01', 'Enero' => '2027-01-04'] as $nombre => $baja) {
+            $this->persona($nombre, true, 'FICTICIO-'.$nombre)->update(['activo' => false, 'baja_el' => $baja]);
+        }
+        Carbon::setTestNow('2026-12-29 10:00:00');
+
+        $personas = $this->actingAs($this->actor)->get(route('planilla.renta.index', ['anio' => 2026]))->assertOk()->viewData('personas');
+
+        $this->assertSame(['Ana Ficticia', 'Diciembre Ficticia', 'Enero Ficticia', 'Junio Ficticia'], $personas->pluck('empleado.nombre')->all());
+        // A quien se fue en junio se le propone hasta su recálculo, no el año entero.
+        $this->assertSame(['2026-12-15', '2026-12-15', '2026-12-15', '2026-06-15'], $personas->pluck('propuesta.hasta')->all());
+    }
+
+    public function test_en_julio_aparece_quien_se_fue_antes_de_hacer_la_ultima_quincena_de_junio(): void
+    {
+        Carbon::setTestNow('2026-07-03 10:00:00');
+        app(BajaEmpleado::class)->dar($this->actor, $this->ana, '2026-07-02', 'otro');
+
+        // La quincena la pide, así que la pantalla la tiene que mostrar.
+        $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-06-16'))->assertSessionHasErrors('reparos');
+        $persona = $this->get(route('planilla.renta.index'))->assertOk()->viewData('personas')->sole();
+        $this->assertSame('2026-06-15', $persona['propuesta']['hasta']);
+
+        // 11 quincenas de 448.75 y 30.23: lo que se propone, confirmado, la destraba.
+        $this->confirmarAcumulado(['hasta' => '2026-06-15', 'gravado' => '4936.25', 'renta_retenida' => '332.53'])->assertSessionHasNoErrors();
+        $this->assertSame('30.18', $this->renta($this->generar('2026-06-16'), $this->ana));
+    }
+
+    public function test_lo_confirmado_de_un_ano_se_sigue_viendo_aunque_cambie_la_fecha_de_ingreso(): void
+    {
+        $this->confirmarAcumulado(['hasta' => '2026-12-15'])->assertSessionHasNoErrors();
+        Carbon::setTestNow('2027-01-05 10:00:00');
+        // Se fue el 31/12, volvió el 5 y su ficha lleva el ingreso nuevo.
+        $this->ana->update(['alta_el' => '2027-01-05']);
+
+        $persona = $this->actingAs($this->actor)->get(route('planilla.renta.index', ['anio' => 2026]))->assertOk()
+            ->assertSee('Guardar cambios')->viewData('personas')->sole();
+
+        $this->assertSame($this->ana->id, $persona['empleado']->id);
+        $this->assertSame('8975.00', (string) $persona['confirmada']->gravado);
     }
 
     public function test_en_enero_abre_en_el_ano_que_se_cierra_y_desde_febrero_en_el_nuevo(): void
