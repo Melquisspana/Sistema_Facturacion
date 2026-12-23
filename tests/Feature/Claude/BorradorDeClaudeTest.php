@@ -24,6 +24,7 @@ use App\Models\User;
 use App\Services\Dte\BorradorDeClaude;
 use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\ValidacionPreJsonService;
+use App\Services\Ppq\OrdenCompraParser;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
@@ -32,6 +33,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Concerns\ConsultasConCandado;
 use Tests\Concerns\PreparaPedidoDeClaude;
+use Tests\Feature\Ordenes\OrdenCompraParserTest;
 use Tests\TestCase;
 
 /**
@@ -566,10 +568,10 @@ class BorradorDeClaudeTest extends TestCase
 
     // --- La orden de compra y el emisor ---
 
-    private function ordenDelCorreo(string $numero, ClienteSucursal $sala): OrdenCompraRecibida
+    private function ordenDelCorreo(string $numero, ClienteSucursal $sala, ?string $total = '22.90', string $creada = '2026-12-19'): OrdenCompraRecibida
     {
         return OrdenCompraRecibida::create([
-            'numero' => $numero, 'sala_codigo' => $sala->codigo, 'cliente_sucursal_id' => $sala->id, 'fecha_creacion' => '2026-12-19', 'total' => '22.90',
+            'numero' => $numero, 'sala_codigo' => $sala->codigo, 'cliente_sucursal_id' => $sala->id, 'fecha_creacion' => $creada, 'total' => $total,
             'pdf_path' => 'ppq/ordenes-compra/'.$numero.'.pdf', 'pdf_hash' => hash('sha256', $numero), 'gmail_message_id' => 'm-'.$numero, 'estado' => OrdenCompraRecibida::LEIDA,
         ]);
     }
@@ -600,6 +602,99 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertPregunta($this->dejar(['orden_compra' => '26120960001726']), 'orden_compra', 'no tiene cargado su código de sala');
         // Falta la orden y además la sala no tiene código: las dos en la misma vuelta.
         $this->assertCount(2, $this->dejar()['preguntas']);
+    }
+
+    public function test_avisa_si_la_orden_del_correo_suma_otra_cosa_y_lo_deja_igual(): void
+    {
+        // Dictó 24 de leche y la orden trae 25: 25 × 1.05 + 12 × 0.95 = 37.65.
+        $this->ordenDelCorreo('26120960001726', $this->sala, '37.65');
+
+        $respuesta = $this->dejar(['orden_compra' => '26120960001726']);
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertStringContainsString('Ojo: la orden que llegó por correo suma $37.65 y este borrador $36.60, los dos sin IVA y antes del descuento.', $respuesta['texto']);
+    }
+
+    public function test_la_orden_cabal_leida_de_su_pdf_no_avisa_aunque_haya_descuento_e_iva(): void
+    {
+        $sala = $this->salaDePrueba(['nombre' => 'Colinas', 'codigo' => '0917', 'descuento_global_default' => 5]);
+        $orden = (new OrdenCompraParser)->desdeTexto(OrdenCompraParserTest::textoEdi());
+        $this->ordenDelCorreo($orden['numero'], $sala, $orden['total']);
+        $productos = [];
+        foreach (OrdenCompraParserTest::LINEAS_EDI as $i => [$barra, $nombre, $precio, $cantidad]) {
+            Producto::factory()->create(['codigo' => 'EDI-'.$i, 'codigo_barra' => $barra, 'nombre' => $nombre, 'precio_unitario' => $precio]);
+            $productos[] = ['producto' => $barra, 'cantidad' => (int) $cantidad];
+        }
+
+        $respuesta = $this->dejar(['sala' => 'colinas', 'orden_compra' => $orden['numero'], 'productos' => $productos]);
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertStringNotContainsString('Ojo', $respuesta['texto']);
+        // La orden dice 77.94. Con el 5 % menos y el IVA, el CCF se paga a otro monto.
+        $this->assertSame(['77.94', '83.67'], [Dte::sole()->subtotal, Dte::sole()->total_pagar]);
+    }
+
+    /** @return array<string, array{string, int, string}> precio, cantidad de cada producto y total de la orden */
+    public static function ordenesDeTreintaRenglones(): array
+    {
+        return [
+            // 2 × 1.0375 = 2.075: cada renglón del CCF queda en 2.08.
+            'sumada ya redondeada' => ['1.0375', 2, '62.40'],
+            'sumada con todos los decimales' => ['1.0375', 2, '62.25'],
+            'de algo muy barato' => ['0.1050', 10, '31.50'],
+        ];
+    }
+
+    #[DataProvider('ordenesDeTreintaRenglones')]
+    public function test_con_treinta_renglones_el_redondeo_no_avisa_y_una_unidad_de_menos_si(string $precio, int $cantidad, string $total): void
+    {
+        $this->sala->update(['descuento_global_default' => 5]);
+        $this->ordenDelCorreo('26120960001726', $this->sala, $total);
+        $productos = [];
+        foreach (range(1, 30) as $n) {
+            Producto::factory()->create(['codigo' => 'ZZ-'.$n, 'nombre' => 'Dulce surtido '.$n, 'precio_unitario' => $precio]);
+            $productos[] = ['producto' => 'ZZ-'.$n, 'cantidad' => $cantidad];
+        }
+
+        $cabal = $this->dejar(['orden_compra' => '26120960001726', 'productos' => $productos]);
+        $this->assertSame('hecho', $cabal['estado'], $cabal['texto']);
+        $this->assertStringNotContainsString('Ojo', $cabal['texto']);
+        Dte::sole()->delete();
+
+        $productos[7]['cantidad']--;
+        $this->assertStringContainsString('Ojo: la orden que llegó por correo suma $'.$total, $this->dejar(['orden_compra' => '26120960001726', 'productos' => $productos])['texto']);
+    }
+
+    public function test_si_la_orden_no_llego_por_correo_avisa_cual_de_esa_sala_falta_facturar(): void
+    {
+        $this->ordenDelCorreo('26120960001726', $this->sala, '22.90', '2026-12-18');
+        $this->ordenDelCorreo('26120960005480', $this->sala, null);
+
+        // Dos números cambiados de lugar: nombra la que se le parece, aunque no sea la más nueva.
+        $respuesta = $this->dejar(['orden_compra' => '26120960001762']);
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertStringContainsString('Ojo: la orden 26120960001762 no está entre las que llegaron por correo. De esta sala está sin facturar la 26120960001726 (creada 18/12/2026 · $22.90) y 1 más. Revisá que la orden esté bien dictada.', $respuesta['texto']);
+        Dte::sole()->delete();
+
+        // Si ninguna se le parece más que otra, la más nueva.
+        $this->assertStringContainsString('está sin facturar la 26120960005480 (creada 19/12/2026) y 1 más.', $this->dejar(['orden_compra' => 'PEDIDO-9'])['texto']);
+    }
+
+    public function test_sin_nada_que_comparar_con_el_correo_no_avisa(): void
+    {
+        // La sala no tiene órdenes del correo; las de otra sala o ya facturadas no cuentan.
+        $norte = $this->salaDePrueba(['nombre' => 'Norte', 'codigo' => '0961']);
+        $this->ordenDelCorreo('26120961000001', $norte);
+        $this->ordenDelCorreo('26120960000001', $this->sala);
+        $this->ccf('26120960000001', null, EstadoDte::Aceptado, ['fecha_emision' => '2026-12-19']);
+        $this->assertStringNotContainsString('Ojo', $this->dejar(['orden_compra' => '26120960001726'])['texto']);
+        Dte::latest('id')->first()->delete();
+
+        // Llegó, pero de su PDF no se pudo leer el total.
+        $this->ordenDelCorreo('26120960001726', $this->sala, null);
+        $this->assertStringNotContainsString('Ojo', $this->dejar(['orden_compra' => '26120960001726'])['texto']);
+        Dte::latest('id')->first()->delete();
+
+        // Sin orden dicha no hay qué comparar, aunque quede alguna sin facturar.
+        $this->assertStringNotContainsString('Ojo', $this->dejar()['texto']);
     }
 
     public function test_si_se_exige_la_orden_los_espacios_y_guiones_no_cuentan_y_queda_limpia(): void

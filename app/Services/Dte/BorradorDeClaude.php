@@ -17,6 +17,7 @@ use App\Models\OrdenCompraRecibida;
 use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\Producto;
+use App\Services\Ppq\OrdenCompraParser;
 use App\Support\Dinero;
 use App\Support\Dte\CondicionOperacion;
 use App\Support\Dte\OrdenProductosOc;
@@ -525,8 +526,51 @@ class BorradorDeClaude
 
         return $this->listo('hecho', 'Ya está el borrador. '.$this->resumen($dte, array_map(fn (array $l) => $l['origen'], $lineas))
             .($deHoy === null ? '' : ' Ojo: hoy ya salió '.self::nombre($deHoy).' para '.($sala === null ? 'este cliente' : 'esta sala').'.')
+            .(($deLaOrden = $this->avisoDeLaOrden($dte, $sala)) === null ? '' : ' Ojo: '.$deLaOrden)
             .($porMandar ? ' Ojo: la sala tiene un pedido que la fábrica todavía no mandó; si es esta misma venta, facturalo cuando llegue y no emitas este.' : '')
             .' Revisalo y emitilo vos.', $dte);
+    }
+
+    /**
+     * Lo que no cuadra entre el borrador y las órdenes que llegaron por correo: el monto de esa
+     * orden o, si no está, que la sala tenga otra sin facturar. Solo avisa: lo dictado puede
+     * estar bien y ser la orden la que cambió o todavía no llegó.
+     */
+    private function avisoDeLaOrden(Dte $dte, ?ClienteSucursal $sala): ?string
+    {
+        if (blank($dte->numero_orden_compra)) {
+            return null;
+        }
+        if (($recibida = OrdenCompraRecibida::deCcf($dte)) !== null) {
+            return $recibida->total === null || self::cuadraElTotal((string) $recibida->total, $dte) ? null
+                : 'la orden que llegó por correo suma $'.number_format((float) $recibida->total, 2).' y este borrador $'.number_format((float) $dte->subtotal, 2)
+                    .', los dos sin IVA y antes del descuento. Revisá los productos, las cantidades y los precios.';
+        }
+
+        // Vienen de la más nueva a la más vieja: la que más se parece y, si empatan, la más nueva.
+        $pendientes = collect($sala === null ? [] : OrdenCompraRecibida::pendientesPorSucursal()[$sala->id] ?? [])
+            ->sortBy(fn (array $o) => levenshtein(self::ordenLimpia($dte->numero_orden_compra), $o['numero']));
+        if ($pendientes->isEmpty()) {
+            return null;
+        }
+        ['numero' => $numero, 'detalle' => $detalle] = $pendientes->first();
+
+        return 'la orden '.$dte->numero_orden_compra.' no está entre las que llegaron por correo. De esta sala está sin facturar la '.$numero
+            .($detalle === '' ? '' : ' ('.Str::lcfirst($detalle).')').($pendientes->count() === 1 ? '' : ' y '.($pendientes->count() - 1).' más').'. Revisá que la orden esté bien dictada.';
+    }
+
+    /**
+     * El total de la orden es la suma de sus renglones, sin IVA y antes del descuento general
+     * ({@see OrdenCompraParser}): en el CCF eso es el subtotal. El CCF redondea cada renglón a
+     * centavos y la orden puede venir sumada sin redondear: se perdona medio centavo por
+     * renglón, siempre que no alcance para tapar una unidad del producto más barato.
+     */
+    private static function cuadraElTotal(string $total, Dte $dte): bool
+    {
+        $diferencia = ltrim(Dinero::restar($total, $dte->subtotal), '-');
+
+        return Dinero::comparar($diferencia, Dinero::multiplicar('0.005', $dte->lineas->count())) <= 0
+            && Dinero::comparar($diferencia, Dinero::dividir($dte->lineas->min('precio_unitario'), 2)) < 0;
     }
 
     /**
