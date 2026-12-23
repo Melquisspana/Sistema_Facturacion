@@ -201,13 +201,50 @@ class BorradorDeClaudeTest extends TestCase
         $dte = Dte::sole();
         $this->assertSame([
             'estado' => 'hecho',
-            'texto' => 'Ya está el borrador. Súper Ejemplo, S.A. de C.V. (NIT 0614-010101-101-1, NRC 123456-7), sala Centro. '
-                .'Orden 26120960001726. Crédito. 12 Coco 100 g a $0.95 (precio general); 24 Dulce de leche a $1.05 (precio de la sala). '
-                .'Descuento 0 %. Sin retención. Total a pagar $41.36. Revisalo y emitilo vos.',
+            'texto' => implode("\n", [
+                'Ya está el borrador.',
+                'Cliente: Súper Ejemplo, S.A. de C.V. (NIT 0614-010101-101-1, NRC 123456-7)',
+                'Sala: Centro',
+                'Orden: 26120960001726',
+                'Condición: Crédito',
+                '- 12 × Coco 100 g a $0.95 (precio general)',
+                '- 24 × Dulce de leche a $1.05 (precio de la sala)',
+                'Los precios van sin IVA.',
+                'Descuento: 0 %',
+                'Retención: no lleva',
+                'Total a pagar, con IVA: $41.36',
+                'Revisalo y emitilo vos.',
+            ]),
             'enlace' => 'https://facturacion.example.com/facturacion/'.$dte->id,
             'preguntas' => [],
         ], $respuesta);
         $this->assertSame('26120960001726', $dte->numero_orden_compra);
+    }
+
+    public function test_los_avisos_van_cada_uno_en_su_renglon_y_antes_del_resumen(): void
+    {
+        $this->pedidoALaFabrica($this->sala, EstadoPedidoSala::Registrado);
+        $this->ccf(null, null, EstadoDte::Aceptado, ['numero_control' => 'DTE-03-M001P001-000000000000777']);
+        $this->ordenDelCorreo('26120960001726', $this->sala, '37.65');
+
+        $renglones = explode("\n", $this->dejar(['orden_compra' => '26120960001726'])['texto']);
+
+        $this->assertSame('Ya está el borrador.', $renglones[0]);
+        $this->assertSame('Ojo: hoy ya salió el CCF 777 para esta sala.', $renglones[1]);
+        $this->assertStringStartsWith('Ojo: la sala tiene un pedido que la fábrica todavía no mandó', $renglones[2]);
+        $this->assertStringStartsWith('Ojo: la orden que llegó por correo suma $37.65', $renglones[3]);
+        $this->assertStringStartsWith('Cliente: ', $renglones[4]);
+        $this->assertSame('Revisalo y emitilo vos.', end($renglones));
+    }
+
+    public function test_el_resumen_dice_el_descuento_y_la_retencion(): void
+    {
+        $this->cliente->update(['es_agente_retencion' => true]);
+        $this->sala->update(['descuento_global_default' => 5]);
+
+        // 200 × 1.05 = 210.00, menos 5 % = 199.50: retiene 2.00 y se pagan 199.50 + 25.94 − 2.00.
+        $texto = $this->dejar(['productos' => [['producto' => 'leche', 'cantidad' => 200]]])['texto'];
+        $this->assertStringContainsString("\nDescuento: 5 %\nRetención: $2.00\nTotal a pagar, con IVA: $223.44\n", $texto);
     }
 
     public function test_los_productos_van_en_el_orden_de_la_hoja_del_cliente(): void
@@ -538,7 +575,7 @@ class BorradorDeClaudeTest extends TestCase
         $this->coco->update(['precio_unitario' => 1.0375]);
         $con = fn (mixed $precio) => ['productos' => [['producto' => 'coco', 'cantidad' => 10, 'precio' => $precio]]];
 
-        $this->assertPregunta($this->dejar($con('1.04')), 'productos.0', 'Dijiste $1.04 para «Coco 100 g» y en el sistema está a $1.0375 (precio general).');
+        $this->assertPregunta($this->dejar($con('1.04')), 'productos.0', 'Dijiste $1.04 para «Coco 100 g» y en el sistema está a $1.0375 sin IVA (precio general).');
 
         $this->assertSame('hecho', $this->dejar($con(1.0375))['estado']);
         $this->assertSame('1.037500', Dte::sole()->lineas->sole()->precio_unitario);
@@ -768,7 +805,8 @@ class BorradorDeClaudeTest extends TestCase
 
         $this->assertSame('ya_estaba', $segundo['estado'], $segundo['texto']);
         $this->assertSame($primero['enlace'], $segundo['enlace']);
-        $this->assertStringStartsWith('Ese ya estaba hecho y sigue en borrador. Súper Ejemplo', $segundo['texto']);
+        $this->assertStringStartsWith('Ese ya estaba hecho y sigue en borrador.'."\n".'Cliente: Súper Ejemplo', $segundo['texto']);
+        $this->assertStringEndsWith("\nSi es otra venta, hacela por la pantalla.\nSi es esta, falta revisarlo y emitirlo.", $segundo['texto']);
         $this->assertSame([], $segundo['preguntas']);
         $this->assertSame(1, Dte::count());
         $this->assertSame(1, Activity::where('log_name', BorradorDeClaude::BITACORA)->count());
@@ -776,7 +814,7 @@ class BorradorDeClaudeTest extends TestCase
         $this->poner(Dte::sole(), EstadoDte::Aceptado);
         $tercero = $this->dejar();
         $this->assertSame('ya_estaba', $tercero['estado']);
-        $this->assertStringStartsWith('Ese ya estaba hecho y está aceptado. ', $tercero['texto']);
+        $this->assertStringStartsWith("Ese ya estaba hecho y está aceptado.\n", $tercero['texto']);
         $this->assertStringEndsWith('Si es otra venta, hacela por la pantalla.', $tercero['texto']);
         $this->assertSame(1, Dte::count());
     }
@@ -888,6 +926,17 @@ class BorradorDeClaudeTest extends TestCase
         $otro = $this->ccf($guardada, $this->salaDePrueba(['nombre' => 'Norte', 'codigo' => '0961']), $estado);
 
         $this->assertFrena($this->dejar(['orden_compra' => $dicha]), 'orden_compra', 'La orden '.$dicha.' ya está en ', $this->ficha($otro), 1);
+    }
+
+    public function test_si_la_orden_esta_en_un_borrador_dice_que_se_corrige_con_editar(): void
+    {
+        $orden = ['orden_compra' => '26120960001726'];
+        $borrador = $this->ccf('26120960001726');
+        $this->assertFrena($this->dejar($orden), 'orden_compra', 'ya está en un CCF en borrador. Revisalo antes de facturarla otra vez. Si es esta misma venta, corregilo con «Editar».', $this->ficha($borrador), 1);
+
+        // Uno emitido no se edita.
+        $this->poner($borrador, EstadoDte::Aceptado);
+        $this->assertStringNotContainsString('«Editar»', $this->dejar($orden)['texto']);
     }
 
     public function test_la_orden_se_puede_usar_si_su_ccf_se_invalido_o_si_es_otra(): void

@@ -286,7 +286,7 @@ class BorradorDeClaude
         }
 
         return 'Dijiste '.self::precio(Dinero::de($dicho)).' para «'.$producto->nombre.'» y en el sistema está a '.self::precio($precio['precio'])
-            .' ('.self::ORIGENES[$precio['origen']].'). ¿Va con el del sistema? Si cambió, cargalo primero en Productos.';
+            .' sin IVA ('.self::ORIGENES[$precio['origen']].'). ¿Va con el del sistema? Si cambió, cargalo primero en Productos.';
     }
 
     /**
@@ -478,8 +478,14 @@ class BorradorDeClaude
         ksort($cantidades);
         $huella = hash('sha256', (string) json_encode([$cliente->id, $sala?->id, $orden, $cantidades]));
         if (($hecho = $this->yaHecho($huella)) !== null) {
-            return $this->listo('ya_estaba', 'Ese ya estaba hecho y '.($hecho->esEditable() ? 'sigue en borrador' : 'está '.Str::lower($hecho->getAttribute('estado')->label())).'. '.$this->resumen($hecho)
-                .' Si es otra venta, hacela por la pantalla.', $hecho);
+            $enBorrador = $hecho->esEditable();
+
+            return $this->listo('ya_estaba', [
+                'Ese ya estaba hecho y '.($enBorrador ? 'sigue en borrador' : 'está '.Str::lower($hecho->getAttribute('estado')->label())).'.',
+                ...$this->resumen($hecho),
+                'Si es otra venta, hacela por la pantalla.',
+                ...($enBorrador ? ['Si es esta, falta revisarlo y emitirlo.'] : []),
+            ], $hecho);
         }
         $this->frenarSiYaHayOtro($cliente, $sala, $orden);
         $deHoy = $this->ccfDeLaSala($cliente, $sala)->cuentaComoFacturado()->whereDate('fecha_emision', HoraNegocio::fechaHoy())
@@ -524,11 +530,19 @@ class BorradorDeClaude
             throw new RuntimeException('La bitácora está apagada: sin ella no se reconoce un pedido repetido de Claude.');
         }
 
-        return $this->listo('hecho', 'Ya está el borrador. '.$this->resumen($dte, array_map(fn (array $l) => $l['origen'], $lineas))
-            .($deHoy === null ? '' : ' Ojo: hoy ya salió '.self::nombre($deHoy).' para '.($sala === null ? 'este cliente' : 'esta sala').'.')
-            .(($deLaOrden = $this->avisoDeLaOrden($dte, $sala)) === null ? '' : ' Ojo: '.$deLaOrden)
-            .($porMandar ? ' Ojo: la sala tiene un pedido que la fábrica todavía no mandó; si es esta misma venta, facturalo cuando llegue y no emitas este.' : '')
-            .' Revisalo y emitilo vos.', $dte);
+        // Antes del resumen: al final, en el celular, se pierden.
+        $avisos = array_filter([
+            $deHoy === null ? null : 'Ojo: hoy ya salió '.self::nombre($deHoy).' para '.($sala === null ? 'este cliente' : 'esta sala').'.',
+            $porMandar ? 'Ojo: la sala tiene un pedido que la fábrica todavía no mandó; si es esta misma venta, facturalo cuando llegue y no emitas este.' : null,
+            $this->avisoDeLaOrden($dte, $sala),
+        ]);
+
+        return $this->listo('hecho', [
+            'Ya está el borrador.',
+            ...array_values($avisos),
+            ...$this->resumen($dte, array_map(fn (array $l) => $l['origen'], $lineas)),
+            'Revisalo y emitilo vos.',
+        ], $dte);
     }
 
     /**
@@ -543,7 +557,7 @@ class BorradorDeClaude
         }
         if (($recibida = OrdenCompraRecibida::deCcf($dte)) !== null) {
             return $recibida->total === null || self::cuadraElTotal((string) $recibida->total, $dte) ? null
-                : 'la orden que llegó por correo suma $'.number_format((float) $recibida->total, 2).' y este borrador $'.number_format((float) $dte->subtotal, 2)
+                : 'Ojo: la orden que llegó por correo suma $'.number_format((float) $recibida->total, 2).' y este borrador $'.number_format((float) $dte->subtotal, 2)
                     .', los dos sin IVA y antes del descuento. Revisá los productos, las cantidades y los precios.';
         }
 
@@ -555,7 +569,7 @@ class BorradorDeClaude
         }
         ['numero' => $numero, 'detalle' => $detalle] = $pendientes->first();
 
-        return 'la orden '.$dte->numero_orden_compra.' no está entre las que llegaron por correo. De esta sala está sin facturar la '.$numero
+        return 'Ojo: la orden '.$dte->numero_orden_compra.' no está entre las que llegaron por correo. De esta sala está sin facturar la '.$numero
             .($detalle === '' ? '' : ' ('.Str::lcfirst($detalle).')').($pendientes->count() === 1 ? '' : ' y '.($pendientes->count() - 1).' más').'. Revisá que la orden esté bien dictada.';
     }
 
@@ -608,7 +622,8 @@ class BorradorDeClaude
 
         if ($orden !== null && ($usada = $this->ccfConLaOrden($cliente, $orden)) !== null) {
             $escrita = self::ordenLimpia($usada->numero_orden_compra) === self::ordenLimpia($orden) ? '' : ', escrita «'.$usada->numero_orden_compra.'»';
-            self::frenar('orden_compra', 'La orden '.$orden.' ya está en '.self::nombre($usada).$escrita.'. Revisalo antes de facturarla otra vez.', self::ficha($usada));
+            self::frenar('orden_compra', 'La orden '.$orden.' ya está en '.self::nombre($usada).$escrita.'. Revisalo antes de facturarla otra vez.'
+                .($usada->esEditable() ? ' Si es esta misma venta, corregilo con «Editar».' : ''), self::ficha($usada));
         }
 
         // Dos órdenes distintas son dos ventas; sin las dos no se sabe.
@@ -703,18 +718,23 @@ class BorradorDeClaude
         return $dte->esEditable() ? 'un CCF en borrador' : 'el CCF '.(filled($dte->numero_control) ? $dte->correlativoCorto() : '#'.$dte->id);
     }
 
-    /** @return array{estado: string, texto: string, enlace: string, preguntas: array{}} */
-    private function listo(string $estado, string $texto, Dte $dte): array
+    /**
+     * @param  list<string>  $renglones
+     * @return array{estado: string, texto: string, enlace: string, preguntas: array{}}
+     */
+    private function listo(string $estado, array $renglones, Dte $dte): array
     {
-        return ['estado' => $estado, 'texto' => $texto, 'enlace' => self::ficha($dte), 'preguntas' => []];
+        return ['estado' => $estado, 'texto' => implode("\n", $renglones), 'enlace' => self::ficha($dte), 'preguntas' => []];
     }
 
     /**
-     * Lo que quedó en el documento, leído del documento.
+     * Lo que quedó en el documento, leído del documento: un dato y un producto por renglón,
+     * para que en el celular se note una cantidad mala.
      *
      * @param  array<int, string>  $origenes  de dónde salió el precio, por producto
+     * @return list<string>
      */
-    private function resumen(Dte $dte, array $origenes = []): string
+    private function resumen(Dte $dte, array $origenes = []): array
     {
         /** @var Cliente $cliente */
         $cliente = $dte->cliente;
@@ -723,15 +743,17 @@ class BorradorDeClaude
         /** @var Collection<int, DteLinea> $lineas */
         $lineas = $dte->lineas;
 
-        return implode(' ', array_filter([
-            self::nombreCliente($cliente).($sala === null ? '' : ', sala '.$sala->nombre).'.',
-            filled($dte->numero_orden_compra) ? 'Orden '.$dte->numero_orden_compra.'.' : null,
-            ($dte->getAttribute('condicion_operacion') ?? CondicionPago::Contado)->label().'.',
-            $lineas->map(fn (DteLinea $l) => (int) $l->cantidad.' '.$l->descripcion.' a '.self::precio((string) $l->precio_unitario)
-                .(isset($origenes[$l->producto_id]) ? ' ('.self::ORIGENES[$origenes[$l->producto_id]].')' : ''))->implode('; ').'.',
-            'Descuento '.(float) $dte->descuento_porcentaje_aplicado.' %.',
-            Dinero::comparar($dte->iva_retenido, '0') > 0 ? 'Retención $'.number_format((float) $dte->iva_retenido, 2).'.' : 'Sin retención.',
-            'Total a pagar $'.number_format((float) $dte->total_pagar, 2).'.',
+        return array_values(array_filter([
+            'Cliente: '.self::nombreCliente($cliente),
+            $sala === null ? null : 'Sala: '.$sala->nombre,
+            filled($dte->numero_orden_compra) ? 'Orden: '.$dte->numero_orden_compra : null,
+            'Condición: '.($dte->getAttribute('condicion_operacion') ?? CondicionPago::Contado)->label(),
+            ...$lineas->map(fn (DteLinea $l) => '- '.(int) $l->cantidad.' × '.$l->descripcion.' a '.self::precio((string) $l->precio_unitario)
+                .(isset($origenes[$l->producto_id]) ? ' ('.self::ORIGENES[$origenes[$l->producto_id]].')' : ''))->all(),
+            'Los precios van sin IVA.',
+            'Descuento: '.(float) $dte->descuento_porcentaje_aplicado.' %',
+            'Retención: '.(Dinero::comparar($dte->iva_retenido, '0') > 0 ? '$'.number_format((float) $dte->iva_retenido, 2) : 'no lleva'),
+            'Total a pagar, con IVA: $'.number_format((float) $dte->total_pagar, 2),
         ]));
     }
 
