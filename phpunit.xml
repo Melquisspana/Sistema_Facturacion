@@ -128,6 +128,9 @@
              en el menú y NavigationTest falló, que es exactamente para lo que está.
              Los tests del módulo lo encienden con config()->set('planilla.enabled', true). -->
         <env name="PLANILLA_ENABLED" value="false"/>
+        <!-- Borradores de Claude: mismo criterio. Los tests de la puerta la encienden con
+             config()->set('claude.borradores_enabled', true). -->
+        <env name="CLAUDE_BORRADORES_ENABLED" value="false"/>
         <!-- Recurrencias y avisos de Gastos: los dos procesos que actúan SOLOS. La suite
              arranca con los dos apagados sin importar el .env, igual que un servidor
              recién instalado. Los tests del módulo los encienden con config()->set(), y

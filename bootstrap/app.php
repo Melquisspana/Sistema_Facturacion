@@ -11,6 +11,7 @@ use App\Http\Middleware\ModuloGastosActivo;
 use App\Http\Middleware\ModuloGastosFase2;
 use App\Http\Middleware\ModuloPlanillaActivo;
 use App\Http\Middleware\ModuloPlantaActivo;
+use App\Http\Middleware\PuertaDeClaude;
 use App\Http\Middleware\RedirigirAreaPrincipal;
 use App\Http\Middleware\SecurityHeaders;
 use App\Services\Alertas\RegistroEventos;
@@ -28,9 +29,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
-        // Endpoints para DISPOSITIVOS (hoy: el lector de huella del control de
-        // asistencia). Van bajo /api con el grupo `api`: sin sesión y sin CSRF,
-        // que es lo que un ESP32 puede cumplir. No cambia ninguna ruta web.
+        // Endpoints para DISPOSITIVOS (el lector de huella del control de asistencia) y
+        // para el puente de Claude. Van bajo /api con el grupo `api`: sin sesión y sin
+        // CSRF, que es lo que un ESP32 puede cumplir. No cambia ninguna ruta web.
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
@@ -75,6 +76,8 @@ return Application::configure(basePath: dirname(__DIR__))
         //                      avisos. Es OTRA pregunta que «apagado»: el módulo está
         //                      encendido y lo que falta es migrar.
         //  - dispositivo.asistencia: 401 sin token válido de lector biométrico.
+        //  - claude.puerta   : 404 salvo que venga del puente de Claude, con el módulo
+        //                      prendido; 401 sin su clave.
         //  - area.principal  : aterrizaje por área; se usa SOLO en /dashboard.
         $middleware->alias([
             'role' => RoleMiddleware::class,
@@ -86,6 +89,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'modulo.gastos.fase2' => ModuloGastosFase2::class,
             'modulo.planilla' => ModuloPlanillaActivo::class,
             'dispositivo.asistencia' => AutenticaDispositivoAsistencia::class,
+            'claude.puerta' => PuertaDeClaude::class,
             'area.principal' => RedirigirAreaPrincipal::class,
         ]);
     })

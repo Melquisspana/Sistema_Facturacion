@@ -95,6 +95,8 @@
                 ];
             @endphp
             @include('facturacion.partials.viene-del-pedido', ['dte' => $dte])
+            @include('facturacion.partials.lo-dejo-claude', ['dte' => $dte])
+            @include('facturacion.partials.aviso-oc-repetida', ['dte' => $dte])
             <div class="bg-white shadow sm:rounded-lg p-4 flex flex-wrap items-center gap-3">
                 <span class="inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold ring-1 {{ $stMap[$stColor] }}">{{ $stTxt }}</span>
                 <span class="text-sm text-gray-500">{{ $stSub }}</span>

@@ -10,6 +10,7 @@ use App\Enums\TipoAnulacionMh;
 use App\Enums\TipoDte;
 use App\Enums\TipoNotaCredito;
 use App\Observers\DteObserver;
+use App\Services\Dte\BorradorDeClaude;
 use App\Services\Dte\ValidadorReglasInvalidacion;
 use App\Support\Dinero;
 use App\Support\Dte\PoliticaInvalidacion;
@@ -20,8 +21,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Arr;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Documento Tributario Electrónico (en esta fase: borrador).
@@ -663,6 +666,17 @@ class Dte extends Model
     public function pedidoWeb(): HasOne
     {
         return $this->hasOne(PedidoWeb::class, 'dte_id');
+    }
+
+    /**
+     * La anotación de que este borrador lo dejó Claude, con lo que le pidieron; null en
+     * cualquier otro documento ({@see BorradorDeClaude}).
+     *
+     * @return MorphOne<Activity, $this>
+     */
+    public function marcaDeClaude(): MorphOne
+    {
+        return $this->morphOne(Activity::class, 'subject')->where('log_name', BorradorDeClaude::BITACORA);
     }
 
     /**

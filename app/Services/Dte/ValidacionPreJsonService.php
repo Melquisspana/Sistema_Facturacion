@@ -26,14 +26,23 @@ class ValidacionPreJsonService
      */
     public function validar(Dte $dte): array
     {
+        // Estado.
+        $estado = $dte->estado !== EstadoDte::Generado ? ['El documento debe estar en estado generado.'] : [];
+
+        return [...$estado, ...$this->problemasDeDatos($dte)];
+    }
+
+    /**
+     * Lo mismo que {@see validar()} sin mirar el estado: qué le falta a un documento que
+     * todavía es borrador. Lo usa {@see BorradorDeClaude} para no dejar uno que no se pueda emitir.
+     *
+     * @return array<int, string> Problemas encontrados (vacío = válido).
+     */
+    public function problemasDeDatos(Dte $dte): array
+    {
         $dte->loadMissing(['establecimiento.empresa', 'puntoVenta', 'cliente', 'clienteSucursal', 'lineas', 'dteRelacionado']);
 
         $problemas = [];
-
-        // Estado.
-        if ($dte->estado !== EstadoDte::Generado) {
-            $problemas[] = 'El documento debe estar en estado generado.';
-        }
 
         // Líneas y totales.
         if ($dte->lineas->isEmpty()) {

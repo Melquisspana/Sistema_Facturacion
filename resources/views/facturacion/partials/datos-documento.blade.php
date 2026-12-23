@@ -1,6 +1,6 @@
 {{--
     Tarjeta «Datos del documento» de la ficha del DTE: cliente, sala, estado en Hacienda,
-    numeración, fecha y orden de compra. SOLO LECTURA.
+    numeración, fecha, orden de compra y condición. SOLO LECTURA.
 
     La usan la ficha de Facturación y la de Cobros, para que un CCF se lea igual en las
     dos. Los enlaces a Facturación solo salen a quien puede ver el DTE (DtePolicy::view):
@@ -9,8 +9,8 @@
     Parámetros: $dte (con cliente, clienteSucursal y dteRelacionado cargados).
 
     Jefatura (13/11/2026, solo la ve en Cobros: la ficha de Facturación la lleva al PDF) no
-    ve estado, número interno ni de control, orden de compra ni el ID técnico: ve el número
-    corto y «Ver PDF» en lugar de «Imprimir».
+    ve estado, número interno ni de control, orden de compra, condición ni el ID técnico: ve
+    el número corto y «Ver PDF» en lugar de «Imprimir».
 --}}
 @php $soloNegocio = (bool) auth()->user()?->abreDocumentosComoPdf(); @endphp
             <div class="bg-white shadow sm:rounded-lg p-6">
@@ -69,6 +69,9 @@
                     <div><dt class="text-gray-500">Fecha</dt><dd>{{ $dte->esEditable() ? 'La del día en que se emita' : $dte->fecha_emision?->format('d/m/Y') }}</dd></div>
                     @unless ($soloNegocio)
                     <div><dt class="text-gray-500">Orden de compra</dt><dd>{{ $dte->numero_orden_compra ?? '—' }}</dd></div>
+                    @if ($dte->condicion_operacion)
+                        <div><dt class="text-gray-500">Condición</dt><dd>{{ $dte->condicion_operacion->label() }}</dd></div>
+                    @endif
                     {{-- Identificador TÉCNICO de la fila: solo para soporte y auditoría,
                          nunca como número de documento frente al cliente. --}}
                     <div><dt class="text-gray-500">ID técnico (soporte)</dt><dd class="font-mono text-xs text-gray-400">{{ $dte->id }}</dd></div>

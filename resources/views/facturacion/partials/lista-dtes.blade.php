@@ -21,6 +21,9 @@
     // Jefatura (12/11/2026): solo lo que Hacienda ya procesó (lo filtra DteController::index)
     // y solo lo que le sirve: fecha, tipo, cliente y sala, total y el PDF. Nada técnico.
     $soloPdf = (bool) auth()->user()?->abreDocumentosComoPdf();
+    // «De Claude», solo mientras sea borrador. El dato lo trae DteController::index en la misma
+    // consulta de la página; Auditoría no lo trae y no lo muestra.
+    $deClaude = fn (\App\Models\Dte $dte): bool => $dte->esEditable() && (bool) $dte->marca_de_claude_exists;
 @endphp
 
 @if ($soloPdf)
@@ -119,7 +122,12 @@
             @forelse ($dtes as $dte)
                 @php $esNc = $dte->tipo_dte === \App\Enums\TipoDte::NotaCredito; @endphp
                 <tr>
-                    <td class="px-3 py-2">{{ $dte->tipo_dte->label() }}</td>
+                    <td class="px-3 py-2">
+                        {{ $dte->tipo_dte->label() }}
+                        @if ($deClaude($dte))
+                            <span class="inline-flex whitespace-nowrap px-2 py-0.5 rounded-full text-xs bg-sky-100 text-sky-700">De Claude</span>
+                        @endif
+                    </td>
                     {{-- Numeración comercial visible del sistema (nunca el id de la fila) --}}
                     <td class="px-3 py-2 font-semibold whitespace-nowrap">
                         @if ($dte->tieneNumeroSistema())
@@ -201,6 +209,9 @@
                         {{ $dte->tipo_dte->label() }}
                         @if ($dte->tieneNumeroSistema())
                             <span class="whitespace-nowrap">· {{ $dte->numero_sistema }}</span>
+                        @endif
+                        @if ($deClaude($dte))
+                            <span class="inline-flex whitespace-nowrap px-2 py-0.5 rounded-full text-xs bg-sky-100 text-sky-700">De Claude</span>
                         @endif
                     </p>
                     <p class="break-words font-medium text-gray-800">{{ $dte->cliente?->nombre ?? 'Consumidor final' }}</p>

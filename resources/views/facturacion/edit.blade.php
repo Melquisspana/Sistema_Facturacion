@@ -44,19 +44,12 @@
             <div id="ccf-flash" role="status" aria-live="polite" class="hidden rounded-md border p-3 text-sm"></div>
 
             @include('facturacion.partials.viene-del-pedido', ['dte' => $dte])
+            @include('facturacion.partials.lo-dejo-claude', ['dte' => $dte])
 
             {{-- El aviso de lo que llegó de la fábrica va en el panel de la derecha
                  (partials/resumen-ccf), que se repinta con cada cambio de cantidad. --}}
 
-            {{-- Aviso SUAVE de OC duplicada: solo advierte (con link); no bloquea generar. --}}
-            @if ($ocDuplicada ?? null)
-                <div class="rounded-md bg-amber-50 border border-amber-300 p-3 text-sm text-amber-800">
-                    <strong>⚠ La orden de compra {{ $dte->numero_orden_compra }} ya se usó en el CCF
-                    <a href="{{ route('facturacion.show', $ocDuplicada) }}" class="underline font-semibold">
-                        {{ $ocDuplicada->numero_control ?? $ocDuplicada->numero_interno ?? ('#'.$ocDuplicada->id) }}</a>.</strong>
-                    Verificá que no estés facturando dos veces la misma orden. Podés generar igual si es correcto.
-                </div>
-            @endif
+            @include('facturacion.partials.aviso-oc-repetida', ['dte' => $dte])
 
             {{-- Aviso de la orden de compra (ReglaOrdenCompra::avisos): forma distinta o sala
                  sin código. No frena: «Generar igual» lo confirma y queda en la bitácora. --}}
