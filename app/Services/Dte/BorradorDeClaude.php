@@ -741,12 +741,12 @@ class BorradorDeClaude
     }
 
     /**
-     * @param  list<string>  $renglones
+     * @param  list<string>  $renglones  cada uno queda en uno solo, aunque un nombre traiga un salto de línea
      * @return array{estado: string, texto: string, enlace: string, preguntas: array{}}
      */
     private function listo(string $estado, array $renglones, Dte $dte): array
     {
-        return ['estado' => $estado, 'texto' => implode("\n", $renglones), 'enlace' => self::ficha($dte), 'preguntas' => []];
+        return ['estado' => $estado, 'texto' => implode("\n", array_map(Str::squish(...), $renglones)), 'enlace' => self::ficha($dte), 'preguntas' => []];
     }
 
     /**

@@ -237,6 +237,18 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertSame('Revisalo y emitilo vos.', end($renglones));
     }
 
+    public function test_un_nombre_con_salto_de_linea_no_parte_su_renglon(): void
+    {
+        $this->cliente->update(['nombre' => "Súper\nEjemplo"]);
+        $this->sala->update(['nombre' => "Sala\r\nCentro"]);
+        $this->coco->update(['nombre' => "Coco\nrallado"]);
+
+        $renglones = explode("\n", $this->dejar(['productos' => [['producto' => 'CO-01', 'cantidad' => 3]]])['texto']);
+        $this->assertContains('Cliente: Súper Ejemplo (NIT 0614-010101-101-1, NRC 123456-7)', $renglones);
+        $this->assertContains('Sala: Sala Centro', $renglones);
+        $this->assertContains('- 3 × Coco rallado a $0.95 (precio general)', $renglones);
+    }
+
     public function test_el_resumen_dice_el_descuento_y_la_retencion(): void
     {
         $this->cliente->update(['es_agente_retencion' => true]);
