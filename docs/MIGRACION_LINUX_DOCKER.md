@@ -220,6 +220,9 @@ Todos los contenedores con código PHP usan **una sola imagen propia**. Cambia s
 
 - **`backend`** (`internal: true`, sin salida a internet): `mysql` y el `firmador` (8080). Los contenedores `web`, `worker` y `scheduler` también están en esta red. El firmador no necesita internet para firmar.
 - **`frontend`**: `web`, `worker`, `scheduler` y `cloudflared`. Tiene salida a internet y una **subred fija** (`172.30.0.0/24`) para darle a cloudflared una **IP fija** (172.30.0.10), que es lo único que va en `TRUSTED_PROXIES`. No se confía en toda la subred ni en su puerta de enlace (ver 3.6).
+- **`claude`** (`facturacion-claude`, `internal: true`, subred fija `172.30.1.0/24`): solo `web` y el puente de Claude, con la **IP fija** 172.30.1.10. Es la única que entra a `POST /api/claude/borradores` y `compose.yaml` se la pasa a `web` en `CLAUDE_PUENTE_IP`. Ahí `web` se llama también `facturacion.test`, porque Apache contesta 404 a otro nombre.
+- **`consultas_base`** (`internal: true`): solo `mysql` y el puente, que consulta con un usuario de **solo lectura**.
+- El puente vive en su propio compose y se une a esas dos como redes externas (`external: true`): este compose se levanta primero, porque es el que las crea. El contenedor de Claude no entra en ninguna, y ni el firmador ni el túnel están ahí. Agregarlas a un servidor que ya corre vuelve a crear `web` y `mysql`: son unos segundos de corte. Ver la [decisión 0012](decisiones/0012-borradores-que-deja-claude.md).
 - Publicado en el host: **solo `80:80`**, y el `443` solo en la IP local del servidor (3.7). MySQL y el firmador van **sin `ports:`**.
 
 ### 3.3 Volúmenes

@@ -47,6 +47,13 @@ services:
       - ${BACKUPS_DIR:-/srv/facturacion/backups}:/var/www/html/backups
       - ${LARAVEL_ENV_FILE:-/srv/facturacion/env/laravel.env}:/var/www/html/.env:ro
       - ${LAN_TLS_DIR:-/srv/facturacion/tls}:/etc/facturacion/tls:ro
+    # Las dos de x-app más la del puente de Claude, que solo ve a web.
+    networks:
+      frontend:
+      backend:
+      claude:
+        # El nombre con el que la pide el puente: Apache contesta 404 a cualquier otro.
+        aliases: [facturacion.test]
     environment:
       TZ: America/El_Salvador
       # La versión que ve la app del teléfono (App\Support\VersionSistema): con la etiqueta
@@ -56,6 +63,9 @@ services:
       APACHE_HOSTS_EXTRA: ${APACHE_HOSTS_EXTRA:-}
       LAN_HOST: ${WEB_IP_LAN:-}
       LAN_SUBNET: ${LAN_SUBNET:-}
+      # La única IP que entra a POST /api/claude/borradores (config/claude.php): la fija del
+      # puente en la red claude. Va acá, junto a la red, y le gana a la del .env de Laravel.
+      CLAUDE_PUENTE_IP: 172.30.1.10
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost/up"]
       interval: 30s
@@ -108,7 +118,10 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?falta MYSQL_ROOT_PASSWORD en .env.compose}
     volumes:
       - mysql-data:/var/lib/mysql
-    networks: [backend]
+    networks:
+      backend:
+      consultas_base:
+        aliases: [mysql]
     stop_grace_period: 60s
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
@@ -164,6 +177,22 @@ networks:
         - subnet: 172.30.0.0/24
   # Sin salida a internet: MySQL y el firmador.
   backend:
+    internal: true
+  # Las dos del puente de Claude («Consultas»), que vive en su propio compose y se une a
+  # ellas como redes externas. Internas y con dos miembros cada una: el puente no llega al
+  # firmador ni al túnel, y el contenedor de Claude no entra en ninguna. Ver §3.2 del
+  # documento y docs/decisiones/0012-borradores-que-deja-claude.md.
+  #
+  # claude: web y el puente, con la IP fija 172.30.1.10 (CLAUDE_PUENTE_IP, en web).
+  claude:
+    name: facturacion-claude
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.1.0/24
+  # consultas_base: mysql y el puente, que entra con un usuario de solo lectura.
+  consultas_base:
+    name: consultas_base
     internal: true
 
 volumes:
