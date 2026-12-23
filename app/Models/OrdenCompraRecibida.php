@@ -184,13 +184,13 @@ class OrdenCompraRecibida extends Model
         return $porSucursal;
     }
 
-    /** «Creada 05/11/2026 · despacho 07/11/2026 · $10.40», para la lista del formulario. */
+    /** «Creada 05/11/2026 · despacho 07/11/2026 · $10.40 sin IVA», para la lista del formulario. */
     public function detalle(): string
     {
         return implode(' · ', array_filter([
             $this->fecha_creacion ? 'Creada '.$this->fecha_creacion->format('d/m/Y') : null,
             $this->fecha_despacho ? 'despacho '.$this->fecha_despacho->format('d/m/Y') : null,
-            $this->total !== null ? '$'.number_format((float) $this->total, 2) : null,
+            $this->total !== null ? '$'.number_format((float) $this->total, 2).' sin IVA' : null,
         ]));
     }
 }

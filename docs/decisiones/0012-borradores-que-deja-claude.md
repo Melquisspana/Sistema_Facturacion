@@ -20,12 +20,16 @@ Un programa que lee correos y PDF se puede equivocar o lo pueden engañar. Por e
 - **Completo o nada.** Si falta algo o algo no calza, no queda ni una línea guardada y la respuesta dice qué preguntar, todo junto.
 - **Decide el sistema, no Claude.** Claude manda las palabras de Melqui y el servidor busca al cliente, la sala y los productos. Si no queda exactamente uno, pregunta con hasta 6 opciones; lo que solo se parece (una palabra que empieza igual, un nombre que comparte alguna) se ofrece y nunca se elige. El precio, el descuento, la condición, la retención y el emisor los pone el sistema, por el mismo camino que la pantalla (`DteBorradorService`). Un precio dicho solo se compara, con todos sus decimales; nunca se guarda.
 - **Frenos contra facturar dos veces, sin atajo.** No se crea, y se da el enlace para resolverlo, si:
-  1. la orden de compra ya está en otro CCF, también en borrador y aunque esté escrita distinto («OC-77» y «OC 77»), o no tiene la forma esperada;
+  1. la orden de compra ya está en otro CCF, también en borrador y aunque esté escrita distinto («OC-77» y «OC 77»; en el mismo cliente, también con un cero de más o de menos después de la sala), o no tiene la forma esperada. Donde la orden se exige, los espacios y los guiones entre sus partes no cuentan: se busca y se guarda solo el número. Si después del número viene algo más («…990/1»), pregunta;
   2. ese cliente y esa sala ya tienen un CCF en borrador, de quien sea, salvo que los dos lleven órdenes distintas;
   3. hay un CCF rechazado de esa sala, sin archivar y sin una copia hecha con «Duplicar»: se duplica o, si ya se volvió a facturar de otra forma, se archiva;
   4. la sala tiene mercadería de la fábrica sin facturar: va por «Llegó de pedidos».
 
-  No hay campo para decir «hacelo igual»: lo podría llenar Claude solo al reintentar. Esos casos van por la pantalla. Si la sala tiene un pedido que la fábrica todavía no mandó, o ese día ya salió otro CCF, no frena: lo avisa en la respuesta, porque puede ser otra venta.
+  No hay campo para decir «hacelo igual»: lo podría llenar Claude solo al reintentar. Esos casos van por la pantalla. Si la sala tiene un pedido que la fábrica todavía no mandó, ese día ya salió otro CCF o hay otro borrador con los mismos productos y cantidades y otra orden, no frena: lo avisa en la respuesta, porque puede ser otra venta.
+- **La orden contra la del correo.** Con el borrador ya hecho, la respuesta avisa, sin frenar:
+  - si esa orden llegó por correo y su total no es el **subtotal** del CCF. Los dos son la suma de los renglones, sin IVA y antes del descuento; el total a pagar no sirve para comparar. Se perdona medio centavo por renglón, por el redondeo, y siempre menos que media unidad del producto más barato;
+  - si no está entre las que se pudieron leer del correo y la sala tiene otras sin facturar: nombra la que más se le parece. Si la sala no tiene ninguna, no dice nada.
+- **Los avisos llegan a quien emite.** Quedan en la bitácora con el borrador: los muestran la ficha y el editor mientras sea borrador, y vuelven a salir si se repite el pedido.
 - **El mismo pedido no se duplica.** El servidor calcula una huella (cliente, sala, orden y productos con cantidad) y, en las 24 horas siguientes, devuelve el mismo documento o, si Hacienda lo rechazó y se duplicó, la copia que vale. Si ese borrador se eliminó, se puede volver a pedir.
 - **Tope.** Hasta 5 borradores de Claude sin emitir a la vez, 10 pedidos por minuto y 60 por día.
 - **Sin usuario inventado.** `created_by` queda vacío, como en la 0011. Quién lo dejó, qué se le pidió, los productos y el total van en la bitácora con el nombre `claude`, escritos en la misma transacción que el borrador.
@@ -70,6 +74,8 @@ Respuesta, siempre en JSON:
 | 429 | Pasó el límite | Esperar lo que diga `Retry-After` |
 | Corte o 5xx | No se sabe | Mandar exactamente lo mismo, hasta 2 veces: no duplica |
 
+En `hecho` y `ya_estaba`, `texto` trae un dato y un producto por renglón, separados por un salto de línea (`\n`), y los avisos («Ojo: …») van antes del resumen. Hay que mostrarlo con esos saltos: en Markdown, uno solo se pierde.
+
 Las tres primeras traen `estado`, `texto`, `enlace` (o `null`) y `preguntas`. Cada pregunta trae `campo`, `pregunta` y `opciones`; de la opción elegida se manda su `valor` en ese mismo campo.
 
 `campo` es `cliente`, `sala`, `orden_compra`, `productos.N` (desde 0), `duplicado`, `fabrica`, `datos` o `sistema`. Los cuatro últimos no se contestan: se resuelven en el sistema, donde lleva el `enlace`, y después se vuelve a pedir.
@@ -78,6 +84,6 @@ Las tres primeras traen `estado`, `texto`, `enlace` (o `null`) y `preguntas`. Ca
 
 Melqui deja un crédito fiscal listo para revisar sin abrir la computadora, y lo peor que puede pasar si Claude se equivoca o lo engañan son 5 borradores marcados que nadie emitió: no toman número, no van a Hacienda y se eliminan con un toque.
 
-A cambio, Claude frena de más en los casos raros (un cliente sin algún dato que Hacienda pide, un envío viejo sin facturar, una orden mal escrita) y esos se resuelven en la pantalla. Ningún control nota si se dictó 24 en vez de 12: eso lo frena la revisión de quien emite.
+A cambio, Claude frena de más en los casos raros (un cliente sin algún dato que Hacienda pide, un envío viejo sin facturar, una orden mal escrita) y esos se resuelven en la pantalla. Si se dictó 24 en vez de 12, solo se nota cuando la orden llegó por correo con su total, y es un aviso; que el total cuadre tampoco dice que los productos sean los mismos. Eso lo frena la revisión de quien emite.
 
 Si se quiere quitar un freno o que Claude haga algo más, se cambia esta decisión, no el código a escondidas.

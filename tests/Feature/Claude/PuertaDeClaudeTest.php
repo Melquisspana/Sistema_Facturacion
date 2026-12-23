@@ -78,6 +78,16 @@ class PuertaDeClaudeTest extends TestCase
         $this->assertSame(1, Dte::count());
     }
 
+    public function test_el_texto_llega_en_json_con_un_dato_por_renglon(): void
+    {
+        $respuesta = $this->pedir()->assertCreated();
+
+        $this->assertStringContainsString('Ya está el borrador.', $respuesta->json('texto'));
+        $this->assertContains('- 24 × Dulce de leche a $1.05 (precio general)', explode("\n", $respuesta->json('texto')));
+        // En lo que viaja, el salto va escapado, como pide JSON.
+        $this->assertStringContainsString('borrador.\nCliente: ', (string) $respuesta->getContent());
+    }
+
     public function test_una_duda_contesta_422_con_lo_que_hay_que_preguntar(): void
     {
         $this->pedir(['cliente' => 'no existe'])->assertUnprocessable()

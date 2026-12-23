@@ -99,7 +99,23 @@ class PantallasDeClaudeTest extends TestCase
             ->assertSeeText('Un producto o una cantidad se corrigen con «Editar».')
             ->assertSeeText('eliminá este borrador en la lista de Facturación y hacelo de nuevo.')
             ->assertDontSeeText('Lo que pediste')
-            ->assertDontSeeText('volvé a pedirlo');
+            ->assertDontSeeText('volvé a pedirlo')
+            ->assertDontSeeText('Avisó al dejarlo');
+    }
+
+    #[DataProvider('pantallas')]
+    public function test_lo_que_aviso_al_dejarlo_lo_ve_tambien_quien_lo_emite(string $ruta): void
+    {
+        $this->deClaude(['orden_compra' => 'PEDIDO-<b>76</b>']);
+        $dte = $this->deClaude(['orden_compra' => 'PEDIDO-77']);
+
+        $this->ver($ruta, $dte)
+            ->assertSeeText('Avisó al dejarlo: ya hay otro borrador para esta sala con los mismos productos y cantidades, con la orden PEDIDO-<b>76</b>.')
+            ->assertDontSee('PEDIDO-<b>76</b>', false)
+            ->assertDontSeeText('Ojo:');
+
+        // Ya emitido no hay nada que revisar.
+        $this->ver('facturacion.show', $this->poner($dte, EstadoDte::Aceptado, ['sello_recepcion' => 'SELLO-DE-PRUEBA']))->assertDontSeeText('Avisó al dejarlo');
     }
 
     #[DataProvider('pantallas')]
