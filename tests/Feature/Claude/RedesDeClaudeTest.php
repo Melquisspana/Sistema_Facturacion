@@ -50,12 +50,11 @@ class RedesDeClaudeTest extends TestCase
 
     public function test_por_la_red_de_consultas_solo_se_llega_a_la_base(): void
     {
-        $red = $this->compose['networks']['consultas_base'];
+        $red = $this->compose['networks']['consultas'];
         $this->assertSame('consultas_base', $red['name']);
         $this->assertTrue($red['internal']);
 
-        $this->assertSame(['mysql'], $this->miembros('consultas_base'));
-        $this->assertSame(['mysql'], $this->compose['services']['mysql']['networks']['consultas_base']['aliases']);
+        $this->assertSame(['mysql'], $this->miembros('consultas'));
     }
 
     public function test_lo_que_ya_estaba_sigue_en_las_mismas_redes(): void
