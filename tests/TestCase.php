@@ -11,6 +11,7 @@ use App\Models\Municipio;
 use App\Services\Alertas\ComprobadorConexion;
 use App\Services\Dte\DteStateMachine;
 use App\Support\Correo\CandadoCorreoReal;
+use App\Support\Sala;
 use App\Support\Ubicacion\UbicacionCoherenteFactory;
 use Database\Seeders\RolesSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -62,6 +63,10 @@ abstract class TestCase extends BaseTestCase
         // Se limpia acá, para TODA la suite, en vez de en cada setUp que se acuerde:
         // olvidar hacerlo no da un error, da un test que miente.
         Configuracion::olvidarCache();
+
+        // Los nombres de sala también quedan en una estática: el que creó una prueba para un
+        // código se le aparecía a la siguiente que usa el mismo.
+        Sala::olvidarCache();
 
         // Siembra roles/permisos (RolesSeeder) para toda prueba con base fresca, igual
         // que en producción. Sin esto, como la autorización pasó a basarse en permisos
