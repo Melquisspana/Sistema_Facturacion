@@ -8,6 +8,36 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.23] - 2026-12-23
+
+Claude puede dejar un crédito fiscal en borrador (#519, #522), Cobros y Planilla quedan listos para el cambio de año (#521) y se corrige un aviso de seguridad (#520). Sin migraciones ni cambios de permisos. El módulo «Borradores de Claude» nace apagado.
+
+### Agregado
+
+- Facturación: Claude deja un crédito fiscal en borrador a pedido, con el precio, el descuento, la condición y la retención que pone el sistema. Si falta un dato, no guarda nada y pregunta. Revisarlo y emitirlo sigue siendo de una persona. Se prende en Configuración › Módulos (#519).
+- Facturación: antes de dejar el borrador frena si la orden ya se usó, si la sala tiene otro borrador abierto, un rechazado sin rehacer o mercadería de la fábrica sin facturar, y dice cómo se resuelve. Hasta 5 borradores suyos sin emitir a la vez (#519).
+- Facturación: la misma orden con un cero de más o de menos también frena, y el borrador avisa si el monto no cuadra con la orden del correo o si hay otro igual de la misma sala. Los avisos se ven en la ficha y en el editor (#522).
+- Facturación: la lista, la ficha y el editor dicen cuándo un borrador lo dejó Claude y qué revisar (#519).
+
+### Cambiado
+
+- Facturación: la ficha de cualquier borrador muestra el aviso de orden repetida, que antes salía solo en el editor, y la ficha de los documentos dice si es contado o crédito (#519).
+- Facturación: en el formulario del CCF, el monto de cada orden del correo dice «sin IVA» (#522).
+- Órdenes de compra: se leen también las de 11 y 12 números, y a una corta le avisa si le falta un número (#521).
+- Planilla: «Renta antes del sistema» muestra también a quien se fue y puede estar en un recálculo, conserva a la vista lo ya confirmado y en enero abre en el año que se cierra (#521).
+
+### Corregido
+
+- Cobros: el albarán entra con su orden aunque tenga de 11 a 15 números. Antes, si no eran 14, entraba sin orden y la factura quedaba «por entregar» (#521).
+- Cobros: un albarán que entró sin orden y vuelve a llegar con ella se completa, sin quedar dos veces (#521).
+- Cobros: la nota de devolución encuentra su CCF aunque el mismo número exista en dos años, y ya no se ofrece enlazar el albarán que trae la orden de otro CCF (#521).
+- Facturación: si Hacienda contesta con un motivo que no es texto, emitir, consultar, invalidar y las pantallas de contingencia ya no dan error, y el motivo queda guardado (#521).
+- Rutas: en Ventas, una nota de crédito con descuento resta lo que vale y no el importe sin descontar. Cambian un poco también los meses pasados que tengan averías con descuento (#521).
+
+### Seguridad
+
+- axios pasa a 1.22.0. `npm audit` queda sin avisos (#520).
+
 ## [2026.12.22] - 2026-12-22
 
 Una red interna aparte para leer la base sin alcanzar al firmador (#517). Sin migraciones, sin cambios de permisos y con la misma versión de la aplicación.
