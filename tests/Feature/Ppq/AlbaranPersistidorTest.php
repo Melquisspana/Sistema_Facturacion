@@ -290,6 +290,65 @@ class AlbaranPersistidorTest extends TestCase
         $this->assertSame(1, PpqAlbaran::count());
     }
 
+    // ------------------------------------------------------ entró sin orden
+
+    /** Uno que entró sin orden, porque el lector de antes solo leía las de 14 dígitos. */
+    private function sinOrden(array $extra = []): PpqAlbaran
+    {
+        return PpqAlbaran::create($extra + [
+            'numero_albaran' => 'AC01/0917/00/7', 'numero_orden_compra' => null, 'fecha_albaran' => '2026-12-14',
+            'monto_albaran' => '118.46', 'origen' => 'gmail', 'gmail_message_id' => 'correo-1',
+        ]);
+    }
+
+    /** El mismo albarán en otro correo, ya con su orden. */
+    private function llegaConOrden(array $extra = []): PpqAlbaran
+    {
+        return $this->persistidor()->registrarConSala($extra + [
+            'numero_albaran' => 'AC01/0917/00/7', 'numero_orden_compra' => '261209170081365', 'fecha_albaran' => '14/12/2026',
+            'monto_albaran' => '118.46', 'gmail_message_id' => 'correo-2',
+        ], 'gmail');
+    }
+
+    public function test_el_que_entro_sin_orden_y_vuelve_a_llegar_se_completa_y_no_se_duplica(): void
+    {
+        $viejo = $this->sinOrden();
+
+        $this->assertSame($viejo->id, $this->llegaConOrden()->id);
+        $this->assertSame($viejo->id, $this->llegaConOrden()->id);
+
+        $this->assertSame('261209170081365', PpqAlbaran::sole()->numero_orden_compra);
+    }
+
+    public function test_el_que_entro_sin_orden_y_esta_dado_de_baja_no_revive(): void
+    {
+        $viejo = $this->sinOrden();
+        $viejo->delete();
+
+        try {
+            $this->llegaConOrden();
+            $this->fail('Se esperaba AlbaranDadoDeBajaException.');
+        } catch (AlbaranDadoDeBajaException $e) {
+            $this->assertSame($viejo->id, $e->albaranId);
+        }
+
+        $this->assertSame(0, PpqAlbaran::count());
+        $this->assertNull($viejo->refresh()->numero_orden_compra);
+    }
+
+    public function test_el_mismo_numero_con_otra_fecha_o_de_una_nota_es_otro_albaran(): void
+    {
+        // El número no trae el año: uno de 2025 no puede tomar la orden de uno de 2026.
+        $deOtroAnio = $this->sinOrden(['fecha_albaran' => '2025-12-14']);
+        $this->assertNotSame($deOtroAnio->id, $this->llegaConOrden()->id);
+        $this->assertNull($deOtroAnio->refresh()->numero_orden_compra);
+
+        // La nota de devolución se une por el CCF que nombra: no se completa.
+        $nota = $this->sinOrden(['numero_albaran' => 'AC04/0917/00/7']);
+        $this->assertNotSame($nota->id, $this->llegaConOrden(['numero_albaran' => 'AC04/0917/00/7'])->id);
+        $this->assertNull($nota->refresh()->numero_orden_compra);
+    }
+
     // ------------------------------------------------- sala: solo la automática
 
     public function test_el_alta_manual_no_vincula_la_sucursal_aunque_exista(): void

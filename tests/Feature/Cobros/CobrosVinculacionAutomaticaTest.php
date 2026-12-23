@@ -9,7 +9,10 @@ use App\Models\Cobros\CobroDocumento;
 use App\Models\Dte;
 use App\Models\Establecimiento;
 use App\Models\PpqAlbaran;
+use App\Models\User;
+use App\Services\Cobros\VinculadorAlbaranes;
 use App\Services\Ppq\AlbaranParser;
+use App\Services\Ppq\AlbaranPersistidor;
 use App\Services\Ppq\GmailClient;
 use App\Services\Rutas\EntregasCcf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -245,6 +248,24 @@ class CobrosVinculacionAutomaticaTest extends TestCase
         $this->assertSame(EstadoVinculacionAlbaran::Vinculado, $ccf->refresh()->vinculacion_estado);
         $this->assertSame($albaran->id, $ccf->ppq_albaran_id);
         $this->assertCount(0, app(EntregasCcf::class)->porEntregar());
+    }
+
+    /** Entró sin orden, la oficina lo unió a mano, y vuelve a llegar con ella: sigue siendo el de su CCF. */
+    public function test_albaran_unido_a_mano_que_vuelve_a_llegar_con_su_orden_conserva_su_ccf(): void
+    {
+        $ccf = $this->documento($this->dte('DTE-03-M001P002-000000000000013', '260909170081'));
+        $otro = $this->documento($this->dte('DTE-03-M001P002-000000000000014', '260909170092'));
+        $albaran = $this->albaranEntrega('AC01/0917/00/7', ['numero_orden_compra' => null]);
+        app(VinculadorAlbaranes::class)->vincularAMano($ccf, $albaran, User::factory()->create(), 'Lo revisé en el PDF.');
+
+        app(AlbaranPersistidor::class)->registrarConSala(['numero_albaran' => 'AC01/0917/00/7', 'numero_orden_compra' => '260909170081',
+            'fecha_albaran' => '17/09/2026', 'monto_albaran' => '118.46', 'gmail_message_id' => 'reenvio'], 'gmail');
+        config(['cobros.alta.automatica' => true, 'cobros.vinculacion.automatica' => true]);
+        $this->artisan('cobros:sincronizar', ['--cliente' => $this->cliente->id, '--aplicar' => true, '--vincular' => true])->assertSuccessful();
+
+        $this->assertSame($albaran->id, PpqAlbaran::sole()->id);
+        $this->assertSame($albaran->id, $ccf->refresh()->ppq_albaran_id);
+        $this->assertSame(EstadoVinculacionAlbaran::SinAlbaran, $otro->refresh()->vinculacion_estado, 'No se le ofrece la entrega de otro.');
     }
 
     /** El ensayo en seco audita la vinculación pero nunca la escribe, con la llave en cualquier estado. */

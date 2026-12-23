@@ -17,7 +17,9 @@ use Illuminate\Support\Facades\Storage;
  *
  * IDENTIDAD (idempotencia): un albarán es único por `numero_albaran` + `numero_orden_compra`
  * (índice `ppq_albaran_oc_unico`). Registrar dos veces el mismo par devuelve la MISMA fila;
- * nunca duplica. Por eso la sincronización se puede correr cuantas veces se quiera.
+ * nunca duplica. Por eso la sincronización se puede correr cuantas veces se quiera. El de
+ * entrega que se guardó SIN orden y vuelve a llegar con ella también es el mismo
+ * ({@see completarOrden()}).
  *
  * LA SALA NO ES COMPARTIDA: resolverla y escribir `cliente_sucursal_id` es EXCLUSIVO de la
  * sincronización automática, vía registrarConSala(). El alta desde la pantalla usa
@@ -74,8 +76,10 @@ class AlbaranPersistidor
     {
         $numero = Albaran::numeroLimpio($datos['numero_albaran'] ?? null);
         $oc = $datos['numero_orden_compra'] ?? null;
+        $fecha = Albaran::fecha($datos['fecha_albaran'] ?? null);
 
         $this->rechazarSiEstaDadoDeBaja($numero, $oc);
+        $this->completarOrden($numero, $oc, $fecha);
 
         $albaran = PpqAlbaran::firstOrCreate(
             [
@@ -84,7 +88,7 @@ class AlbaranPersistidor
             ],
             [
                 'monto_albaran' => $datos['monto_albaran'] ?? null,
-                'fecha_albaran' => Albaran::fecha($datos['fecha_albaran'] ?? null),
+                'fecha_albaran' => $fecha,
                 'origen' => $origen,
                 'gmail_message_id' => $datos['gmail_message_id'] ?? null,
                 'archivo_path' => $datos['archivo_path'] ?? null,
@@ -133,6 +137,36 @@ class AlbaranPersistidor
         if ($borrado !== null) {
             throw new AlbaranDadoDeBajaException($numero, $oc, (int) $borrado->id);
         }
+    }
+
+    /**
+     * El albarán de entrega que se guardó sin orden (el lector de antes solo leía las de 14
+     * dígitos) y vuelve a llegar con ella: se le completa la orden y `firstOrCreate` reusa su
+     * fila, con el CCF que ya tenga. Sin esto quedaba dos veces y la copia se ofrecía a otro CCF.
+     *
+     * Pide la MISMA fecha porque el número de albarán no trae el año. La nota de devolución
+     * no se toca: se une por el CCF que ella misma nombra, no por la orden.
+     *
+     * @throws AlbaranDadoDeBajaException si el que está sin orden fue dado de baja
+     */
+    private function completarOrden(?string $numero, ?string $oc, ?string $fecha): void
+    {
+        if (blank($numero) || blank($oc) || $fecha === null
+            || PpqAlbaran::where('numero_albaran', $numero)->where('numero_orden_compra', $oc)->exists()) {
+            return;
+        }
+
+        $sinOrden = PpqAlbaran::withTrashed()->deEntrega()
+            ->where('numero_albaran', $numero)
+            ->where(fn ($q) => $q->whereNull('numero_orden_compra')->orWhere('numero_orden_compra', ''))
+            ->whereDate('fecha_albaran', $fecha)
+            ->first();
+
+        if ($sinOrden?->trashed()) {
+            throw new AlbaranDadoDeBajaException($numero, null, (int) $sinOrden->id);
+        }
+
+        $sinOrden?->update(['numero_orden_compra' => $oc]);
     }
 
     /**
