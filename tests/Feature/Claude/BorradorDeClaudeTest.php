@@ -1019,7 +1019,14 @@ class BorradorDeClaudeTest extends TestCase
         // La orden de un borrador no se cambia con «Editar»: si la mala es la de ahí, se hace de nuevo.
         $this->poner($otro, EstadoDte::Borrador);
         $this->assertFrena($this->dejar(['orden_compra' => '2612010400990']), 'orden_compra',
-            'corregilo con «Editar». La orden no se edita: si la de ese borrador está mal, eliminalo en la lista de Facturación y volvé a pedirlo.', $this->ficha($otro), 1);
+            'corregilo con «Editar». La orden no se edita: si la de ese borrador está mal, eliminalo en la lista de Facturación y volvé a pedirlo. No lo dejó Claude: preguntá en la oficina antes de eliminarlo.', $this->ficha($otro), 1);
+        $otro->delete();
+
+        // El que dejó Claude se elimina sin preguntarle a nadie.
+        $this->dejar(['orden_compra' => '26120104000990']);
+        $freno = $this->dejar(['orden_compra' => '2612010400990']);
+        $this->assertFrena($freno, 'orden_compra', 'eliminalo en la lista de Facturación y volvé a pedirlo.', $this->ficha(Dte::sole()), 1);
+        $this->assertStringNotContainsString('No lo dejó Claude', $freno['texto']);
     }
 
     public function test_un_rechazado_sin_rehacer_manda_a_duplicarlo(): void

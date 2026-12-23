@@ -625,7 +625,7 @@ class BorradorDeClaude
             $escrita = self::ordenLimpia($usada->numero_orden_compra) === self::ordenLimpia($orden) ? '' : ', escrita «'.$usada->numero_orden_compra.'»';
             self::frenar('orden_compra', 'La orden '.$orden.' ya está en '.self::nombre($usada).$escrita.'. Revisalo antes de facturarla otra vez.'
                 .($usada->esEditable() ? ' Si es esta misma venta, corregilo con «Editar».' : '')
-                .($usada->esEditable() && $escrita !== '' ? ' La orden no se edita: si la de ese borrador está mal, eliminalo en la lista de Facturación y volvé a pedirlo.' : ''), self::ficha($usada));
+                .($usada->esEditable() && $escrita !== '' ? ' La orden no se edita: si la de ese borrador está mal, eliminalo en la lista de Facturación y volvé a pedirlo.'.self::siEsAjeno($usada) : ''), self::ficha($usada));
         }
 
         // Dos órdenes distintas son dos ventas; sin las dos no se sabe.
@@ -634,7 +634,7 @@ class BorradorDeClaude
         if ($abierto !== null) {
             self::frenar('duplicado', 'Ya hay un CCF en borrador para '.$cliente->nombre.($sala === null ? '' : ', sala '.$sala->nombre)
                 .', por $'.number_format((float) $abierto->total_pagar, 2).'. Si es esta misma venta, corregilo con «Editar». Si es otra, emití ese primero o, si no va, eliminalo en la lista de Facturación.'
-                .($abierto->marcaDeClaude === null ? ' No lo dejó Claude: preguntá en la oficina antes de eliminarlo.' : ''), self::ficha($abierto));
+                .self::siEsAjeno($abierto), self::ficha($abierto));
         }
 
         // «Duplicar» guarda de cuál es copia, por si Hacienda acepta tarde el primero. Va antes que
@@ -713,6 +713,12 @@ class BorradorDeClaude
     private static function ordenLimpia(?string $orden): string
     {
         return Str::lower((string) preg_replace('/[^\p{L}\p{N}]+/u', '', (string) $orden));
+    }
+
+    /** Lo que se suma al mandar a eliminar un borrador que hizo otra persona. */
+    private static function siEsAjeno(Dte $borrador): string
+    {
+        return $borrador->marcaDeClaude === null ? ' No lo dejó Claude: preguntá en la oficina antes de eliminarlo.' : '';
     }
 
     private static function nombre(Dte $dte): string
