@@ -14,6 +14,7 @@ use App\Models\Ruta;
 use App\Models\RutaCobertura;
 use App\Models\UnidadMedida;
 use App\Models\User;
+use App\Services\Dte\DteBorradorService;
 use App\Services\Dte\DtePdfService;
 use App\Services\Rutas\VentasRutas;
 use App\Services\Rutas\VentasRutasExcel;
@@ -245,6 +246,29 @@ class VentasRutasTest extends TestCase
         $this->assertSame(30.0, $v['salas'][0]['devuelto']);
         $this->actingAs(User::factory()->create()->assignRole('jefatura'))->get(route('rutas.ventas.index', ['vista' => 'devoluciones']))
             ->assertOk()->assertSee('Devuelto $30.00');
+    }
+
+    /** La nota la arma el sistema: su descuento va aparte, en el resumen, y sus líneas van sin descontar. */
+    public function test_una_averia_con_descuento_resta_lo_que_vale_la_nota_sin_iva(): void
+    {
+        $this->sala->cliente->update(['descuento_global_default' => 5]);
+        $dulce = Producto::factory()->create(['nombre' => 'Dulce averiado', 'precio_unitario' => 1.05, 'tipo_impuesto' => 'gravado']);
+        $ccf = $this->documento(100, ['total_descuento' => 5, 'descuento_porcentaje_aplicado' => 5])->dte;
+        $this->assertSame(95.0, $this->ventas()['totales']['actual']);
+
+        $borradores = app(DteBorradorService::class);
+        $nota = $borradores->crearNotaCredito($ccf, ['tipo' => 'averia', 'motivo' => 'Avería de prueba']);
+        $borradores->agregarProductoNotaCreditoAveria($nota, $dulce, 3);
+        $nota->refresh();
+        $this->assertSame(['3.15', '0.16', '3.15'], [$nota->subtotal, $nota->total_descuento, $nota->lineas()->sole()->venta_gravada]);
+        $nota->forceFill(['estado' => 'aceptado', 'sello_recepcion' => Str::uuid()->toString(), 'fecha_procesamiento_mh' => now(),
+            'numero_control' => 'DTE-05-M001P001-000000000000001'])->saveQuietly();
+
+        // 3.15 − 0.16 = 2.99 vale la nota sin IVA: 95.00 − 2.99.
+        $ventas = $this->ventas();
+        $this->assertSame(92.01, $ventas['totales']['actual']);
+        $this->assertSame(-2.99, $ventas['contadores']['nc']);
+        $this->assertSame(2.99, $this->ventas(['vista' => 'devoluciones'])['devoluciones']['total']);
     }
 
     public function test_ficha_sala_frecuencia_promedio_y_oportunidades(): void
