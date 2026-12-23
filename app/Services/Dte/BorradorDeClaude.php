@@ -299,7 +299,7 @@ class BorradorDeClaude
     private function revisarOrden(?string $orden, Cliente $cliente, ?ClienteSucursal $sala, array &$preguntas): void
     {
         if ($orden === null && ReglaOrdenCompra::requerida($cliente, $sala)) {
-            $delCorreo = collect($sala === null ? [] : OrdenCompraRecibida::pendientesPorSucursal()[$sala->id] ?? [])->take(self::MAXIMO_OPCIONES)
+            $delCorreo = $this->delCorreoSinFacturar($cliente, $sala)->take(self::MAXIMO_OPCIONES)
                 ->map(fn (array $o) => ['valor' => $o['numero'], 'texto' => implode(' · ', array_filter([$o['numero'], $o['detalle']]))])->all();
             $preguntas[] = self::pregunta('orden_compra', $delCorreo === []
                 ? '¿Qué orden de compra lleva? No hay ninguna del correo sin facturar para '.($sala === null ? 'este cliente' : 'esta sala').'.'
@@ -535,7 +535,7 @@ class BorradorDeClaude
         $avisos = array_filter([
             $deHoy === null ? null : 'Ojo: hoy ya salió '.self::nombre($deHoy).' para '.($sala === null ? 'este cliente' : 'esta sala').'.',
             $porMandar ? 'Ojo: la sala tiene un pedido que la fábrica todavía no mandó; si es esta misma venta, facturalo cuando llegue y no emitas este.' : null,
-            $this->avisoDeLaOrden($dte, $sala),
+            $this->avisoDeLaOrden($dte, $cliente, $sala),
         ]);
 
         return $this->listo('hecho', [
@@ -551,7 +551,7 @@ class BorradorDeClaude
      * orden o, si no está, que la sala tenga otra sin facturar. Solo avisa: lo dictado puede
      * estar bien y ser la orden la que cambió o todavía no llegó.
      */
-    private function avisoDeLaOrden(Dte $dte, ?ClienteSucursal $sala): ?string
+    private function avisoDeLaOrden(Dte $dte, Cliente $cliente, ?ClienteSucursal $sala): ?string
     {
         if (blank($dte->numero_orden_compra)) {
             return null;
@@ -563,7 +563,7 @@ class BorradorDeClaude
         }
 
         // Vienen de la más nueva a la más vieja: la que más se parece y, si empatan, la más nueva.
-        $pendientes = collect($sala === null ? [] : OrdenCompraRecibida::pendientesPorSucursal()[$sala->id] ?? [])
+        $pendientes = $this->delCorreoSinFacturar($cliente, $sala, $dte)
             ->sortBy(fn (array $o) => levenshtein(self::ordenLimpia($dte->numero_orden_compra), $o['numero']));
         if ($pendientes->isEmpty()) {
             return null;
@@ -572,6 +572,19 @@ class BorradorDeClaude
 
         return 'Ojo: la orden '.$dte->numero_orden_compra.' no está entre las que llegaron por correo. De esta sala está sin facturar la '.$numero
             .($detalle === '' ? '' : ' ('.Str::lcfirst($detalle).')').($pendientes->count() === 1 ? '' : ' y '.($pendientes->count() - 1).' más').'. Si está mal dictada, eliminá este borrador en la lista de Facturación y volvé a pedirlo.';
+    }
+
+    /**
+     * Las órdenes del correo de esa sala sin facturar, de la más nueva a la más vieja. La lista
+     * de la pantalla compara el número exacto: acá tampoco va la que ya está en un CCF escrita
+     * distinto, sin contar a `$salvo`, el borrador recién hecho.
+     *
+     * @return Collection<int, array{numero: string, detalle: string}>
+     */
+    private function delCorreoSinFacturar(Cliente $cliente, ?ClienteSucursal $sala, ?Dte $salvo = null): Collection
+    {
+        return collect($sala === null ? [] : OrdenCompraRecibida::pendientesPorSucursal()[$sala->id] ?? [])
+            ->reject(fn (array $o) => ($usada = $this->ccfConLaOrden($cliente, $o['numero'])) !== null && ! $usada->is($salvo))->values();
     }
 
     /**

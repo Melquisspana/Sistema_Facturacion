@@ -715,6 +715,18 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertStringContainsString('está sin facturar la 26120960005480 (creada 19/12/2026) y 1 más.', $this->dejar(['orden_compra' => 'PEDIDO-9'])['texto']);
     }
 
+    public function test_la_del_correo_que_ya_se_facturo_con_un_cero_menos_no_se_da_por_sin_facturar(): void
+    {
+        $this->sala->update(['codigo' => '0104', 'requiere_orden_compra' => true]);
+        $this->ordenDelCorreo('26120104000990', $this->sala);
+        $this->ccf('2612010400990', null, EstadoDte::Aceptado, ['fecha_emision' => '2026-12-19']);
+
+        $this->assertFrena($this->dejar(), 'orden_compra', 'No hay ninguna del correo sin facturar para esta sala.', null, 1);
+        $respuesta = $this->dejar(['orden_compra' => '26120104001500']);
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertStringNotContainsString('Ojo', $respuesta['texto']);
+    }
+
     public function test_sin_nada_que_comparar_con_el_correo_no_avisa(): void
     {
         // La sala no tiene órdenes del correo; las de otra sala o ya facturadas no cuentan.
