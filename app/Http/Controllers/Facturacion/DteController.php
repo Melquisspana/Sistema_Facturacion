@@ -988,6 +988,10 @@ class DteController extends Controller
         //    con el permiso y sin una refacturación vigente (si la hay, se muestra esa).
         $refacturaciones = app(Refacturacion::class);
         $refacturacion = $refacturaciones->deDocumento($dte);
+        if ($refacturacion !== null && $refacturacion['rol'] === 'refactura' && $ocDuplicada?->is($refacturacion['ccf'])) {
+            // El CCF nuevo lleva a propósito la orden del que refactura: su aviso ya lo dice.
+            $ocDuplicada = null;
+        }
         if ($refacturacion !== null && $refacturacion['rol'] === 'refacturado') {
             $nuevo = $refacturacion['ccf_nuevo'];
             $nota = $refacturacion['nc'];

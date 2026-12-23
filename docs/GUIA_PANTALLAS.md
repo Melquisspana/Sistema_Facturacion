@@ -368,9 +368,9 @@ Facturación › «Llegó de pedidos» (`facturacion/por-facturar`), con su luga
 
 Un crédito fiscal que Claude dejó en borrador ([decisión 0012](decisiones/0012-borradores-que-deja-claude.md)) se ve como cualquier otro, más esto:
 
-- **Aviso arriba, en la ficha y en el editor** (`facturacion/partials/lo-dejo-claude`): la caja ámbar de «espera» con «Lo dejó Claude el 21/12/2026 19:05» en negrita, «Lo que pediste: «…»» con la frase tal cual, el cliente con su NIT y su NRC (los nombres se repiten) y qué revisar antes de emitir. Ya emitido queda una línea gris: «Lo dejó Claude el …».
+- **Aviso arriba, en la ficha y en el editor** (`facturacion/partials/lo-dejo-claude`): la caja ámbar de «espera» con «Lo dejó Claude el 21/12/2026 19:05» en negrita, «Lo que se pidió: «…»» con la frase tal cual, el cliente con su NIT y su NRC (los nombres se repiten), qué revisar antes de emitir (también productos y cantidades: una cantidad mal dictada solo la nota una persona) y cómo se corrige. Le habla a cualquiera de la oficina, no a quien lo pidió. Ya emitido queda una línea gris: «Lo dejó Claude el …».
 - **Etiqueta «De Claude»** en la lista de Facturación, en la tabla y en la tarjeta del celular, solo mientras sea borrador.
-- **Lo que hace falta para emitir está en la ficha de cualquier borrador**, no solo en los de Claude: el aviso «La orden de compra … ya se usó en el CCF …» (`facturacion/partials/aviso-oc-repetida`, el mismo del editor) y «Condición: Contado / Crédito» en «Datos del documento», que también sale en Cobros. Jefatura no la ve.
+- **Lo que hace falta para emitir está en la ficha de cualquier borrador**, no solo en los de Claude: el aviso «La orden de compra … ya se usó en el CCF …» (`facturacion/partials/aviso-oc-repetida`, el mismo del editor; no sale en el CCF nuevo de una refacturación, que repite la orden a propósito) y «Condición: Contado / Crédito» en «Datos del documento», que también sale en Cobros. Jefatura no la ve.
 
 ### Clientes de Rutas (28/11/2026)
 

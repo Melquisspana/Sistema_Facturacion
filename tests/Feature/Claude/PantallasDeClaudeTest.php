@@ -11,6 +11,7 @@ use App\Models\Cobros\CobroDocumento;
 use App\Models\Dte;
 use App\Models\User;
 use App\Services\Dte\DteBorradorService;
+use App\Services\Dte\Refacturacion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -91,10 +92,14 @@ class PantallasDeClaudeTest extends TestCase
     {
         $this->ver($ruta, $this->deClaude())
             ->assertSeeText('Lo dejó Claude el 21/12/2026 09:00')
-            ->assertSeeText('Lo que pediste: «haceme un CCF para súper ejemplo centro, 24 de leche y 12 de coco»')
+            // Lo abre cualquiera de la oficina, no solo quien lo pidió.
+            ->assertSeeText('Lo que se pidió: «haceme un CCF para súper ejemplo centro, 24 de leche y 12 de coco»')
             ->assertSeeText('NIT 0614-010101-101-1 · NRC 123456-7')
-            ->assertSeeText('Revisá cliente, sala, orden, precios y total antes de emitir.')
-            ->assertSeeText('eliminá este borrador en la lista de Facturación y volvé a pedirlo.');
+            ->assertSeeText('Revisá cliente, sala, orden, productos, cantidades, precios y total antes de emitir.')
+            ->assertSeeText('Un producto o una cantidad se corrigen con «Editar».')
+            ->assertSeeText('eliminá este borrador en la lista de Facturación y hacelo de nuevo.')
+            ->assertDontSeeText('Lo que pediste')
+            ->assertDontSeeText('volvé a pedirlo');
     }
 
     #[DataProvider('pantallas')]
@@ -117,7 +122,7 @@ class PantallasDeClaudeTest extends TestCase
 
         $this->ver('facturacion.show', $dte)
             ->assertSeeText('Lo dejó Claude el 21/12/2026 09:00')
-            ->assertDontSeeText('Lo que pediste')
+            ->assertDontSeeText('Lo que se pidió')
             ->assertDontSeeText('Revisá cliente, sala');
     }
 
@@ -181,6 +186,25 @@ class PantallasDeClaudeTest extends TestCase
         $emitido = $this->poner($this->aMano('PEDIDO-77'), EstadoDte::Aceptado, ['sello_recepcion' => 'SELLO-DE-PRUEBA']);
 
         $this->ver('facturacion.show', $emitido)->assertDontSee('ya se usó en el CCF');
+    }
+
+    public function test_el_ccf_nuevo_de_una_refacturacion_no_avisa_de_la_orden_que_repite_a_proposito(): void
+    {
+        $viejo = $this->poner($this->aMano('PEDIDO-77'), EstadoDte::Aceptado, [
+            'numero_control' => 'DTE-03-M001P001-000000000000777',
+            'codigo_generacion' => strtoupper((string) Str::uuid()),
+            'sello_recepcion' => 'SELLO-DE-PRUEBA',
+            'fecha_procesamiento_mh' => now(),
+        ]);
+        $nuevo = app(Refacturacion::class)->preparar($viejo, Refacturacion::DUPLICAR, 'Motivo de prueba.', User::factory()->create())['ccf_nuevo'];
+
+        $this->ver('facturacion.show', $nuevo)
+            ->assertSeeText('Es la misma venta')
+            ->assertDontSee('ya se usó en el CCF');
+
+        // Si la orden está además en un tercero, sí hay algo que mirar.
+        $otro = $this->poner($this->aMano('PEDIDO-77'), EstadoDte::Generado);
+        $this->ver('facturacion.show', $nuevo)->assertSee('ya se usó en el CCF')->assertSee(route('facturacion.show', $otro), false);
     }
 
     // --- La condición ---
