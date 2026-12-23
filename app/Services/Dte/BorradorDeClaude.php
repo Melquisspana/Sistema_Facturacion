@@ -14,6 +14,7 @@ use App\Models\ClienteSucursal;
 use App\Models\Dte;
 use App\Models\DteLinea;
 use App\Models\OrdenCompraRecibida;
+use App\Models\PedidoSala;
 use App\Models\PedidoSalaEnvio;
 use App\Models\Producto;
 use App\Support\Dinero;
@@ -296,7 +297,7 @@ class BorradorDeClaude
         $dte = new Dte(['tipo_dte' => TipoDte::CreditoFiscal->value, 'estado' => EstadoDte::Borrador->value, 'numero_orden_compra' => $orden]);
         $dte->setRelation('cliente', $cliente)->setRelation('clienteSucursal', $sala);
         foreach (ReglaOrdenCompra::avisos($dte) as $aviso) {
-            $preguntas[] = self::pregunta('orden_compra', $aviso);
+            $preguntas[] = self::pregunta('orden_compra', $aviso.' Si está bien así, hacelo por la pantalla.');
         }
     }
 
@@ -432,11 +433,15 @@ class BorradorDeClaude
         ksort($cantidades);
         $huella = hash('sha256', (string) json_encode([$cliente->id, $sala?->id, $orden, $cantidades]));
         if (($hecho = $this->yaHecho($huella)) !== null) {
-            return $this->listo('ya_estaba', 'Ese ya estaba hecho y '.($hecho->esEditable() ? 'sigue en borrador' : 'está '.Str::lower($hecho->getAttribute('estado')->label())).'. '.$this->resumen($hecho), $hecho);
+            return $this->listo('ya_estaba', 'Ese ya estaba hecho y '.($hecho->esEditable() ? 'sigue en borrador' : 'está '.Str::lower($hecho->getAttribute('estado')->label())).'. '.$this->resumen($hecho)
+                .' Si es otra venta, hacela por la pantalla.', $hecho);
         }
         $this->frenarSiYaHayOtro($cliente, $sala, $orden);
         $deHoy = $this->ccfDeLaSala($cliente, $sala)->cuentaComoFacturado()->whereDate('fecha_emision', HoraNegocio::fechaHoy())
             ->where('estado', '!=', EstadoDte::Borrador->value)->latest('id')->first();
+        // Lo que ya salió de la fábrica frena; un pedido sin mandar puede ser otra venta: se avisa.
+        $porMandar = $sala !== null && PedidoSala::query()->porMandar()->where('origen', OrigenPedidoSala::Sala->value)
+            ->where('cliente_sucursal_id', $sala->id)->exists();
 
         $dte = $this->borradores->crearBorrador([
             'tipo_dte' => TipoDte::CreditoFiscal->value,
@@ -470,15 +475,28 @@ class BorradorDeClaude
 
         return $this->listo('hecho', 'Ya está el borrador. '.$this->resumen($dte, array_map(fn (array $l) => $l['origen'], $lineas))
             .($deHoy === null ? '' : ' Ojo: hoy ya salió '.self::nombre($deHoy).' para '.($sala === null ? 'este cliente' : 'esta sala').'.')
+            .($porMandar ? ' Ojo: la sala tiene un pedido que la fábrica todavía no mandó; si es esta misma venta, facturalo cuando llegue y no emitas este.' : '')
             .' Revisalo y emitilo vos.', $dte);
     }
 
-    /** El documento que ya dejó este mismo pedido en las últimas 24 horas, si todavía vale. */
+    /**
+     * El documento que vale por este mismo pedido, hecho en las últimas 24 horas: el que dejó
+     * Claude o, si lo rechazaron, la copia con la que se rehízo (y la copia de esa).
+     */
     private function yaHecho(string $huella): ?Dte
     {
-        return Dte::query()->cuentaComoFacturado()
+        $documentos = Dte::query()->ambienteOperativoActual()
             ->whereHas('marcaDeClaude', fn (Builder $m) => $m->where('properties->huella', $huella)->where('created_at', '>=', now()->subDay()))
-            ->latest('id')->first();
+            ->latest('id')->get();
+        while ($documentos->isNotEmpty()) {
+            if (($vale = $documentos->first(fn (Dte $d) => $d->sigueFacturado())) !== null) {
+                return $vale;
+            }
+            // Una copia siempre es más nueva que su original: así termina seguro.
+            $documentos = $documentos->flatMap(fn (Dte $d) => $this->copias->copiasDe($d)->where('id', '>', $d->id));
+        }
+
+        return null;
     }
 
     /**
@@ -489,8 +507,9 @@ class BorradorDeClaude
      */
     private function frenarSiYaHayOtro(Cliente $cliente, ?ClienteSucursal $sala, ?string $orden): void
     {
-        if (Dte::query()->where('estado', EstadoDte::Borrador->value)->has('marcaDeClaude')->count() >= self::MAXIMO_ABIERTOS) {
-            self::frenar('sistema', 'Ya hay '.self::MAXIMO_ABIERTOS.' borradores de Claude sin emitir. Emití o eliminá alguno en Facturación y volvé a pedirlo.');
+        if (Dte::query()->ambienteOperativoActual()->where('estado', EstadoDte::Borrador->value)->has('marcaDeClaude')->count() >= self::MAXIMO_ABIERTOS) {
+            self::frenar('sistema', 'Ya hay '.self::MAXIMO_ABIERTOS.' borradores de Claude sin emitir. Emití o eliminá alguno en Facturación y volvé a pedirlo.',
+                self::enlace('facturacion.index', ['estado' => EstadoDte::Borrador->value]));
         }
 
         if ($orden !== null && ($usada = $this->ccfConLaOrden($cliente, $orden)) !== null) {
@@ -499,10 +518,11 @@ class BorradorDeClaude
 
         // Dos órdenes distintas son dos ventas; sin las dos no se sabe.
         $abierto = $this->ccfDeLaSala($cliente, $sala)->where('estado', EstadoDte::Borrador->value)->latest('id')->get()
-            ->first(fn (Dte $d) => $orden === null || blank($d->numero_orden_compra) || self::ordenLimpia($d->numero_orden_compra) === self::ordenLimpia($orden));
+            ->first(fn (Dte $d) => $orden === null || blank($d->numero_orden_compra) || self::mismaOrden($d->numero_orden_compra, $orden));
         if ($abierto !== null) {
             self::frenar('duplicado', 'Ya hay un CCF en borrador para '.$cliente->nombre.($sala === null ? '' : ', sala '.$sala->nombre)
-                .', por $'.number_format((float) $abierto->total_pagar, 2).'. Emitilo o eliminalo antes de pedir otro.', self::ficha($abierto));
+                .', por $'.number_format((float) $abierto->total_pagar, 2).'. Si es esta misma venta, corregilo con «Editar». Si es otra, emití ese primero o, si no va, eliminalo en la lista de Facturación.'
+                .($abierto->marcaDeClaude === null ? ' No lo dejó Claude: preguntá en la oficina antes de eliminarlo.' : ''), self::ficha($abierto));
         }
 
         // «Duplicar» guarda de cuál es copia, por si Hacienda acepta tarde el primero. Va antes que
@@ -510,10 +530,11 @@ class BorradorDeClaude
         $rechazado = $this->ccfDeLaSala($cliente, $sala)->where('estado', EstadoDte::Rechazado->value)->noArchivados()
             ->when($orden === null, fn (Builder $q) => $q->whereDate('fecha_emision', '>=', HoraNegocio::hoy()->subDays(7)->format('Y-m-d')))
             ->latest('id')->get()
-            ->first(fn (Dte $d) => ($orden === null || self::ordenLimpia($d->numero_orden_compra) === self::ordenLimpia($orden)) && $this->copias->copiasDe($d)->isEmpty());
+            ->first(fn (Dte $d) => ($orden === null || self::mismaOrden($d->numero_orden_compra, $orden)) && $this->copias->copiasDe($d)->isEmpty());
         if ($rechazado !== null) {
+            // Rehecho a mano o con «Facturar» no queda anotada una copia: no se afirma que falte.
             self::frenar('duplicado', 'Hacienda rechazó '.self::nombre($rechazado).' de '.($sala === null ? 'este cliente' : 'esta sala')
-                .' y todavía no se rehízo. Abrilo y tocá «Duplicar».', self::ficha($rechazado));
+                .' y no hay una copia hecha con «Duplicar». Si falta rehacerlo, abrilo y tocá «Duplicar». Si ya se volvió a facturar, archivalo en esa misma ficha y volvé a pedirlo.', self::ficha($rechazado));
         }
 
         // «Facturar» enlaza los envíos con su CCF: uno suelto los dejaría listos para cobrarse otra vez.
@@ -544,22 +565,34 @@ class BorradorDeClaude
     }
 
     /**
-     * El CCF que ya lleva esa orden, también en borrador. De dos formas: el número, sin
-     * espacios ni guiones, en cualquier cliente; y el texto tal cual en el mismo cliente. La
-     * primera no sirve si la orden lleva letras: «OC-77» se confundiría con la «77» de otro.
+     * El CCF que ya lleva esa orden, también en borrador. De dos formas: el número en
+     * cualquier cliente; y la misma orden, escrita como sea, en el mismo cliente. La primera
+     * no sirve si la orden lleva letras: «OC-77» se confundiría con la «77» de otro.
      */
     private function ccfConLaOrden(Cliente $cliente, string $orden): ?Dte
     {
         $numero = self::ordenLimpia($orden);
+        if (ctype_digit($numero) && ($usada = OrdenCompraRecibida::ccfPorNumero([$numero])[$numero] ?? null) !== null) {
+            return $usada;
+        }
+        $id = Dte::query()->where('tipo_dte', TipoDte::CreditoFiscal->value)->where('cliente_id', $cliente->id)->whereNotNull('numero_orden_compra')
+            ->whereNotIn('estado', OrdenCompraRecibida::estadosQueNoFacturan())->latest('id')->pluck('numero_orden_compra', 'id')
+            ->search(fn (string $usada) => self::mismaOrden($usada, $orden));
 
-        return (ctype_digit($numero) ? OrdenCompraRecibida::ccfPorNumero([$numero])[$numero] ?? null : null)
-            ?? Dte::query()->where('tipo_dte', TipoDte::CreditoFiscal->value)->where('cliente_id', $cliente->id)->where('numero_orden_compra', $orden)
-                ->whereNotIn('estado', OrdenCompraRecibida::estadosQueNoFacturan())->latest('id')->first();
+        return $id === false ? null : Dte::find($id);
+    }
+
+    /** La misma orden de un mismo cliente: «OC-77», «oc 77», «#77» y «77» son una sola. */
+    private static function mismaOrden(?string $una, ?string $otra): bool
+    {
+        $sinOc = fn (?string $orden) => preg_replace('/^(oc|orden)(?=\d)/', '', self::ordenLimpia($orden));
+
+        return $sinOc($una) === $sinOc($otra);
     }
 
     private static function ordenLimpia(?string $orden): string
     {
-        return Str::lower((string) preg_replace('/[\s.-]+/', '', (string) $orden));
+        return Str::lower((string) preg_replace('/[^\p{L}\p{N}]+/u', '', (string) $orden));
     }
 
     private static function nombre(Dte $dte): string
@@ -623,8 +656,8 @@ class BorradorDeClaude
     }
 
     /** Por la dirección pública: el pedido entra por el nombre interno del servidor. */
-    private static function enlace(string $ruta, ?Dte $dte = null): string
+    private static function enlace(string $ruta, mixed $de = []): string
     {
-        return rtrim((string) config('app.url'), '/').route($ruta, $dte, false);
+        return rtrim((string) config('app.url'), '/').route($ruta, $de, false);
     }
 }

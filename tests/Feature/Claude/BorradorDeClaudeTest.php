@@ -498,7 +498,7 @@ class BorradorDeClaudeTest extends TestCase
     {
         $this->sala->update(['requiere_orden_compra' => true]);
 
-        $this->assertPregunta($this->dejar(['orden_compra' => 'A-123']), 'orden_compra', 'tiene caracteres que no son números');
+        $this->assertPregunta($this->dejar(['orden_compra' => 'A-123']), 'orden_compra', 'tiene caracteres que no son números. Si está bien así, hacelo por la pantalla.');
         $this->assertPregunta($this->dejar(['orden_compra' => '26120961000001']), 'orden_compra', 'es de la sala 0961');
 
         $this->sala->update(['codigo' => null]);
@@ -567,6 +567,7 @@ class BorradorDeClaudeTest extends TestCase
         $tercero = $this->dejar();
         $this->assertSame('ya_estaba', $tercero['estado']);
         $this->assertStringStartsWith('Ese ya estaba hecho y está aceptado. ', $tercero['texto']);
+        $this->assertStringEndsWith('Si es otra venta, hacela por la pantalla.', $tercero['texto']);
         $this->assertSame(1, Dte::count());
     }
 
@@ -583,15 +584,51 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertSame(2, Dte::count());
     }
 
+    public function test_si_el_rechazado_ya_se_rehizo_el_mismo_pedido_devuelve_el_que_vale(): void
+    {
+        $this->dejar();
+        $rechazado = $this->poner(Dte::sole(), EstadoDte::Rechazado);
+        $copia = $this->poner(app(DteBorradorService::class)->duplicarCcf($rechazado), EstadoDte::Aceptado);
+
+        $this->travel(23)->hours();
+        $respuesta = $this->dejar();
+        $this->assertSame(['ya_estaba', $this->ficha($copia)], [$respuesta['estado'], $respuesta['enlace']], $respuesta['texto']);
+
+        // La copia también se rechazó y se volvió a duplicar.
+        $this->poner($copia, EstadoDte::Rechazado);
+        $segunda = $this->poner(app(DteBorradorService::class)->duplicarCcf($copia), EstadoDte::Aceptado);
+        $this->assertSame($this->ficha($segunda), $this->dejar()['enlace']);
+        $this->assertSame(3, Dte::count());
+    }
+
+    public function test_el_mismo_pedido_no_devuelve_el_documento_de_otro_ambiente(): void
+    {
+        $this->dejar();
+        config(['dte.ambiente' => '01']);
+
+        $respuesta = $this->dejar();
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertSame(2, Dte::count());
+    }
+
     public function test_un_borrador_abierto_de_esa_sala_frena_sea_de_quien_sea(): void
     {
         $aMano = $this->ccf();
-        $this->assertFrena($this->dejar(), 'duplicado', 'Ya hay un CCF en borrador para Súper Ejemplo, S.A. de C.V., sala Centro', $this->ficha($aMano), 1);
+        $frenoAjeno = $this->dejar();
+        $this->assertFrena($frenoAjeno, 'duplicado', 'Ya hay un CCF en borrador para Súper Ejemplo, S.A. de C.V., sala Centro', $this->ficha($aMano), 1);
+        $this->assertStringContainsString('No lo dejó Claude: preguntá en la oficina antes de eliminarlo.', $frenoAjeno['texto']);
         $aMano->delete();
 
         // El de Claude con otra cantidad: no es el mismo pedido, pero el primero sigue abierto.
         $this->dejar();
-        $this->assertFrena($this->dejar(['productos' => [['producto' => 'coco', 'cantidad' => 99]]]), 'duplicado', 'Ya hay un CCF en borrador', $this->ficha(Dte::sole()), 1);
+        $freno = $this->dejar(['productos' => [['producto' => 'coco', 'cantidad' => 99]]]);
+        $this->assertFrena($freno, 'duplicado', 'Ya hay un CCF en borrador', $this->ficha(Dte::sole()), 1);
+        $this->assertStringNotContainsString('No lo dejó Claude', $freno['texto']);
+        // «Editar» está en la ficha; «Eliminar», solo en la lista.
+        foreach (['corregilo con «Editar»', 'eliminalo en la lista de Facturación'] as $salida) {
+            $this->assertStringContainsString($salida, $freno['texto']);
+            $this->assertStringContainsString($salida, $frenoAjeno['texto']);
+        }
     }
 
     public function test_el_borrador_abierto_no_frena_con_otra_orden_ni_en_otra_sala_ni_en_otro_ambiente(): void
@@ -623,6 +660,12 @@ class BorradorDeClaudeTest extends TestCase
             'en un borrador' => ['26120960001726', '26120960001726', EstadoDte::Borrador],
             'guardada con guiones' => ['2612-0960-001726', '26120960001726', EstadoDte::Aceptado],
             'con letras' => ['OC-77-B', 'OC-77-B', EstadoDte::Aceptado],
+            'con espacio en vez de guion' => ['OC-77', 'OC 77', EstadoDte::Aceptado],
+            'todo junto' => ['OC-77', 'OC77', EstadoDte::Aceptado],
+            'en minúsculas y junto' => ['OC-77', 'oc77', EstadoDte::Aceptado],
+            'con numeral' => ['77', '#77', EstadoDte::Aceptado],
+            'con OC adelante' => ['26120960001726', 'OC 26120960001726', EstadoDte::Aceptado],
+            'sin el OC que tenía' => ['Orden 77', '77', EstadoDte::Aceptado],
         ];
     }
 
@@ -664,8 +707,25 @@ class BorradorDeClaudeTest extends TestCase
     {
         $rechazado = $this->ccf('2612-0960-000001', null, EstadoDte::Rechazado, ['fecha_emision' => '2026-11-30']);
 
-        $this->assertFrena($this->dejar(['orden_compra' => '26120960000001']), 'duplicado', 'tocá «Duplicar»', $this->ficha($rechazado), 1);
+        foreach (['26120960000001', 'OC 26120960000001'] as $orden) {
+            $this->assertFrena($this->dejar(['orden_compra' => $orden]), 'duplicado', 'tocá «Duplicar»', $this->ficha($rechazado), 1);
+        }
         $this->assertSame('hecho', $this->dejar(['orden_compra' => '26120960000002'])['estado']);
+    }
+
+    public function test_el_rechazado_dice_que_hacer_si_ya_se_volvio_a_facturar_sin_duplicarlo(): void
+    {
+        // Rehecho a mano o con «Facturar»: de eso no queda anotada una copia.
+        $rechazado = $this->ccf(null, null, EstadoDte::Rechazado, ['fecha_emision' => '2026-12-18']);
+        $this->ccf(null, null, EstadoDte::Aceptado, ['fecha_emision' => '2026-12-19']);
+
+        $respuesta = $this->dejar();
+        $this->assertFrena($respuesta, 'duplicado', 'no hay una copia hecha con «Duplicar». Si falta rehacerlo, abrilo y tocá «Duplicar».', $this->ficha($rechazado), 2);
+        $this->assertStringContainsString('Si ya se volvió a facturar, archivalo en esa misma ficha y volvé a pedirlo.', $respuesta['texto']);
+        $this->assertStringNotContainsString('todavía no se rehízo', $respuesta['texto']);
+
+        $this->poner($rechazado, EstadoDte::Rechazado, ['archivado' => true]);
+        $this->assertSame('hecho', $this->dejar()['estado']);
     }
 
     public function test_el_rechazado_que_ya_se_rehizo_o_se_archivo_no_frena(): void
@@ -679,16 +739,22 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertTrue($archivado->refresh()->archivado);
     }
 
-    private function envioDeLaFabrica(ClienteSucursal $sala, array $datos = [], EstadoPedidoSala $estado = EstadoPedidoSala::Enviado): PedidoSalaEnvio
+    private function pedidoALaFabrica(ClienteSucursal $sala, EstadoPedidoSala $estado): PedidoSala
     {
         $usuario = User::factory()->create(['activo' => true]);
-        $pedido = PedidoSala::create([
+
+        return PedidoSala::create([
             'cliente_sucursal_id' => $sala->id, 'registrado_por' => $usuario->id, 'fecha' => '2026-12-20', 'estado' => $estado,
             'sacado_por_id' => PersonalRuta::create(['nombre' => 'Vendedor de prueba', 'user_id' => $usuario->id])->id,
             'ruta_id' => Ruta::create(['nombre' => 'Ruta de prueba '.$usuario->id])->id,
         ]);
+    }
 
-        return $pedido->envios()->create($datos + ['numero' => 1, 'clave' => (string) Str::uuid(), 'fecha' => '2026-12-20', 'registrado_por' => $usuario->id]);
+    private function envioDeLaFabrica(ClienteSucursal $sala, array $datos = []): PedidoSalaEnvio
+    {
+        $pedido = $this->pedidoALaFabrica($sala, EstadoPedidoSala::Enviado);
+
+        return $pedido->envios()->create($datos + ['numero' => 1, 'clave' => (string) Str::uuid(), 'fecha' => '2026-12-20', 'registrado_por' => $pedido->registrado_por]);
     }
 
     public function test_lo_que_llego_de_la_fabrica_se_factura_desde_llego_de_pedidos(): void
@@ -703,6 +769,19 @@ class BorradorDeClaudeTest extends TestCase
         // Facturado con el botón, ya no frena.
         $envio->update(['dte_id' => $this->ccf(null, null, EstadoDte::Aceptado)->id]);
         $this->assertSame('hecho', $this->dejar()['estado']);
+    }
+
+    public function test_si_la_fabrica_todavia_no_mando_el_pedido_de_la_sala_lo_avisa_y_lo_deja_igual(): void
+    {
+        $this->pedidoALaFabrica($this->salaDePrueba(['nombre' => 'Norte', 'codigo' => '0961']), EstadoPedidoSala::Registrado);
+        $this->pedidoALaFabrica($this->sala, EstadoPedidoSala::Anulado);
+        $this->assertStringNotContainsString('Ojo', $this->dejar()['texto']);
+        Dte::sole()->delete();
+
+        $this->pedidoALaFabrica($this->sala, EstadoPedidoSala::Registrado);
+        $respuesta = $this->dejar();
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertStringContainsString('Ojo: la sala tiene un pedido que la fábrica todavía no mandó; si es esta misma venta, facturalo cuando llegue y no emitas este.', $respuesta['texto']);
     }
 
     public function test_si_hoy_ya_salio_otro_ccf_para_la_sala_lo_avisa_y_lo_deja_igual(): void
@@ -727,7 +806,8 @@ class BorradorDeClaudeTest extends TestCase
         }
         // Los que hace la oficina no cuentan.
         $this->ccf();
-        $this->assertFrena($this->dejar(['sala' => 'feria 6']), 'sistema', 'Ya hay 5 borradores de Claude sin emitir', null, 6);
+        $this->assertFrena($this->dejar(['sala' => 'feria 6']), 'sistema', 'Ya hay 5 borradores de Claude sin emitir',
+            rtrim(config('app.url'), '/').'/facturacion?estado=borrador', 6);
 
         // Al emitir uno se puede, y al eliminar otro también.
         $deClaude = Dte::has('marcaDeClaude')->orderBy('id')->get();
@@ -736,6 +816,19 @@ class BorradorDeClaudeTest extends TestCase
         $this->assertSame('falta', $this->dejar(['sala' => 'feria 7'])['estado']);
         $deClaude[1]->delete();
         $this->assertSame('hecho', $this->dejar(['sala' => 'feria 7'])['estado']);
+    }
+
+    public function test_los_borradores_de_otro_ambiente_no_cuentan_para_el_tope(): void
+    {
+        foreach (range(1, 5) as $n) {
+            $this->salaDePrueba(['nombre' => 'Feria '.$n]);
+            $this->assertSame('hecho', $this->dejar(['sala' => 'feria '.$n])['estado']);
+        }
+
+        // La lista de Facturación ya no los muestra: no se podrían emitir ni eliminar.
+        config(['dte.ambiente' => '01']);
+        $respuesta = $this->dejar();
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
     }
 
     // --- Todo o nada ---
