@@ -8,6 +8,14 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.22] - 2026-12-22
+
+Una red interna aparte para leer la base sin alcanzar al firmador (#517). Sin migraciones, sin cambios de permisos y con la misma versión de la aplicación.
+
+### Agregado
+
+- Servidor: `mysql` entra también a una red interna sin internet, `consultas_base`, para un servicio de solo lectura que vive en otro proyecto de compose y usa su propio usuario, que solo puede leer vistas. La aplicación y el firmador siguen en su red de siempre (#517).
+
 ## [2026.12.21.2] - 2026-12-21
 
 La fecha tope de entrega de los pedidos web por ruta (#513), los datos que ya no traban un documento con el motivo del rechazo a la vista (#514) y una librería con aviso de seguridad (#515). Sin migraciones ni cambios de permisos.
