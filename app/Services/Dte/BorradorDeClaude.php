@@ -570,7 +570,7 @@ class BorradorDeClaude
         ['numero' => $numero, 'detalle' => $detalle] = $pendientes->first();
 
         return 'Ojo: la orden '.$dte->numero_orden_compra.' no está entre las que llegaron por correo. De esta sala está sin facturar la '.$numero
-            .($detalle === '' ? '' : ' ('.Str::lcfirst($detalle).')').($pendientes->count() === 1 ? '' : ' y '.($pendientes->count() - 1).' más').'. Revisá que la orden esté bien dictada.';
+            .($detalle === '' ? '' : ' ('.Str::lcfirst($detalle).')').($pendientes->count() === 1 ? '' : ' y '.($pendientes->count() - 1).' más').'. Si está mal dictada, eliminá este borrador en la lista de Facturación y volvé a pedirlo.';
     }
 
     /**
@@ -623,7 +623,8 @@ class BorradorDeClaude
         if ($orden !== null && ($usada = $this->ccfConLaOrden($cliente, $orden)) !== null) {
             $escrita = self::ordenLimpia($usada->numero_orden_compra) === self::ordenLimpia($orden) ? '' : ', escrita «'.$usada->numero_orden_compra.'»';
             self::frenar('orden_compra', 'La orden '.$orden.' ya está en '.self::nombre($usada).$escrita.'. Revisalo antes de facturarla otra vez.'
-                .($usada->esEditable() ? ' Si es esta misma venta, corregilo con «Editar».' : ''), self::ficha($usada));
+                .($usada->esEditable() ? ' Si es esta misma venta, corregilo con «Editar».' : '')
+                .($usada->esEditable() && $escrita !== '' ? ' La orden no se edita: si la de ese borrador está mal, eliminalo en la lista de Facturación y volvé a pedirlo.' : ''), self::ficha($usada));
         }
 
         // Dos órdenes distintas son dos ventas; sin las dos no se sabe.

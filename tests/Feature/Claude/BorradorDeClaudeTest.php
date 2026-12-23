@@ -708,7 +708,7 @@ class BorradorDeClaudeTest extends TestCase
         // Dos números cambiados de lugar: nombra la que se le parece, aunque no sea la más nueva.
         $respuesta = $this->dejar(['orden_compra' => '26120960001762']);
         $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
-        $this->assertStringContainsString('Ojo: la orden 26120960001762 no está entre las que llegaron por correo. De esta sala está sin facturar la 26120960001726 (creada 18/12/2026 · $22.90) y 1 más. Revisá que la orden esté bien dictada.', $respuesta['texto']);
+        $this->assertStringContainsString('Ojo: la orden 26120960001762 no está entre las que llegaron por correo. De esta sala está sin facturar la 26120960001726 (creada 18/12/2026 · $22.90) y 1 más. Si está mal dictada, eliminá este borrador en la lista de Facturación y volvé a pedirlo.', $respuesta['texto']);
         Dte::sole()->delete();
 
         // Si ninguna se le parece más que otra, la más nueva.
@@ -932,7 +932,9 @@ class BorradorDeClaudeTest extends TestCase
     {
         $orden = ['orden_compra' => '26120960001726'];
         $borrador = $this->ccf('26120960001726');
-        $this->assertFrena($this->dejar($orden), 'orden_compra', 'ya está en un CCF en borrador. Revisalo antes de facturarla otra vez. Si es esta misma venta, corregilo con «Editar».', $this->ficha($borrador), 1);
+        $freno = $this->dejar($orden);
+        $this->assertFrena($freno, 'orden_compra', 'ya está en un CCF en borrador. Revisalo antes de facturarla otra vez. Si es esta misma venta, corregilo con «Editar».', $this->ficha($borrador), 1);
+        $this->assertStringNotContainsString('La orden no se edita', $freno['texto']);
 
         // Uno emitido no se edita.
         $this->poner($borrador, EstadoDte::Aceptado);
@@ -973,6 +975,11 @@ class BorradorDeClaudeTest extends TestCase
 
         $this->assertFrena($this->dejar(['orden_compra' => '2612010400990']), 'orden_compra',
             'La orden 2612010400990 ya está en el CCF 777, escrita «26120104000990». Revisalo antes de facturarla otra vez.', $this->ficha($otro), 1);
+
+        // La orden de un borrador no se cambia con «Editar»: si la mala es la de ahí, se hace de nuevo.
+        $this->poner($otro, EstadoDte::Borrador);
+        $this->assertFrena($this->dejar(['orden_compra' => '2612010400990']), 'orden_compra',
+            'corregilo con «Editar». La orden no se edita: si la de ese borrador está mal, eliminalo en la lista de Facturación y volvé a pedirlo.', $this->ficha($otro), 1);
     }
 
     public function test_un_rechazado_sin_rehacer_manda_a_duplicarlo(): void
