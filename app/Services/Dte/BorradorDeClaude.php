@@ -367,13 +367,14 @@ class BorradorDeClaude
         }
 
         $usables = $todos->filter(fn (Model $x) => $impedimento($x) === null);
+        $comparte = fn (Model $x): int => self::cuantasComparte(self::palabras(implode(' ', $nombres($x))), $codigos($x), $dichas);
+        $comparten = $usables->filter(fn (Model $x) => $comparte($x) > 0)->sortByDesc($comparte);
         $empiezan = $usables->filter(fn (Model $x) => self::contiene(self::palabras(implode(' ', $nombres($x))), $dichas, enteras: false));
         $preguntas[] = match (true) {
             $sirven->isNotEmpty() => self::cual($campo, '¿Cuál «'.$dicho.'»?', $tipo, $sirven, $opcion),
             $hallados->isNotEmpty() => self::pregunta($campo, '«'.$opcion($hallados->first()).'» '.$impedimento($hallados->first()).'.'),
             $empiezan->isNotEmpty() => self::cual($campo, '¿Cuál «'.$dicho.'»?', $tipo, $empiezan, $opcion),
-            ($comparten = self::comparten($usables, $dichas, $codigos, $nombres))->isNotEmpty() => self::cual($campo,
-                'No encontré '.$noHay.' ¿Es alguna de estas opciones?', $tipo, $comparten, $opcion),
+            $comparten->isNotEmpty() => self::cual($campo, 'No encontré '.$noHay.' ¿Es alguna de estas opciones?', $tipo, $comparten, $opcion),
             default => self::pregunta($campo, 'No encontré '.$noHay.' '.$cargar),
         };
 
@@ -441,29 +442,20 @@ class BorradorDeClaude
     }
 
     /**
-     * Los que comparten alguna palabra con lo que se dijo, o el código; primero los que
-     * comparten más. Un número que no es el código, o una palabra de una o dos letras, no
-     * hacen parecido a nadie: con «100 g» saldría medio catálogo.
+     * Cuántas de las palabras que se dijeron tiene en el nombre o son su código. Un número que
+     * no es el código, o una palabra de una o dos letras, no hacen parecido a nadie: con
+     * «100 g» saldría medio catálogo.
      *
-     * @template T of Model
-     *
-     * @param  Collection<int, T>  $entre
+     * @param  list<string>  $nombre
+     * @param  list<?string>  $codigos
      * @param  array<int, string>  $dichas
-     * @param  Closure(T): list<?string>  $codigos
-     * @param  Closure(T): list<?string>  $nombres
-     * @return Collection<int, T>
      */
-    private static function comparten(Collection $entre, array $dichas, Closure $codigos, Closure $nombres): Collection
+    private static function cuantasComparte(array $nombre, array $codigos, array $dichas): int
     {
-        $cuantas = function (Model $x) use ($dichas, $codigos, $nombres): int {
-            $nombre = self::palabras(implode(' ', $nombres($x)));
-            $propios = array_filter(array_map(self::codigo(...), $codigos($x)));
+        $propios = array_filter(array_map(self::codigo(...), $codigos));
 
-            return count(array_filter($dichas, fn (string $d) => in_array(self::codigo($d), $propios, true)
-                || (strlen($d) > 2 && ! ctype_digit($d) && self::contiene($nombre, [$d], enteras: false))));
-        };
-
-        return $entre->filter(fn (Model $x) => $cuantas($x) > 0)->sortByDesc($cuantas);
+        return count(array_filter($dichas, fn (string $d) => in_array(self::codigo($d), $propios, true)
+            || (strlen($d) > 2 && ! ctype_digit($d) && self::contiene($nombre, [$d], enteras: false))));
     }
 
     /**
