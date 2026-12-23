@@ -184,7 +184,7 @@ class CorreoDiarioPedidosTest extends TestCase
         $this->travelTo('2026-11-09 10:00:00');
         $salio = $this->pedido($this->sala('Súper Ficticio Centro'), [$this->galleta->id => '24', $this->canilla->id => '6']);
         $this->travelTo('2026-11-09 11:00:00');
-        $nuevo = $this->pedido($this->sala('Bodega Inventada Sur'), [$this->galleta->id => '1']);
+        $this->pedido($this->sala('Bodega Inventada Sur'), [$this->galleta->id => '1']);
 
         // Lo que hizo la fábrica.
         $this->travelTo('2026-11-09 15:00:00');
@@ -207,9 +207,9 @@ class CorreoDiarioPedidosTest extends TestCase
 
         // Sin N.º de pedido ni productos (Melqui, 30/11/2026: «no tiene que tener correlativo cada pedido»).
         $this->assertStringNotContainsString('N.º', $texto);
-        foreach ([$armando, $cancelado, $listo, $salio, $nuevo] as $pedido) {
-            $this->assertDoesNotMatchRegularExpression('/\b'.$pedido->id.'\b/', $this->parte($texto, 'Llegó de los vendedores').$this->parte($texto, 'Quedó allá'));
-        }
+        // Se busca cualquier número que no sea el día: comparar con el id de cada pedido fallaba si a uno le tocaba el 11 («del 06/11»).
+        $sinElDia = preg_replace('/\bdel \d{2}\/\d{2}\b/', '', $this->parte($texto, 'Llegó de los vendedores').$this->parte($texto, 'Quedó allá'));
+        $this->assertDoesNotMatchRegularExpression('/\d/', $sinElDia);
 
         // 1. Un renglón por pedido: la sala y quién lo sacó.
         $this->assertSame('Llegó de los vendedores Bodega Inventada Sur: Carlos Inventado Súper Ficticio Centro: Carlos Inventado', trim($this->parte($texto, 'Llegó de los vendedores')));
