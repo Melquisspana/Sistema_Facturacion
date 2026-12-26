@@ -426,6 +426,83 @@ class PlanillaRutasTest extends TestCase
         ]), [['cuota_id' => $cuota->id, 'importe' => '60.00']]);
     }
 
+    // ─────────────────────── El comprobante de adelanto ───────────────────────
+
+    /**
+     * El papel ya existía, pero ninguna pantalla llevaba a él. Cada adelanto de la lista
+     * tiene su enlace, y del otro lado se imprime.
+     */
+    public function test_cada_adelanto_de_la_lista_lleva_a_su_comprobante_para_imprimir(): void
+    {
+        $u = $this->gestor();
+        $uno = app(RegistrarAnticipo::class)->registrar($u, $this->empleado($u, 'Empleado de prueba'), $this->datosAnticipo());
+        $otro = app(RegistrarAnticipo::class)->registrar($u, $this->empleado($u, 'Otro empleado de prueba'), $this->datosAnticipo(['importe' => '35.00']));
+
+        // Alcanza con ver importes: imprimir no registra nada.
+        $lector = $this->usuario([PermisoSistema::PlanillaVer, PermisoSistema::PlanillaSalarios]);
+        $this->actingAs($lector)->get(route('planilla.anticipos'))->assertOk()
+            ->assertSee('href="'.route('planilla.anticipos.comprobante', $uno).'"', false)
+            ->assertSee('href="'.route('planilla.anticipos.comprobante', $otro).'"', false);
+
+        $this->actingAs($lector)->get(route('planilla.anticipos.comprobante', $otro))->assertOk()
+            ->assertSee('onclick="window.print()"', false)
+            ->assertSeeInOrder(['Otro empleado de prueba', 'USD 35.00', 'Recibí conforme']);
+    }
+
+    /** Se firma cuando se entrega el dinero: el aviso de «registrado» ya ofrece imprimirlo. */
+    public function test_al_registrar_un_adelanto_el_aviso_ofrece_imprimir_su_comprobante(): void
+    {
+        $u = $this->gestor();
+        $empleado = $this->empleado($u, 'Empleado de prueba');
+
+        $pantalla = $this->actingAs($u)->followingRedirects()
+            ->post(route('planilla.anticipos.store', $empleado), $this->datosAnticipo())->assertOk();
+
+        $aviso = Str::betweenFirst($pantalla->getContent(), 'role="status">', '</div>');
+        $this->assertStringContainsString('registrado para Empleado de prueba', $aviso);
+        $this->assertStringContainsString('href="'.route('planilla.anticipos.comprobante', PlanillaAnticipo::sole()).'"', $aviso);
+        $this->assertStringContainsString('Imprimir el comprobante', $aviso);
+
+        // Es de una sola vez: al volver a entrar no queda ofreciendo el de antes.
+        $this->actingAs($u)->get(route('planilla.anticipos'))->assertOk()->assertDontSee('Imprimir el comprobante');
+    }
+
+    /**
+     * Un adelanto deja de valer cuando se revierte el pago con el que se entregó. La lista ya
+     * no ofrece su papel y, por un enlace guardado, no sale nada que se pueda firmar.
+     */
+    public function test_un_adelanto_con_el_pago_revertido_no_da_un_comprobante_para_firmar(): void
+    {
+        $u = $this->gestor();
+        $empleado = $this->empleado($u, 'Empleado de prueba');
+        $pago = $this->pagoA($u, 'Empleado de prueba');
+        $anticipo = app(RegistrarAnticipo::class)->registrar($u, $empleado, $this->datosAnticipo(['pago_id' => $pago->id]));
+        $comprobante = route('planilla.anticipos.comprobante', $anticipo);
+
+        $this->actingAs($u)->get($comprobante)->assertOk()->assertSee('Recibí conforme');
+
+        app(RegistrarPago::class)->revertir($u, $pago, 'Se registró en la caja equivocada.');
+
+        $this->actingAs($u)->get(route('planilla.anticipos'))->assertOk()
+            ->assertSee('Pago revertido')
+            ->assertDontSee('href="'.$comprobante.'"', false);
+        $this->actingAs($u)->get($comprobante)->assertOk()
+            ->assertSee('Este adelanto no vale')
+            ->assertDontSee('Recibí')
+            ->assertDontSee('window.print()', false);
+    }
+
+    /** Lleva importes: sin `planilla.salarios` no se llega ni a la lista ni al papel. */
+    public function test_sin_permiso_de_importes_no_se_ve_el_comprobante_de_un_adelanto(): void
+    {
+        $u = $this->gestor();
+        $anticipo = app(RegistrarAnticipo::class)->registrar($u, $this->empleado($u, 'Empleado de prueba'), $this->datosAnticipo());
+        $sinImportes = $this->usuario([PermisoSistema::PlanillaVer, PermisoSistema::PlanillaGestionar]);
+
+        $this->actingAs($sinImportes)->get(route('planilla.anticipos'))->assertForbidden();
+        $this->actingAs($sinImportes)->get(route('planilla.anticipos.comprobante', $anticipo))->assertForbidden();
+    }
+
     // ─────────────────────── planilla.pagar.tercero ───────────────────────
 
     public function test_pagarle_al_tercero_por_la_ruta_deja_el_pago_y_la_obligacion_saldada(): void

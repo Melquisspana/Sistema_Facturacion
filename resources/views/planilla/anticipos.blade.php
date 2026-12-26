@@ -14,7 +14,12 @@
         <div class="mx-auto max-w-5xl space-y-3">
 
             @if (session('planilla.aviso'))
-                <div class="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800" role="status">{{ session('planilla.aviso') }}</div>
+                <div class="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800" role="status">
+                    {{ session('planilla.aviso') }}
+                    @if (is_array(session('planilla.aviso_enlace')))
+                        <a href="{{ session('planilla.aviso_enlace')['url'] }}" class="inline-flex min-h-11 items-center font-medium underline underline-offset-2 sm:min-h-0">{{ session('planilla.aviso_enlace')['texto'] }}</a>
+                    @endif
+                </div>
             @endif
             @if ($errors->any())
                 <div class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700" role="alert">
@@ -29,10 +34,13 @@
             </p>
 
             @if ($anticipos->isNotEmpty())
+                {{-- En el celular cada anticipo se apila (docs/GUIA_PANTALLAS.md, «Filas apiladas»):
+                     la tabla no entraba y cortaba los importes y el comprobante. Las mismas filas y
+                     no tarjetas aparte, para no consultar dos veces lo que queda de cada uno. --}}
                 <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
-                    <table class="min-w-full text-sm">
+                    <table class="block min-w-full text-sm md:table">
                         <caption class="sr-only">Anticipos registrados</caption>
-                        <thead>
+                        <thead class="hidden md:table-header-group">
                             <tr class="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
                                 <th scope="col" class="px-4 py-2 font-medium">Persona</th>
                                 <th scope="col" class="px-4 py-2 font-medium">Fecha</th>
@@ -40,27 +48,39 @@
                                 <th scope="col" class="px-4 py-2 text-right font-medium">Importe</th>
                                 <th scope="col" class="px-4 py-2 text-right font-medium">Recuperado</th>
                                 <th scope="col" class="px-4 py-2 text-right font-medium">Queda</th>
+                                <th scope="col" class="px-4 py-2 text-right font-medium">Acciones</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-gray-100">
+                        <tbody class="block divide-y divide-gray-100 md:table-row-group">
                             @foreach ($anticipos as $a)
-                                @php $pendiente = $a->pendiente(); @endphp
-                                <tr class="{{ $pendiente === 0 ? 'opacity-60' : '' }}">
-                                    <td class="px-4 py-2.5 font-medium text-gray-900">{{ $a->empleado?->nombre }}</td>
-                                    <td class="px-4 py-2.5 tabular-nums text-gray-600">{{ $a->fecha->format('d/m/Y') }}</td>
+                                @php
+                                    $pendiente = $a->pendiente();
+                                    $revertido = $a->pagoRevertido();
+                                @endphp
+                                <tr class="grid grid-cols-2 py-2 md:table-row {{ $pendiente === 0 ? 'opacity-60' : '' }}">
+                                    <td class="col-span-2 px-4 py-2.5 font-medium text-gray-900">{{ $a->empleado?->nombre }}</td>
+                                    <td class="px-4 py-2.5 tabular-nums text-gray-600"><span class="block text-xs text-gray-500 md:hidden">Fecha</span>{{ $a->fecha->format('d/m/Y') }}</td>
                                     <td class="px-4 py-2.5 text-xs text-gray-600">
+                                        <span class="block text-gray-500 md:hidden">De dónde salió</span>
                                         {{ $a->origen() }}
                                         @if ($a->pago_id === null)
                                             <span class="block text-amber-700">Sin pago enlazado</span>
-                                        @elseif ($a->pagoRevertido())
+                                        @elseif ($revertido)
                                             {{-- Sin esto, «queda 0.00» se leería como devuelto. --}}
                                             <span class="block text-amber-700">Pago revertido: no hay nada que descontar</span>
                                         @endif
                                     </td>
-                                    <td class="px-4 py-2.5 text-right tabular-nums">{{ $a->moneda }} {{ Dinero::mostrar($a->importe) }}</td>
-                                    <td class="px-4 py-2.5 text-right tabular-nums text-gray-600">{{ Dinero::mostrar($a->recuperado()) }}</td>
-                                    <td class="px-4 py-2.5 text-right font-semibold tabular-nums {{ $pendiente > 0 ? 'text-amber-800' : 'text-emerald-700' }}">
+                                    <td class="whitespace-nowrap px-4 py-2.5 tabular-nums md:text-right"><span class="block text-xs text-gray-500 md:hidden">Importe</span>{{ $a->moneda }} {{ Dinero::mostrar($a->importe) }}</td>
+                                    <td class="px-4 py-2.5 tabular-nums text-gray-600 md:text-right"><span class="block text-xs text-gray-500 md:hidden">Recuperado</span>{{ Dinero::mostrar($a->recuperado()) }}</td>
+                                    <td class="px-4 py-2.5 font-semibold tabular-nums md:text-right {{ $pendiente > 0 ? 'text-amber-800' : 'text-emerald-700' }}">
+                                        <span class="block text-xs font-normal text-gray-500 md:hidden">Queda</span>
                                         {{ Dinero::mostrar($pendiente) }}
+                                    </td>
+                                    <td class="px-4 py-1 md:text-right">
+                                        {{-- Revertido el pago, ese dinero no se entregó: no hay papel que firmar. --}}
+                                        @unless ($revertido)
+                                            <a href="{{ route('planilla.anticipos.comprobante', $a) }}" class="inline-flex min-h-11 items-center text-sm font-medium text-indigo-600 hover:underline sm:min-h-0">Comprobante<span class="sr-only"> del adelanto de {{ $a->empleado?->nombre }} del {{ $a->fecha->format('d/m/Y') }}</span></a>
+                                        @endunless
                                     </td>
                                 </tr>
                             @endforeach
