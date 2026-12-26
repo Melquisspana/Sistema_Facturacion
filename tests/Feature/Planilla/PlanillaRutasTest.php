@@ -497,6 +497,25 @@ class PlanillaRutasTest extends TestCase
     }
 
     /**
+     * El marco de la app mide una pantalla de alto y lleva el fondo del tema. Impreso, eso
+     * agregaba una hoja vacía después del comprobante, negra en modo oscuro. Acá no hay
+     * navegador que cuente hojas: se mira que al imprimir el marco pierda alto y fondo.
+     */
+    public function test_al_imprimir_el_comprobante_el_marco_de_la_app_no_agrega_una_hoja_vacia(): void
+    {
+        $u = $this->gestor();
+        $anticipo = app(RegistrarAnticipo::class)->registrar($u, $this->empleado($u, 'Empleado de prueba'), $this->datosAnticipo());
+
+        $pagina = $this->actingAs($u)->get(route('planilla.anticipos.comprobante', $anticipo))->assertOk()->getContent();
+
+        $this->assertStringContainsString('<div class="min-h-screen', $pagina, 'El marco cambió de clase: revisar también la regla de impresión.');
+        $this->assertStringContainsString(
+            'html, .min-h-screen { min-height: 0 !important; background: #fff !important; }',
+            Str::betweenFirst($pagina, '@media print {', '</style>'),
+        );
+    }
+
+    /**
      * Un adelanto deja de valer cuando se revierte el pago con el que se entregó. La lista ya
      * no ofrece su papel y, por un enlace guardado, no sale nada que se pueda firmar.
      */
