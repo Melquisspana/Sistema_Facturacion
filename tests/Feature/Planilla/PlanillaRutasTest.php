@@ -468,6 +468,35 @@ class PlanillaRutasTest extends TestCase
     }
 
     /**
+     * Una página ya usada (una pestaña duplicada, «atrás» en algunos navegadores) trae la
+     * misma clave. Si se registra ahí el adelanto de otra persona, decir «registrado» perdería
+     * ese dinero, y el enlace del aviso imprimiría el papel de la primera.
+     */
+    public function test_un_formulario_ya_usado_no_dice_registrado_para_otra_persona_ni_ofrece_el_papel_de_la_primera(): void
+    {
+        $u = $this->gestor();
+        $datos = $this->datosAnticipo();
+        $this->actingAs($u)->post(route('planilla.anticipos.store', $this->empleado($u, 'Empleado de prueba')), $datos)
+            ->assertSessionHasNoErrors();
+        $this->actingAs($u)->get(route('planilla.anticipos'));
+        $otra = $this->empleado($u, 'Otra empleada de prueba');
+
+        // Otra persona, y también otro adelanto de la misma: ninguno es el mismo envío.
+        foreach ([[$otra, []], [PlanillaEmpleado::where('nombre', 'Empleado de prueba')->sole(), ['importe' => '25.00']]] as [$quien, $cambio]) {
+            $this->actingAs($u)->from(route('planilla.anticipos'))->followingRedirects()
+                ->post(route('planilla.anticipos.store', $quien), $cambio + $datos)->assertOk()
+                ->assertSee('no se registró nada nuevo')
+                ->assertDontSee('registrado para')
+                ->assertDontSee('Imprimir el comprobante');
+        }
+        $this->assertSame(1, PlanillaAnticipo::count());
+
+        // La página que queda trae una clave nueva: escrito otra vez, entra.
+        $this->actingAs($u)->post(route('planilla.anticipos.store', $otra), $this->datosAnticipo())->assertSessionHasNoErrors();
+        $this->assertSame(1, PlanillaAnticipo::where('planilla_empleado_id', $otra->id)->count());
+    }
+
+    /**
      * Un adelanto deja de valer cuando se revierte el pago con el que se entregó. La lista ya
      * no ofrece su papel y, por un enlace guardado, no sale nada que se pueda firmar.
      */
