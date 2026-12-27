@@ -85,7 +85,7 @@ final class BorrarAnticipo
             // Sin importe: la bitácora la ve quien no tiene `planilla.salarios`. El importe queda
             // en los eventos, donde ya van los totales de cada planilla confirmada.
             activity('planilla')->performedOn($anticipo)->causedBy($usuario)->withProperties($borrado)
-                ->log('borró un adelanto de '.$borrado['persona'].' del '.$anticipo->fecha->format('d/m/Y').': '.$motivo);
+                ->log('borró un adelanto de '.$borrado['persona'].' del '.CarbonImmutable::parse($borrado['fecha'])->format('d/m/Y').': '.$motivo);
             DB::table('gastos_eventos')->insert([
                 'usuario_id' => $usuario->id,
                 'accion' => 'planilla_adelanto_borrado',
