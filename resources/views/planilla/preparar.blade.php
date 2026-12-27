@@ -427,7 +427,11 @@
                                      generada el saldo ya tiene restado ese descuento. --}}
                                 @if (! $q25 && $planilla->borrador())
                                     <template x-for="a in (anticipos[l.planilla_empleado_id] || [])" :key="a.id">
-                                        <div class="mt-2" x-show="n(a.pendiente) > 0 || puestos(l, a).length">
+                                        {{-- El botón que se toca desaparece: el foco pasa al grupo, que dice cómo quedó. Al campo no,
+                                             que abriría el teclado del celular. --}}
+                                        <div class="mt-2" x-show="n(a.pendiente) > 0 || puestos(l, a).length" role="group" tabindex="-1"
+                                             @click="if ($event.target.tagName === 'BUTTON') $el.focus({ preventScroll: true })"
+                                             :aria-label="'Adelanto del ' + a.fecha + ' de ' + l.nombre + (puestos(l, a).length ? ': se descuenta' : ': no se descuenta')">
                                             <p class="text-sm text-gray-700" x-text="'Adelanto del ' + a.fecha + ' · quedan ' + a.pendiente"></p>
                                             <button type="button" x-show="! puestos(l, a).length" @click="descontarTodo(l, a)" class="{{ $boton }} mt-1 w-full"
                                                     :aria-label="'Descontar todo: ' + a.pendiente + ' de ' + l.nombre">Descontar todo</button>
