@@ -474,9 +474,12 @@ class ControlDeAdelantosTest extends TestCase
         $this->assertSame([$bien->id], PlanillaAnticipo::pluck('id')->all());
         $this->assertStringContainsString('Te deben $40.00 1 persona', $this->pagina());
 
-        // En la bitácora, de quién era, cuál y por qué; sin el importe, que la ve quien no
-        // tiene permiso de sueldos. El importe queda en los eventos, como el de las planillas.
-        $constancia = Activity::where('log_name', 'planilla')->where('description', 'borró un adelanto')->sole();
+        // En Auditoría se lee de quién era, cuál y por qué: el adelanto ya no está para ir a verlo.
+        // Sin el importe, que la ve quien no tiene permiso de sueldos: queda en los eventos, como
+        // el de las planillas.
+        $constancia = Activity::where('log_name', 'planilla')->where('description', 'like', 'borró un adelanto%')->sole();
+        $this->assertSame('borró un adelanto de Ana Ficticio del 10/11/2026: Se anotó dos veces.', $constancia->description);
+        $this->get(route('auditoria.index', ['log_name' => 'planilla']))->assertOk()->assertSee($constancia->description);
         $this->assertSame($this->actor->id, (int) $constancia->causer_id);
         $this->assertSame($mal->id, (int) $constancia->subject_id);
         $this->assertSame([
@@ -547,7 +550,7 @@ class ControlDeAdelantosTest extends TestCase
         }
 
         $this->assertStringNotContainsString('¿Borrar el adelanto', $this->pagina());
-        $this->assertSame(0, Activity::where('description', 'borró un adelanto')->count());
+        $this->assertSame(0, Activity::where('description', 'like', 'borró un adelanto%')->count());
     }
 
     public function test_enlazado_a_un_pago_vigente_no_se_borra_y_revertido_ese_pago_si(): void
@@ -592,7 +595,7 @@ class ControlDeAdelantosTest extends TestCase
         $this->borrar($anticipo);
         $this->borrar($anticipo)->assertRedirect(route('planilla.anticipos'))->assertSessionHas('planilla.aviso', 'Ese adelanto ya estaba borrado.');
 
-        $this->assertSame(1, Activity::where('description', 'borró un adelanto')->count());
+        $this->assertSame(1, Activity::where('description', 'like', 'borró un adelanto%')->count());
     }
 
     // ─────────────────────────── Borrarlo y descontarlo a la vez ───────────────────────────
