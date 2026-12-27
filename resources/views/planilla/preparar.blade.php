@@ -151,8 +151,11 @@
             {{-- Generar es la única salida: guarda lo escrito y lleva a la confirmación, con las
                  personas y el total que calcula el servidor. Ese total es el que se confirma: la
                  suma de esta pantalla no recalcula ISSS, AFP ni renta. En el aguinaldo hay otra,
-                 «Guardar sin generar», que guarda y vuelve a la ficha para imprimirlo. --}}
+                 «Guardar sin generar», que guarda y vuelve a la ficha para imprimirlo.
+                 Al enviar con la tecla del teclado no se sale del campo, y los montos se
+                 ordenan al salir: por eso el blur. --}}
             <form method="POST" action="{{ route('planilla.guardar', $planilla) }}"
+                  @submit="document.activeElement.blur()"
                   x-data="{
                       lineas: @js($lineasIniciales),
                       disponibles: @js($disponiblesJs),
@@ -171,7 +174,13 @@
                           const k = this.abiertos.indexOf(i);
                           if (k === -1) { this.abiertos.push(i); } else { this.abiertos.splice(k, 1); }
                       },
-                      n(v) { const x = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(x) ? 0 : x; },
+                      // La coma separa los miles («1,250.00», «1,250») o los decimales («12,50»).
+                      n(v) {
+                          let s = String(v ?? '').trim();
+                          if (s.includes('.') || /^[1-9]\d{0,2}(,\d{3})+$/.test(s)) { s = s.replaceAll(',', ''); }
+                          const x = parseFloat(s.replace(',', '.'));
+                          return isNaN(x) ? 0 : x;
+                      },
                       m(v) { return v.toFixed(2); },
                       fmt(v) { const s = String(v ?? '').trim(); return s === '' ? '' : this.n(s).toFixed(2); },
                       otrosIngresos(l) { return l.conceptos.filter(x => x.tipo === 'ingreso').reduce((s, x) => s + this.n(x.importe), 0); },
