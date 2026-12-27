@@ -73,7 +73,7 @@ final class QuincenaQueToca
         $pago = $ultimo->isSunday() ? HoraNegocio::diaDeTrabajoAnterior($ultimo) : $ultimo;
         $aviso = HoraNegocio::diaDeTrabajoAnterior(HoraNegocio::diaDeTrabajoAnterior($pago));
         // La que se le puso a la planilla, si ya tiene una. El aviso sale igual con el calendario.
-        $pago = $planilla?->fecha_pago?->toImmutable() ?? $pago;
+        $pago = $planilla?->fecha_pago ? CarbonImmutable::parse($planilla->fecha_pago) : $pago;
 
         return $quincena + [
             'fecha_pago' => $pago,
