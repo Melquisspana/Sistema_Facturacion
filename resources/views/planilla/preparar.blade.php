@@ -440,9 +440,11 @@
                                                     <label :for="'ade-'+i+'-'+l.conceptos.indexOf(x)" class="block text-xs text-gray-500">Se descuenta</label>
                                                     <input :id="'ade-'+i+'-'+l.conceptos.indexOf(x)" type="text" inputmode="decimal" placeholder="0.00"
                                                            x-model="x.importe" @blur="x.importe = fmt(x.importe)"
-                                                           :aria-label="'Cuánto se le descuenta a ' + l.nombre + ' del adelanto del ' + a.fecha" class="{{ $importe }} min-h-11">
+                                                           :aria-label="'Se descuenta a ' + l.nombre + ' del adelanto del ' + a.fecha"
+                                                           :aria-describedby="'ade-queda-'+i+'-'+l.conceptos.indexOf(x)" :aria-invalid="quedaAnticipo(l, x) < 0"
+                                                           class="{{ $importe }} min-h-11">
                                                     <div class="flex items-center justify-between gap-3">
-                                                        <p class="text-xs tabular-nums" :class="quedaAnticipo(l, x) < 0 ? 'text-red-700' : 'text-gray-500'"
+                                                        <p :id="'ade-queda-'+i+'-'+l.conceptos.indexOf(x)" class="text-xs tabular-nums" :class="quedaAnticipo(l, x) < 0 ? 'text-red-700' : 'text-gray-500'"
                                                            x-text="quedaAnticipo(l, x) < 0 ? 'Es más de lo que queda.' : 'Después quedan ' + m(quedaAnticipo(l, x))"></p>
                                                         <button type="button" @click="delConcepto(i, l.conceptos.indexOf(x))" class="inline-flex min-h-11 items-center text-sm font-medium text-indigo-600 underline"
                                                                 :aria-label="'No descontarle a ' + l.nombre + ' el adelanto del ' + a.fecha">No descontar</button>
