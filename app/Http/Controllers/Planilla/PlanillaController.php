@@ -278,7 +278,7 @@ class PlanillaController extends Controller
                 ->filter(fn ($a) => $preparar->motivoContraAnticipo($a, $empleado->id, $planilla->moneda) === null)
                 ->map(fn ($a) => [
                     'id' => $a->id,
-                    'fecha' => $a->fecha->format('d/m'),
+                    'fecha' => CarbonImmutable::parse($a->fecha)->format('d/m'),
                     'etiqueta' => $a->fecha->format('d/m/Y').' · '.$a->moneda.' '.$a->importe
                         .' · quedan '.Dinero::mostrar($a->pendiente()),
                     'pendiente' => Dinero::decimal($a->pendiente()),

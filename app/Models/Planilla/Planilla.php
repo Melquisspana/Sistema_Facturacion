@@ -185,8 +185,8 @@ class Planilla extends Model
     {
         return match (true) {
             $this->esIndividual() => $this->nombreDelPago(),
-            $this->esAguinaldoOQuincena25() => self::CLASES[$this->clase].' '.($this->fecha_pago ?? $this->hasta)->year,
-            default => app(PeriodoPlanilla::class)->para($this->tipo_periodo, $this->desde->toImmutable())['nombre'],
+            $this->esAguinaldoOQuincena25() => self::CLASES[$this->clase].' '.CarbonImmutable::parse($this->fecha_pago ?? $this->hasta)->year,
+            default => app(PeriodoPlanilla::class)->para($this->tipo_periodo, CarbonImmutable::parse($this->desde))['nombre'],
         };
     }
 
