@@ -386,6 +386,17 @@ Una tarjeta con **una sola acción** (`planilla/partials/la-que-toca`) dice qué
 - **Descontar un adelanto** (Melqui, 26/12/2026): en «Preparar», debajo del nombre de la persona, una línea por cada adelanto con saldo («Adelanto del 12/12 · quedan 40.00») con su botón secundario «Descontar todo» de 44 px. Pone el descuento por todo lo que queda y abre el detalle, donde se puede bajar. Si no se toca, no se descuenta. La línea se va cuando ese adelanto ya está puesto. No sale en la Quincena 25.
 - **Al pie de la revisión** (`planilla/generar`): «Cancelar», «Cambiar algo antes» y «Sí, generar la planilla», que es el principal. «Cambiar algo antes» la deja en borrador y abre «Preparar»; solo sale si nada la frena y no hay nada por revisar. Al tocar uno se apagan los dos, para que un doble toque no caiga en «ya existe».
 
+### Adelantos (26/12/2026)
+
+Personal › «Adelantos» (`planilla/anticipos`): cuánto deben, quién y en qué quincena se descontó cada uno. Solo para quien ve los importes de la planilla.
+
+- **Arriba, «Te deben $1,435.00 · 5 personas»**, con el botón principal «Dar un adelanto». Suma los mismos saldos que usa la planilla al descontar (`PlanillaAnticipo::pendiente()`): lo puesto en un borrador todavía no baja la deuda y lo de una planilla anulada vuelve. Monedas distintas van en renglones aparte, sin sumarse. Los montos, con `Dinero::conMoneda()`.
+- **Una fila por persona, que se abre al tocarla** (`planilla/partials/adelantos-de-persona`): nombre y «Debe $85.00» en ámbar. Quien ya no trabaja lleva la etiqueta ámbar «Ya no trabaja desde el …». Los que ya no deben van al final, plegados; dentro de cada persona, los adelantos ya descontados también.
+- **La cuenta de cada adelanto** (`planilla/partials/adelanto-cuenta`), como una resta: lo que se le dio, cada descuento con el enlace a su planilla en palabras y con el año, y lo que queda. «En borrador» y «Se anuló» dicen al lado qué pasó con la deuda.
+- **«Dar un adelanto»** se abre en la misma pantalla. Al elegir la persona dice lo que ya debe, lo que va a deber con este y cuánto gana por quincena; pasa a ámbar si va a deber más que eso. Avisa, no frena. No acepta una fecha futura. «¿Salió por un pago ya registrado?» solo sale con Gastos encendido.
+- **«Borrar»** es un enlace rojo de 44 px, solo en un adelanto que ninguna planilla menciona. Abre un `x-modal` con de quién es, de cuánto, el motivo obligatorio y, al pie, «Cancelar» y el de peligro «Sí, borrar el adelanto». Si no se puede, el botón no sale y una línea gris dice por qué.
+- **El comprobante** lleva la resta del día en que se entregó, también al reimprimirlo. Si ya se descontó algo, un renglón aparte dice cuánto y cuánto queda. Las dos copias van siempre en una sola carta (`.hi-dos-copias`).
+
 ### Clientes de Rutas (28/11/2026)
 
 Rutas › «Clientes» (`rutas/clientes`), en lugar de «Pedidos»: el historial de las salas para cobrar y para ver qué se le dejó. Mismo permiso que los pedidos (`rutas.pedidos.ver`). Dos pestañas: **Clientes**, la de entrada, y **Todos los pedidos**, la lista de siempre en su misma dirección (`rutas/pedidos`, con `?salida=` y `mandado_el`).

@@ -20,25 +20,26 @@
     @foreach ($descuentos as $descuento)
         @php
             $planilla = $descuento->detalle->planilla;
-            $cuanto = Dinero::conMoneda($descuento->importe, $a->moneda);
+            [$que, $nota] = match (true) {
+                $planilla->confirmada() => ['Se descontó', null],
+                $planilla->borrador() => ['En borrador', 'Todavía no baja la deuda.'],
+                default => ['Se anuló', 'Volvió a la deuda.'],
+            };
         @endphp
-        @if ($planilla->confirmada())
-            <p class="flex justify-between gap-3">
-                <span>Se descontó: <a href="{{ route('planilla.show', $planilla) }}" class="text-indigo-600 underline">{{ $nombre($planilla) }}</a></span>
-                <span class="whitespace-nowrap tabular-nums">− {{ $cuanto }}</span>
+        <div @class(['text-amber-800' => $planilla->borrador()])>
+            <p class="flex items-baseline justify-between gap-3">
+                <span>{{ $que }}: <a href="{{ route('planilla.show', $planilla) }}" class="inline-flex min-h-11 items-center underline {{ $planilla->confirmada() ? 'text-indigo-600' : '' }}">{{ $nombre($planilla) }}</a></span>
+                <span class="whitespace-nowrap tabular-nums">{{ $planilla->confirmada() ? '− ' : '' }}{{ Dinero::conMoneda($descuento->importe, $a->moneda) }}</span>
             </p>
-        @elseif ($planilla->borrador())
-            <p class="text-amber-800">En borrador: <a href="{{ route('planilla.show', $planilla) }}" class="underline">{{ $nombre($planilla) }}</a>, {{ $cuanto }}. Todavía no baja la deuda.</p>
-        @else
-            <p>Se anuló: <a href="{{ route('planilla.show', $planilla) }}" class="underline">{{ $nombre($planilla) }}</a>. Los {{ $cuanto }} volvieron a la deuda.</p>
-        @endif
+            @if ($nota)<p>{{ $nota }}</p>@endif
+        </div>
     @endforeach
 
     @if ($revertido)
         {{-- Sin esto, «queda $0.00» se leería como descontado. --}}
         <p class="text-amber-800">Pago revertido: no hay nada que descontar.</p>
     @else
-        <p class="flex justify-between gap-3 border-t border-gray-100 pt-1 font-semibold {{ $queda > 0 ? 'text-amber-800' : 'text-emerald-700' }}">
+        <p class="flex justify-between gap-3 border-t border-gray-100 pt-1 font-semibold {{ $queda > 0 ? 'text-amber-800' : 'text-emerald-800' }}">
             <span>{{ $queda > 0 ? 'Queda por descontar' : 'Ya se descontó todo' }}</span>
             <span class="whitespace-nowrap tabular-nums">{{ Dinero::conMoneda($queda, $a->moneda) }}</span>
         </p>

@@ -173,7 +173,7 @@ class ControlDeAdelantosTest extends TestCase
         $this->assertStringContainsString(
             'Se le dio el 10/11/2026 $60.00'
             .' Se descontó: Segunda quincena de noviembre de 2026 − $20.00'
-            .' En borrador: Primera quincena de diciembre de 2026 , $15.00. Todavía no baja la deuda.'
+            .' En borrador: Primera quincena de diciembre de 2026 $15.00 Todavía no baja la deuda.'
             .' Queda por descontar $40.00'
             .' Recibo de prueba · Lo anotó Usuario de Prueba el 20/12/2026', $pagina);
 
@@ -189,7 +189,7 @@ class ControlDeAdelantosTest extends TestCase
         app(AnularPlanilla::class)->anular($this->actor, $this->descontado($anticipo, '20.00'), 'Se hizo con el período equivocado.');
 
         $this->assertStringContainsString(
-            'Se anuló: Segunda quincena de noviembre de 2026 . Los $20.00 volvieron a la deuda. Queda por descontar $60.00', $this->pagina());
+            'Se anuló: Segunda quincena de noviembre de 2026 $20.00 Volvió a la deuda. Queda por descontar $60.00', $this->pagina());
     }
 
     public function test_quien_ya_no_trabaja_y_debe_tambien_sale_y_se_nota(): void
