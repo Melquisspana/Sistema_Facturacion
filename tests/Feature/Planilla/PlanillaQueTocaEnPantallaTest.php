@@ -248,6 +248,37 @@ class PlanillaQueTocaEnPantallaTest extends TestCase
             ->assertSee('No se puede volver a hacer');
     }
 
+    public function test_si_no_se_puede_hacer_la_anterior_el_formulario_vuelve_con_esa_quincena_marcada(): void
+    {
+        $this->travelTo('2026-12-14 10:00:00');
+        $this->generar('2026-12-01');
+        $this->travelTo('2026-12-31 10:00:00');
+        app(AnularPlanilla::class)->anular($this->actor, $this->generar(), 'Se generó con el sueldo equivocado');
+        DB::table('gastos_ajustes')->delete();
+
+        // Ya es enero: «Hacer la planilla» es la de diciembre, y la de hoy es otra.
+        $this->travelTo('2027-01-05 10:00:00');
+        [, $direccion] = $this->enlace($this->tarjeta($this->actingAs($this->actor)->get(route('planilla.index'))));
+        $vuelta = $this->followingRedirects()->from(route('dashboard'))->get($direccion);
+
+        $vuelta->assertOk()->assertSee('No se puede volver a hacer')->assertSee('value="2027-01-05"', false);
+        $this->assertSame(['2026-12-16'], $this->marcada($vuelta));
+
+        // Sin haber pedido ninguna, o con una que no está en la lista, la de ahora como siempre.
+        $this->assertSame(['2027-01-01'], $this->marcada($this->get(route('planilla.create'))));
+        $this->assertSame(['2027-01-01'], $this->marcada($this->withSession(['_old_input' => ['fecha' => '2020-01-01']])->get(route('planilla.create'))));
+    }
+
+    /** @return array<int, string> qué períodos quedan marcados en «Generar una planilla» */
+    private function marcada(TestResponse $formulario): array
+    {
+        $doc = new DOMDocument;
+        @$doc->loadHTML('<?xml encoding="utf-8">'.$formulario->getContent());
+
+        return array_map(fn (DOMElement $r) => $r->getAttribute('value'),
+            iterator_to_array((new DOMXPath($doc))->query('//input[@type="radio" and @name="fecha" and @checked]'), false));
+    }
+
     // ─────────────────────── En el Inicio ───────────────────────
 
     public function test_en_el_inicio_sale_desde_dos_dias_de_trabajo_antes_y_hasta_que_se_genera(): void
