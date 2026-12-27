@@ -411,7 +411,8 @@
                                     <span x-show="l.periodo_desde || l.periodo_hasta" x-cloak
                                           class="rounded-full border border-amber-300 px-2 py-0.5 text-[0.65rem] font-medium text-amber-800"
                                           x-text="etiquetaPeriodo(l)"></span>
-                                    <span x-show="bolsa(l, 'anticipos') > 0" x-cloak
+                                    {{-- Mientras el renglón esté, aunque el monto esté vacío: si no, el campo de abajo salta al escribir. --}}
+                                    <span x-show="l.conceptos.some(x => x.destino === 'anticipo')" x-cloak
                                           class="rounded-full border border-violet-300 px-2 py-0.5 text-[0.65rem] font-medium text-violet-800">adelanto</span>
                                     <span x-show="bolsa(l, 'terceros') > 0" x-cloak
                                           class="rounded-full border border-sky-300 px-2 py-0.5 text-[0.65rem] font-medium text-sky-800">a un tercero</span>
