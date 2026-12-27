@@ -381,7 +381,9 @@ Una tarjeta con **una sola acción** (`planilla/partials/la-que-toca`) dice qué
 - **La acción** dice cómo va: «Hacer la planilla» entra directo a la revisión con la quincena y la fecha de pago puestas, que si ya pasó es la de hoy (la revisión no guarda nada), «Seguir» abre el borrador e «Imprimir», la hoja de la que ya está hecha.
 - **Solo cantidades**, nunca nombres ni importes. La ve quien puede hacer la planilla y ver los importes, con Planilla encendida.
 - **El correo que la recuerda** (`emails/planilla-recordatorio`) dice lo mismo: uno solo por quincena, dos días de trabajo antes, a las 7, a la lista de Configuración › Módulos › Avisos de fallas. Lleva el aspecto del resumen de pedidos (`mail::documento`, tema `documento`), con el botón de 44 px que abre Planillas.
-- En la lista de Planillas cada una se nombra en palabras («Segunda quincena de diciembre») con las fechas debajo; el código (2026-12-Q2) queda en la ficha y en el papel.
+- En la lista de Planillas cada una se nombra en palabras («Segunda quincena de diciembre») con las fechas debajo; el código (2026-12-Q2) queda en la ficha y en el papel. La revisión, «Preparar», los impresos y sus avisos la nombran igual (`Planilla::nombreEnPalabras()`).
+- **Se dice «adelanto»**, nunca «anticipo», que queda solo en los nombres de adentro.
+- **Descontar un adelanto** (Melqui, 26/12/2026): en «Preparar», debajo del nombre de la persona, una línea por cada adelanto con saldo («Adelanto del 12/12 · quedan 40.00») con su botón secundario «Descontar todo» de 44 px. Pone el descuento por todo lo que queda y abre el detalle, donde se puede bajar. Si no se toca, no se descuenta. La línea se va cuando ese adelanto ya está puesto. No sale en la Quincena 25.
 
 ### Clientes de Rutas (28/11/2026)
 

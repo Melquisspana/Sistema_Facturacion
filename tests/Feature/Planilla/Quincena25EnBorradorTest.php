@@ -423,7 +423,7 @@ class Quincena25EnBorradorTest extends TestCase
 
         // No invita a descontarlo: la ley no lo deja.
         $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
-            ->assertOk()->assertDontSee('tiene un adelanto por descontar');
+            ->assertOk()->assertDontSee('tiene un adelanto por descontar')->assertDontSee('Descontar todo');
 
         $this->generarDesdePreparar($this->actor, $planilla, [$this->linea($this->ana, '204.40')])->assertSessionHasNoErrors();
         $this->assertSame('confirmada', $planilla->fresh()->estado);
@@ -436,7 +436,7 @@ class Quincena25EnBorradorTest extends TestCase
         $quincena = Planilla::where('clase', 'regular')->sole();
         $this->assertSame('borrador', $quincena->estado);
         $this->actingAs($this->actor)->get(route('planilla.preparar', $quincena))
-            ->assertOk()->assertSee('tiene un adelanto por descontar');
+            ->assertOk()->assertSee('tiene un adelanto por descontar')->assertSee('Descontar todo');
     }
 
     // ── Avisos y frenos ────────────────────────────────────────────────────

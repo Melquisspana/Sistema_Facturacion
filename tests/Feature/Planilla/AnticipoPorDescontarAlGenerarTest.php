@@ -172,6 +172,43 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         $this->assertStringNotContainsString('por descontar', $avisos([$descuento($primero, '50.00'), $descuento($segundo, '20.25')]));
     }
 
+    /**
+     * «Descontar todo» arma el renglón con estos datos, sin escribir nada (el botón se prueba
+     * en un navegador): por eso lo que se manda a la pantalla tiene que ser exacto.
+     */
+    public function test_descontar_todo_ofrece_cada_adelanto_por_lo_que_queda_al_centavo(): void
+    {
+        $primero = $this->anticipo('70.35');
+        $segundo = $this->anticipo('20.25');
+        $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-10-01'));
+        $planilla = Planilla::where('periodo', '2026-10-Q1')->sole();
+        $descontar = fn (array $a) => ['tipo' => 'descuento', 'concepto' => 'Adelanto', 'importe' => $a['pendiente'], 'destino' => 'anticipo', 'tercero' => '', 'referencia' => '', 'planilla_anticipo_id' => $a['id']];
+        $linea = fn (array $conceptos) => [['planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => $conceptos]];
+
+        // De uno ya se descontó una parte en la primera quincena.
+        $this->generarDesdePreparar($this->actor, $planilla, $linea([['importe' => '30.10'] + $descontar(['id' => $primero->id, 'pendiente' => ''])]))
+            ->assertSessionHasNoErrors();
+
+        $this->post(route('planilla.store'), $this->periodo('2026-10-16'));
+        $siguiente = Planilla::where('periodo', '2026-10-Q2')->sole();
+        $pantalla = $this->get(route('planilla.preparar', $siguiente))->assertOk()->assertSee('Descontar todo');
+        $adelantos = collect($pantalla->viewData('anticipos')[$this->ana->id])->keyBy('id');
+        $this->assertSame([$primero->id => ['28/09', '40.25'], $segundo->id => ['28/09', '20.25']],
+            $adelantos->sortKeys()->map(fn (array $a) => [$a['fecha'], $a['pendiente']])->all());
+
+        // El mismo dos veces no pasa, aunque cada renglón solo alcance: el servidor los suma.
+        $repetido = $descontar($adelantos[$segundo->id]);
+        $this->generarDesdePreparar($this->actor, $siguiente, $linea([$repetido, $repetido]))->assertSessionHasErrors();
+        $this->assertSame('borrador', $siguiente->fresh()->estado);
+        $this->assertSame(2025, $segundo->fresh()->pendiente());
+
+        $this->generarDesdePreparar($this->actor, $siguiente, $linea([$descontar($adelantos[$primero->id]), $repetido]))->assertSessionHasNoErrors();
+        $this->assertSame('confirmada', $siguiente->fresh()->estado);
+        $this->assertSame([0, 0], [$primero->fresh()->pendiente(), $segundo->fresh()->pendiente()]);
+        // 225.00 − 40.25 − 20.25
+        $this->assertSame('164.50', (string) PlanillaDetalle::where('planilla_id', $siguiente->id)->sole()->gasto->importe);
+    }
+
     public function test_con_el_anticipo_ya_recuperado_la_quincena_siguiente_se_genera_en_un_paso(): void
     {
         $anticipo = $this->anticipo();
