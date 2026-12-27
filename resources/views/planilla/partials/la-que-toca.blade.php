@@ -29,7 +29,8 @@
     <div>
         <h2 id="planilla-que-toca" class="font-semibold {{ $enInicio ? '' : 'text-base text-gray-900' }}">{{ $titulo }}</h2>
         @if ($toca['estado'] === 'lista')
-            <p class="mt-0.5">Ya está hecha. Fecha de pago: {{ $pago }}.</p>
+            {{-- Solo la fecha que tiene la planilla: sin ella, el papel sale con «—». --}}
+            <p class="mt-0.5">Ya está hecha.@if ($toca['planilla']->fecha_pago) Fecha de pago: {{ $pago }}.@endif</p>
         @else
             <p class="mt-0.5">{{ $toca['atrasada'] ? 'Tocaba pagarla' : 'Se paga' }} el {{ $pago }}.</p>
             <p class="mt-0.5">

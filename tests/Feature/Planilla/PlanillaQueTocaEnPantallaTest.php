@@ -162,6 +162,22 @@ class PlanillaQueTocaEnPantallaTest extends TestCase
         $this->assertSame(['Imprimir', route('planilla.impresos', $borrador)], $this->enlace($tarjeta));
     }
 
+    public function test_hecha_sin_fecha_de_pago_no_dice_una_que_la_planilla_no_tiene(): void
+    {
+        // Por «Otra planilla» se puede generar con la fecha vacía: el papel sale con la raya.
+        $planilla = $this->generar();
+        $this->assertSame(['confirmada', null], [$planilla->estado, $planilla->fecha_pago]);
+
+        $ver = fn () => $this->texto($this->tarjeta($this->actingAs($this->actor)->get(route('planilla.index'))->assertOk()));
+        $this->assertStringContainsString('Ya está hecha.', $ver());
+        $this->assertStringNotContainsString('Fecha de pago', $ver());
+        $this->assertStringNotContainsString('31/12/2026', $ver());
+
+        // Con la suya puesta sí la dice, aunque no sea la del calendario.
+        $planilla->update(['fecha_pago' => '2026-12-30']);
+        $this->assertStringContainsString('Ya está hecha. Fecha de pago: miércoles 30/12/2026.', $ver());
+    }
+
     public function test_la_que_se_paso_dice_que_falta_y_cuando_tocaba(): void
     {
         $this->travelTo('2026-12-15 10:00:00');
