@@ -1816,6 +1816,10 @@ final class PrepararPlanilla
      * borrar mientras acá se lo pone en una planilla. Por id ascendente, después de las
      * fichas y la planilla ({@see bloquearFichas()}).
      *
+     * El que ya estaba en este borrador se guarda igual si después se revirtió su pago:
+     * rechazarlo hacía perder todo lo demás que se escribió. No se descuenta: lo frena
+     * {@see reparosParaConfirmar()}, también al confirmar.
+     *
      * @param  array<int, array<string, mixed>>  $lineas  ya validadas
      */
     private function comprobarAnticipos(Planilla $planilla, array $lineas): void
@@ -1825,10 +1829,17 @@ final class PrepararPlanilla
 
         $ids = collect($lineas)->flatMap(fn (array $l) => $l['conceptos'] ?? [])->filter($descuentaAnticipo)->pluck('planilla_anticipo_id');
         $anticipos = $ids->isEmpty() ? collect() : PlanillaAnticipo::whereKey($ids->unique()->values()->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $yaPuestos = PlanillaConcepto::whereIn('planilla_detalle_id', PlanillaDetalle::where('planilla_id', $planilla->id)->select('id'))
+            ->whereNotNull('planilla_anticipo_id')->pluck('planilla_anticipo_id');
 
         foreach ($lineas as $linea) {
             foreach (array_filter($linea['conceptos'] ?? [], $descuentaAnticipo) as $concepto) {
                 $anticipo = $anticipos->get($concepto['planilla_anticipo_id']);
+
+                if ($anticipo !== null && $yaPuestos->contains($anticipo->id) && (int) $anticipo->planilla_empleado_id === (int) $linea['planilla_empleado_id']) {
+                    continue;
+                }
+
                 $motivo = $anticipo === null
                     ? 'ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.'
                     : $this->motivoContraAnticipo($anticipo, (int) $linea['planilla_empleado_id'], $planilla->moneda);
@@ -1861,7 +1872,7 @@ final class PrepararPlanilla
         }
 
         if ($anticipo->pagoRevertido()) {
-            return $del.' viene de un pago revertido: ese dinero no se entregó y no hay nada que recuperar.';
+            return $del.' viene de un pago revertido: ese dinero no se entregó y no hay nada que recuperar. Quitá ese descuento.';
         }
 
         return null;

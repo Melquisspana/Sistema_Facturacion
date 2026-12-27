@@ -7,6 +7,7 @@ use App\Models\Gastos\Gasto;
 use App\Models\Gastos\Pago;
 use App\Models\Planilla\Planilla;
 use App\Models\Planilla\PlanillaAnticipo;
+use App\Models\Planilla\PlanillaConcepto;
 use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\Planilla\PlanillaObligacionTercero;
 use App\Models\User;
@@ -344,6 +345,43 @@ class PlataConfirmarPlanillaTest extends TestCase
 
         $this->assertTrue($planilla->fresh()->borrador());
         $this->assertSame(0, DB::table('planilla_anticipo_aplicaciones')->count());
+    }
+
+    /**
+     * El pago se revirtió con el adelanto ya puesto en el borrador, y se cambia otra cosa: lo
+     * que se escribió se guarda. Rechazarlo entero hacía escribir todo de nuevo. Que ese
+     * adelanto no se descuente lo cuidan los reparos y la confirmación.
+     */
+    public function test_con_el_pago_revertido_despues_lo_demas_que_se_escribio_se_guarda_y_no_se_confirma(): void
+    {
+        $u = $this->gestor();
+        $planilla = $this->planilla($u);
+        $ana = $this->empleado($u, 'Ana Prueba');
+        $carlos = $this->empleado($u, 'Carlos Prueba');
+        $pago = $this->pagoReal($u, 'Ana Prueba');
+        $anticipo = $this->anticipo($u, $ana, 'USD', $pago->id);
+        app(PrepararPlanilla::class)->guardarLineas($u, $planilla, [$this->linea($ana, [$this->deAnticipo($anticipo)]), $this->linea($carlos)]);
+        app(RegistrarPago::class)->revertir($u, $pago, 'La salida de caja se registró por error.');
+
+        $this->actingAs($u)->put(route('planilla.guardar', $planilla), ['lineas' => [
+            $this->linea($ana, [$this->deAnticipo($anticipo)]), $this->linea($carlos, [], '210.00'),
+        ]])->assertSessionDoesntHaveErrors('lineas')->assertSessionHasErrors(['reparos' => 'Ana Prueba: El adelanto del 02/09/2026 viene de un pago'
+            .' revertido: ese dinero no se entregó y no hay nada que recuperar. Quitá ese descuento.']);
+
+        $this->assertSame('210.00', (string) $planilla->detalles()->where('planilla_empleado_id', $carlos->id)->sole()->salario);
+        $this->assertSame($anticipo->id, PlanillaConcepto::where('destino', 'anticipo')->sole()->planilla_anticipo_id);
+
+        try {
+            app(ConfirmarPlanilla::class)->confirmar($u, $planilla->fresh());
+            $this->fail('Ese adelanto no es dinero entregado: no se descuenta.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('revertido', $e->getMessage());
+        }
+        $this->assertSame(0, DB::table('planilla_anticipo_aplicaciones')->count());
+
+        // Que ya estuviera en la línea de Ana no deja pasarlo a la de otro.
+        $this->put(route('planilla.guardar', $planilla), ['lineas' => [$this->linea($ana), $this->linea($carlos, [$this->deAnticipo($anticipo)])]])
+            ->assertSessionHasErrors('lineas');
     }
 
     public function test_el_anticipo_propio_vigente_se_sigue_descontando(): void
