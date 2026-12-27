@@ -426,6 +426,131 @@ class PlanillaRutasTest extends TestCase
         ]), [['cuota_id' => $cuota->id, 'importe' => '60.00']]);
     }
 
+    // ─────────────────────── El comprobante de adelanto ───────────────────────
+
+    /**
+     * El papel ya existía, pero ninguna pantalla llevaba a él. Cada adelanto de la lista
+     * tiene su enlace, y del otro lado se imprime.
+     */
+    public function test_cada_adelanto_de_la_lista_lleva_a_su_comprobante_para_imprimir(): void
+    {
+        $u = $this->gestor();
+        $uno = app(RegistrarAnticipo::class)->registrar($u, $this->empleado($u, 'Empleado de prueba'), $this->datosAnticipo());
+        $otro = app(RegistrarAnticipo::class)->registrar($u, $this->empleado($u, 'Otro empleado de prueba'), $this->datosAnticipo(['importe' => '35.00']));
+
+        // Alcanza con ver importes: imprimir no registra nada.
+        $lector = $this->usuario([PermisoSistema::PlanillaVer, PermisoSistema::PlanillaSalarios]);
+        $this->actingAs($lector)->get(route('planilla.anticipos'))->assertOk()
+            ->assertSee('href="'.route('planilla.anticipos.comprobante', $uno).'"', false)
+            ->assertSee('href="'.route('planilla.anticipos.comprobante', $otro).'"', false);
+
+        $this->actingAs($lector)->get(route('planilla.anticipos.comprobante', $otro))->assertOk()
+            ->assertSee('onclick="window.print()"', false)
+            ->assertSeeInOrder(['Otro empleado de prueba', 'USD 35.00', 'Recibí conforme']);
+    }
+
+    /** Se firma cuando se entrega el dinero: el aviso de «registrado» ya ofrece imprimirlo. */
+    public function test_al_registrar_un_adelanto_el_aviso_ofrece_imprimir_su_comprobante(): void
+    {
+        $u = $this->gestor();
+        $empleado = $this->empleado($u, 'Empleado de prueba');
+
+        $pantalla = $this->actingAs($u)->followingRedirects()
+            ->post(route('planilla.anticipos.store', $empleado), $this->datosAnticipo())->assertOk();
+
+        $aviso = Str::betweenFirst($pantalla->getContent(), 'role="status">', '</div>');
+        $this->assertStringContainsString('registrado para Empleado de prueba', $aviso);
+        $this->assertStringContainsString('href="'.route('planilla.anticipos.comprobante', PlanillaAnticipo::sole()).'"', $aviso);
+        $this->assertStringContainsString('Imprimir el comprobante', $aviso);
+
+        // Es de una sola vez: al volver a entrar no queda ofreciendo el de antes.
+        $this->actingAs($u)->get(route('planilla.anticipos'))->assertOk()->assertDontSee('Imprimir el comprobante');
+    }
+
+    /**
+     * Una página ya usada (una pestaña duplicada, «atrás» en algunos navegadores) trae la
+     * misma clave. Si se registra ahí el adelanto de otra persona, decir «registrado» perdería
+     * ese dinero, y el enlace del aviso imprimiría el papel de la primera.
+     */
+    public function test_un_formulario_ya_usado_no_dice_registrado_para_otra_persona_ni_ofrece_el_papel_de_la_primera(): void
+    {
+        $u = $this->gestor();
+        $datos = $this->datosAnticipo();
+        $this->actingAs($u)->post(route('planilla.anticipos.store', $this->empleado($u, 'Empleado de prueba')), $datos)
+            ->assertSessionHasNoErrors();
+        $this->actingAs($u)->get(route('planilla.anticipos'));
+        $otra = $this->empleado($u, 'Otra empleada de prueba');
+
+        // Otra persona, y también otro adelanto de la misma: ninguno es el mismo envío.
+        foreach ([[$otra, []], [PlanillaEmpleado::where('nombre', 'Empleado de prueba')->sole(), ['importe' => '25.00']]] as [$quien, $cambio]) {
+            $this->actingAs($u)->from(route('planilla.anticipos'))->followingRedirects()
+                ->post(route('planilla.anticipos.store', $quien), $cambio + $datos)->assertOk()
+                ->assertSee('no se registró nada nuevo')
+                ->assertDontSee('registrado para')
+                ->assertDontSee('Imprimir el comprobante');
+        }
+        $this->assertSame(1, PlanillaAnticipo::count());
+
+        // La página que queda trae una clave nueva: escrito otra vez, entra.
+        $this->actingAs($u)->post(route('planilla.anticipos.store', $otra), $this->datosAnticipo())->assertSessionHasNoErrors();
+        $this->assertSame(1, PlanillaAnticipo::where('planilla_empleado_id', $otra->id)->count());
+    }
+
+    /**
+     * El marco de la app mide una pantalla de alto y lleva el fondo del tema. Impreso, eso
+     * agregaba una hoja vacía después del comprobante, negra en modo oscuro. Acá no hay
+     * navegador que cuente hojas: se mira que al imprimir el marco pierda alto y fondo.
+     */
+    public function test_al_imprimir_el_comprobante_el_marco_de_la_app_no_agrega_una_hoja_vacia(): void
+    {
+        $u = $this->gestor();
+        $anticipo = app(RegistrarAnticipo::class)->registrar($u, $this->empleado($u, 'Empleado de prueba'), $this->datosAnticipo());
+
+        $pagina = $this->actingAs($u)->get(route('planilla.anticipos.comprobante', $anticipo))->assertOk()->getContent();
+
+        $this->assertStringContainsString('<div class="min-h-screen', $pagina, 'El marco cambió de clase: revisar también la regla de impresión.');
+        $this->assertStringContainsString(
+            'html, .min-h-screen { min-height: 0 !important; background: #fff !important; }',
+            Str::betweenFirst($pagina, '@media print {', '</style>'),
+        );
+    }
+
+    /**
+     * Un adelanto deja de valer cuando se revierte el pago con el que se entregó. La lista ya
+     * no ofrece su papel y, por un enlace guardado, no sale nada que se pueda firmar.
+     */
+    public function test_un_adelanto_con_el_pago_revertido_no_da_un_comprobante_para_firmar(): void
+    {
+        $u = $this->gestor();
+        $empleado = $this->empleado($u, 'Empleado de prueba');
+        $pago = $this->pagoA($u, 'Empleado de prueba');
+        $anticipo = app(RegistrarAnticipo::class)->registrar($u, $empleado, $this->datosAnticipo(['pago_id' => $pago->id]));
+        $comprobante = route('planilla.anticipos.comprobante', $anticipo);
+
+        $this->actingAs($u)->get($comprobante)->assertOk()->assertSee('Recibí conforme');
+
+        app(RegistrarPago::class)->revertir($u, $pago, 'Se registró en la caja equivocada.');
+
+        $this->actingAs($u)->get(route('planilla.anticipos'))->assertOk()
+            ->assertSee('Pago revertido')
+            ->assertDontSee('href="'.$comprobante.'"', false);
+        $this->actingAs($u)->get($comprobante)->assertOk()
+            ->assertSee('Este adelanto no vale')
+            ->assertDontSee('Recibí')
+            ->assertDontSee('window.print()', false);
+    }
+
+    /** Lleva importes: sin `planilla.salarios` no se llega ni a la lista ni al papel. */
+    public function test_sin_permiso_de_importes_no_se_ve_el_comprobante_de_un_adelanto(): void
+    {
+        $u = $this->gestor();
+        $anticipo = app(RegistrarAnticipo::class)->registrar($u, $this->empleado($u, 'Empleado de prueba'), $this->datosAnticipo());
+        $sinImportes = $this->usuario([PermisoSistema::PlanillaVer, PermisoSistema::PlanillaGestionar]);
+
+        $this->actingAs($sinImportes)->get(route('planilla.anticipos'))->assertForbidden();
+        $this->actingAs($sinImportes)->get(route('planilla.anticipos.comprobante', $anticipo))->assertForbidden();
+    }
+
     // ─────────────────────── planilla.pagar.tercero ───────────────────────
 
     public function test_pagarle_al_tercero_por_la_ruta_deja_el_pago_y_la_obligacion_saldada(): void

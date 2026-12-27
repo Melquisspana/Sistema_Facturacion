@@ -61,9 +61,27 @@ final class RegistrarAnticipo
         ])->validate();
 
         $clave = $datos['clave'] ?? (string) Str::uuid();
+        $fila = [
+            'planilla_empleado_id' => $empleado->id,
+            'fecha' => $datos['fecha'],
+            'importe' => Dinero::decimal(Dinero::centavos($datos['importe'])),
+            'moneda' => $datos['moneda'],
+            'pago_id' => $datos['pago_id'] ?? null,
+            'referencia' => $datos['referencia'] ?? null,
+            'descripcion' => $datos['descripcion'] ?? null,
+        ];
 
-        return DB::transaction(function () use ($usuario, $empleado, $datos, $clave) {
+        return DB::transaction(function () use ($usuario, $empleado, $datos, $clave, $fila) {
             if ($existente = PlanillaAnticipo::where('clave', $clave)->first()) {
+                // La misma clave con los mismos datos es un doble clic. Con otros, es una página ya
+                // usada (una pestaña duplicada, «atrás» en algunos navegadores): darlo por
+                // registrado perdería este anticipo.
+                if ($existente->fill($fila)->isDirty()) {
+                    throw ValidationException::withMessages([
+                        'clave' => 'Ese formulario ya se había usado para otro anticipo: no se registró nada nuevo. Volvé a escribirlo acá.',
+                    ]);
+                }
+
                 return $existente;
             }
 
@@ -116,17 +134,7 @@ final class RegistrarAnticipo
                 }
             }
 
-            return PlanillaAnticipo::create([
-                'clave' => $clave,
-                'planilla_empleado_id' => $empleado->id,
-                'fecha' => $datos['fecha'],
-                'importe' => Dinero::decimal(Dinero::centavos($datos['importe'])),
-                'moneda' => $datos['moneda'],
-                'pago_id' => $datos['pago_id'] ?? null,
-                'referencia' => $datos['referencia'] ?? null,
-                'descripcion' => $datos['descripcion'] ?? null,
-                'registrado_por' => $usuario->id,
-            ]);
+            return PlanillaAnticipo::create($fila + ['clave' => $clave, 'registrado_por' => $usuario->id]);
         });
     }
 

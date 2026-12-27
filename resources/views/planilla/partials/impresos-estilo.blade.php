@@ -156,6 +156,9 @@
            lugar y correrían la hoja hacia abajo. Se sacan del papel. */
         nav, aside, header { display: none !important; }
         .pt-16 { padding-top: 0 !important; }
+        /* El marco de la app mide una pantalla y lleva el fondo del tema: agregaba una hoja vacía
+           al final, negra en modo oscuro. */
+        html, .min-h-screen { min-height: 0 !important; background: #fff !important; }
         main > div { padding: 0 !important; }
         /* Con más de diez personas: cabecera repetida y ninguna fila partida. El total va
            una sola vez, al final: repetido en cada página quitaba un renglón por hoja. */

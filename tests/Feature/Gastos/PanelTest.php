@@ -80,9 +80,9 @@ class PanelTest extends TestCase
     {
         return app(AdministrarReglas::class)->crear($u, array_replace([
             'clave' => (string) Str::uuid(),
-            'nombre' => 'Mensualidad del N400',
-            'beneficiario' => 'Auto Fácil',
-            'concepto' => 'Mensualidad del N400 2026',
+            'nombre' => 'Mensualidad del vehículo',
+            'beneficiario' => 'Financiera de prueba',
+            'concepto' => 'Mensualidad del vehículo 2026',
             'categoria' => 'Vehículos',
             'ambito' => 'empresarial',
             'naturaleza' => 'operativo',
@@ -598,7 +598,7 @@ class PanelTest extends TestCase
     public function test_lo_anterior_al_arranque_nunca_entra_en_fecha_pasada(): void
     {
         $u = $this->operador();
-        // Auto Fácil: día 10, arranque el 15. El 10 quedó del lado de atrás.
+        // La cuota del vehículo: día 10, arranque el 15. El 10 quedó del lado de atrás.
         $this->crearRegla($u);
 
         // Mucho después, la exclusión se conserva.
@@ -736,7 +736,7 @@ class PanelTest extends TestCase
     public function test_no_se_puede_pagar_un_periodo_anterior_al_arranque_aunque_se_mande_a_mano(): void
     {
         $u = $this->operador();
-        // Auto Fácil: día 10, arranque el 15. Septiembre quedó excluido.
+        // La cuota del vehículo: día 10, arranque el 15. Septiembre quedó excluido.
         $regla = $this->crearRegla($u);
 
         // Alguien manda el período a mano, saltándose la pantalla.

@@ -148,6 +148,10 @@ class PlanillaPagoController extends Controller
         return redirect()
             ->route('planilla.anticipos')
             ->with('planilla.aviso', 'Anticipo de '.$anticipo->moneda.' '.$anticipo->importe.' registrado para '
-                .$empleado->nombre.'. Quedan '.Dinero::mostrar($anticipo->pendiente()).' por recuperar.');
+                .$empleado->nombre.'. Quedan '.Dinero::mostrar($anticipo->pendiente()).' por recuperar.')
+            ->with('planilla.aviso_enlace', [
+                'texto' => 'Imprimir el comprobante',
+                'url' => route('planilla.anticipos.comprobante', $anticipo),
+            ]);
     }
 }
