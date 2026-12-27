@@ -2,6 +2,8 @@
     use App\Models\Planilla\Planilla;
 
     $c = 'block min-h-11 w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500';
+    // Si vuelve con un error, queda marcada la que se había pedido; si no, la de ahora.
+    $marcada = collect($periodos)->firstWhere('desde', old('fecha')) ?? $periodos[0];
 @endphp
 
 <x-app-layout>
@@ -41,9 +43,9 @@
                         tiempo trabajado.
                     </p>
                     <div class="mt-2 space-y-1">
-                        @foreach ($periodos as $i => $p)
+                        @foreach ($periodos as $p)
                             <label class="flex min-h-11 items-center gap-2 rounded border border-gray-200 px-3 text-sm text-gray-700 hover:bg-gray-50">
-                                <input type="radio" name="fecha" value="{{ $p['desde'] }}" @checked($i === 0)
+                                <input type="radio" name="fecha" value="{{ $p['desde'] }}" @checked($p['desde'] === $marcada['desde'])
                                        class="h-4 w-4 border-gray-300 text-indigo-600 focus:ring-indigo-500">
                                 <span>{{ $p['etiqueta'] }}</span>
                                 <span class="ml-auto text-xs text-gray-400">{{ $p['periodo'] }}</span>
@@ -90,11 +92,6 @@
                         «Pagar vacaciones».
                     @endcan
                 </p>
-
-                <div>
-                    <label for="observaciones" class="block text-sm font-medium text-gray-700">Observaciones</label>
-                    <textarea id="observaciones" name="observaciones" rows="2" maxlength="2000" class="block w-full rounded-md border-gray-300 text-sm shadow-sm">{{ old('observaciones') }}</textarea>
-                </div>
 
                 <p class="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
                     Entra cada persona activa con su sueldo y sus descuentos de ley. Antes de crear nada te

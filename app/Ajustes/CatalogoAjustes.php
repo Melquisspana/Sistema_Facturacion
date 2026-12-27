@@ -1207,7 +1207,7 @@ class CatalogoAjustes
                 editabilidad: Editabilidad::Editable,
                 persistencia: Persistencia::Nueva,
                 etiqueta: 'A quién se avisa',
-                descripcion: 'Uno o varios correos separados por coma. Si nadie los lee, una falla pasa inadvertida.',
+                descripcion: 'Uno o varios correos separados por coma. Si nadie los lee, una falla pasa inadvertida. También les llega el recordatorio de la planilla, aunque estos avisos estén apagados.',
                 claveConfig: 'alertas.correo',
                 reglas: ['correos', 'maxlen:500'],
             ),

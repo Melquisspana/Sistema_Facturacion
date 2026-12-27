@@ -6,8 +6,8 @@
                 <p class="text-sm text-gray-500">{{ $planilla->periodoEnPalabras() }}</p>
             </div>
             <div class="flex flex-wrap gap-2">
-                <nav class="flex gap-1 rounded-md border border-gray-200 bg-white p-1" aria-label="Formato">
-                    @foreach (['hoja' => 'Hoja para firmas', 'recibo' => 'Recibos'] as $clave => $texto)
+                <nav class="flex flex-wrap gap-1 rounded-md border border-gray-200 bg-white p-1" aria-label="Formato">
+                    @foreach (['hoja' => 'Hoja para firmas', 'recibo' => 'Recibos', 'todo' => 'Hoja y recibos'] as $clave => $texto)
                         <a href="{{ route('planilla.impresos', ['planilla' => $planilla, 'formato' => $clave]) }}"
                            @class(['min-h-11 rounded px-3 py-2 text-sm font-medium', 'bg-indigo-50 text-indigo-700' => $formato === $clave, 'text-gray-600 hover:bg-gray-50' => $formato !== $clave])>{{ $texto }}</a>
                     @endforeach
@@ -41,11 +41,14 @@
 
             @include('planilla.partials.impresos-estilo')
 
-            @include('planilla.partials.'.($formato === 'hoja' ? 'hoja-firmas' : 'recibos'), [
-                'cabecera' => $cabecera, 'lineas' => $lineas, 'suma' => $suma, 'moneda' => $moneda,
-                'negocio' => $negocio, 'empleadora' => $empleadora, 'logo' => $logo,
-                'entregaron' => $entregaron,
-            ])
+            {{-- Juntos son hojas hermanas: el estilo pone cada una en su papel. --}}
+            @foreach (['hoja' => ['hoja-firmas'], 'recibo' => ['recibos'], 'todo' => ['hoja-firmas', 'recibos']][$formato] as $parte)
+                @include('planilla.partials.'.$parte, [
+                    'cabecera' => $cabecera, 'lineas' => $lineas, 'suma' => $suma, 'moneda' => $moneda,
+                    'negocio' => $negocio, 'empleadora' => $empleadora, 'logo' => $logo,
+                    'entregaron' => $entregaron,
+                ])
+            @endforeach
 
             @can('planilla.documentos')
                 <p class="text-xs text-gray-500">

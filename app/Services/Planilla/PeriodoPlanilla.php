@@ -20,9 +20,10 @@ use Carbon\CarbonImmutable;
 final class PeriodoPlanilla
 {
     /**
-     * El período que contiene a una fecha.
+     * El período que contiene a una fecha. El `nombre` va sin año, donde las fechas están al
+     * lado («Segunda quincena de diciembre»); la `etiqueta` lo dice todo.
      *
-     * @return array{periodo: string, desde: string, hasta: string, etiqueta: string}
+     * @return array{periodo: string, desde: string, hasta: string, nombre: string, etiqueta: string}
      */
     public function para(string $tipo, CarbonImmutable $fecha): array
     {
@@ -35,54 +36,60 @@ final class PeriodoPlanilla
         };
     }
 
-    /** @return array{periodo: string, desde: string, hasta: string, etiqueta: string} */
+    /** @return array{periodo: string, desde: string, hasta: string, nombre: string, etiqueta: string} */
     private function semanal(CarbonImmutable $f): array
     {
         $desde = $f->startOfWeek();
         $hasta = $desde->addDays(6);
+        $nombre = 'Semana '.$desde->format('W');
 
         return [
             'periodo' => $desde->format('o-\WW'),
             'desde' => $desde->toDateString(),
             'hasta' => $hasta->toDateString(),
-            'etiqueta' => 'Semana '.$desde->format('W').' de '.$desde->format('o')
+            'nombre' => $nombre,
+            'etiqueta' => $nombre.' de '.$desde->format('o')
                 .' ('.$desde->format('d/m').' al '.$hasta->format('d/m').')',
         ];
     }
 
-    /** @return array{periodo: string, desde: string, hasta: string, etiqueta: string} */
+    /** @return array{periodo: string, desde: string, hasta: string, nombre: string, etiqueta: string} */
     private function quincenal(CarbonImmutable $f): array
     {
         $primera = $f->day <= 15;
         $desde = $primera ? $f->startOfMonth() : $f->startOfMonth()->addDays(15);
         $hasta = $primera ? $f->startOfMonth()->addDays(14) : $f->endOfMonth()->startOfDay();
+        $nombre = ($primera ? 'Primera' : 'Segunda').' quincena de '.$this->mesEnPalabras($f);
 
         return [
             'periodo' => $f->format('Y-m').($primera ? '-Q1' : '-Q2'),
             'desde' => $desde->toDateString(),
             'hasta' => $hasta->toDateString(),
-            'etiqueta' => ($primera ? 'Primera' : 'Segunda').' quincena de '.$this->mesEnPalabras($f)
-                .' ('.$desde->format('d').' al '.$hasta->format('d').')',
+            'nombre' => $nombre,
+            'etiqueta' => $nombre.' de '.$f->year.' ('.$desde->format('d').' al '.$hasta->format('d').')',
         ];
     }
 
-    /** @return array{periodo: string, desde: string, hasta: string, etiqueta: string} */
+    /** @return array{periodo: string, desde: string, hasta: string, nombre: string, etiqueta: string} */
     private function mensual(CarbonImmutable $f): array
     {
+        $nombre = 'Mes de '.$this->mesEnPalabras($f);
+
         return [
             'periodo' => $f->format('Y-m'),
             'desde' => $f->startOfMonth()->toDateString(),
             'hasta' => $f->endOfMonth()->startOfDay()->toDateString(),
-            'etiqueta' => 'Mes de '.$this->mesEnPalabras($f),
+            'nombre' => $nombre,
+            'etiqueta' => $nombre.' de '.$f->year,
         ];
     }
 
-    public function mesEnPalabras(CarbonImmutable $f): string
+    private function mesEnPalabras(CarbonImmutable $f): string
     {
         $meses = [1 => 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
             'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
-        return ($meses[$f->month] ?? '').' de '.$f->year;
+        return $meses[$f->month] ?? '';
     }
 
     /**
@@ -90,7 +97,7 @@ final class PeriodoPlanilla
      * hacia atrás. No se ofrecen futuros: una planilla se prepara sobre tiempo ya
      * trabajado, no sobre tiempo por trabajar.
      *
-     * @return array<int, array{periodo: string, desde: string, hasta: string, etiqueta: string}>
+     * @return array<int, array{periodo: string, desde: string, hasta: string, nombre: string, etiqueta: string}>
      */
     public function recientes(string $tipo, CarbonImmutable $hoy, int $cuantos = 6): array
     {

@@ -11,8 +11,8 @@ return [
     | administrador— y el área no se dibuja en el selector. Es el candado mientras la
     | fase 3 se construye, igual que lo fue para Gastos.
     |
-    | Este corte NO habilita pagos automáticos, correo ni procesos periódicos: nada de
-    | eso existe todavía en planilla.
+    | Apagado tampoco sale el correo que recuerda la planilla (`planilla:recordatorio`), lo
+    | único periódico del módulo. No hay pagos automáticos.
     |
     */
 

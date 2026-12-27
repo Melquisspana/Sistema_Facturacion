@@ -164,7 +164,7 @@
                 @endforeach
                 <a href="{{ $volver ?? ($planilla->esVacaciones() ? route('planilla.vacaciones')
                     : ($planilla->esIndemnizacion() ? route('planilla.empleados.indemnizacion', $planilla->individual_de)
-                    : route('planilla.create', ['tipo' => $datos['tipo_periodo'] ?? null]))) }}" class="{{ $secundario }}">Cancelar</a>
+                    : route('planilla.index'))) }}" class="{{ $secundario }}">Cancelar</a>
                 @if ($por_preparar)
                     <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
                         {{ $armaAguinaldo ? ($q25 ? 'Armar la Quincena 25 en borrador' : 'Armar el aguinaldo en borrador')

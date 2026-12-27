@@ -17,6 +17,7 @@ use App\Services\Planilla\GenerarPlanilla;
 use App\Services\Planilla\IndemnizacionBaja;
 use App\Services\Planilla\PeriodoPlanilla;
 use App\Services\Planilla\PrepararPlanilla;
+use App\Services\Planilla\QuincenaQueToca;
 use App\Services\Planilla\RegistrarAnticipo;
 use App\Services\Planilla\RegistrarEmpleado;
 use App\Services\Planilla\SueldoHabitual;
@@ -37,9 +38,9 @@ use Illuminate\Validation\ValidationException;
 class PlanillaController extends Controller
 {
     /** Lo que define qué planilla se genera. Viaja de la revisión a «Generar» tal cual. */
-    private const DATOS_DEL_PERIODO = ['tipo_periodo', 'fecha', 'clase', 'moneda', 'fecha_pago', 'observaciones', 'empleado'];
+    private const DATOS_DEL_PERIODO = ['tipo_periodo', 'fecha', 'clase', 'moneda', 'fecha_pago', 'empleado'];
 
-    public function index(Request $request, TotalesPlanilla $totales, VacacionesAnuales $vacaciones)
+    public function index(Request $request, TotalesPlanilla $totales, VacacionesAnuales $vacaciones, QuincenaQueToca $queToca, PeriodoPlanilla $periodos)
     {
         $verImportes = $request->user()->can('planilla.salarios');
 
@@ -54,8 +55,11 @@ class PlanillaController extends Controller
             'planillas' => $planillas,
             'verImportes' => $verImportes,
             'totales' => $totales,
+            'periodos' => $periodos,
             // Solo cuántas personas, sin importes: lo ve todo el que entra a Planilla.
             'vacaciones' => $vacaciones->pendientes(CarbonImmutable::now()),
+            // Lo que pide la revisión a la que lleva: hacer planillas y ver los importes.
+            'toca' => $verImportes && $request->user()->can('planilla.gestionar') ? $queToca->buscar() : null,
         ]);
     }
 
@@ -103,7 +107,19 @@ class PlanillaController extends Controller
         abort_unless($request->user()->can('planilla.gestionar'), 403);
 
         $datos = $request->only(self::DATOS_DEL_PERIODO);
-        $revision = $generar->revisar($request->user(), $datos);
+
+        try {
+            $revision = $generar->revisar($request->user(), $datos);
+        } catch (ValidationException $e) {
+            // A la tarjeta «la que toca» se entra sin pasar por el formulario, y ni Planillas ni
+            // el Inicio muestran errores: el motivo se lee en «Generar una planilla». El pago de
+            // una persona vuelve a la pantalla de donde salió.
+            $tipo = $datos['tipo_periodo'] ?? null;
+
+            throw blank($datos['empleado'] ?? null)
+                ? $e->redirectTo(route('planilla.create', $tipo === 'quincenal' ? [] : ['tipo' => $tipo]))
+                : $e;
+        }
 
         if ($revision['existente'] !== null) {
             return redirect()->route('planilla.show', $revision['existente'])
