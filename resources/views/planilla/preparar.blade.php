@@ -237,8 +237,11 @@
                           return l.conceptos.filter(x => x.destino === 'anticipo' && String(x.planilla_anticipo_id) === String(a.id));
                       },
                       // El mismo renglón que se arma a mano en el detalle, por el saldo exacto.
+                      // Al quitar un renglón lo de abajo sube, y el botón de otro adelanto queda
+                      // justo debajo del dedo: el segundo toque de un doble toque no cuenta.
+                      quitado: 0,
                       descontarTodo(l, a) {
-                          if (this.puestos(l, a).length) return;
+                          if (this.puestos(l, a).length || Date.now() - this.quitado < 600) return;
                           l.conceptos.push({ tipo: 'descuento', concepto: 'Adelanto', importe: a.pendiente, destino: 'anticipo', tercero: '', referencia: '', planilla_anticipo_id: a.id });
                       },
 
@@ -285,7 +288,7 @@
                               || (l.observaciones || '') !== '';
                       },
                       addConcepto(i, tipo) { this.lineas[i].conceptos.push({ tipo: tipo, concepto: '', importe: '', destino: '', tercero: '', referencia: '', planilla_anticipo_id: '' }); },
-                      delConcepto(i, j) { this.lineas[i].conceptos.splice(j, 1); }
+                      delConcepto(i, j) { this.lineas[i].conceptos.splice(j, 1); this.quitado = Date.now(); }
                   }">
                 @csrf
                 @method('PUT')
