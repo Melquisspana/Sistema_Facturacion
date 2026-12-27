@@ -1462,9 +1462,9 @@ final class PrepararPlanilla
                 continue;
             }
 
-            // Con el descuento ya puesto en la línea no queda nada que avisar.
-            $yaDescuenta = $detalle->conceptos->contains(fn (PlanillaConcepto $c) => $c->destino === 'anticipo' && $c->planilla_anticipo_id !== null);
-            $saldo = $yaDescuenta ? 0 : $this->anticipos->disponibles($empleado)
+            // Del que ya está puesto en la línea no queda nada que avisar; de los demás, sí.
+            $saldo = $this->anticipos->disponibles($empleado)
+                ->whereNotIn('id', $detalle->conceptos->where('destino', 'anticipo')->pluck('planilla_anticipo_id'))
                 ->filter(fn (PlanillaAnticipo $a) => $this->motivoContraAnticipo($a, (int) $empleado->id, $planilla->moneda) === null)
                 ->sum(fn (PlanillaAnticipo $a) => $a->pendiente());
 

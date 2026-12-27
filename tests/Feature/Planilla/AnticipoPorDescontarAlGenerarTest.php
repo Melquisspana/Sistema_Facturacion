@@ -122,6 +122,28 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         $this->assertSame(0, $anticipo->fresh()->pendiente());
     }
 
+    /** Con dos, descontar uno no apaga el aviso del otro. */
+    public function test_con_dos_adelantos_sigue_avisando_del_que_falta_poner(): void
+    {
+        $primero = $this->anticipo();
+        $segundo = $this->anticipo('20.25');
+        $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-10-01'));
+        $planilla = Planilla::sole();
+        $descuento = fn (PlanillaAnticipo $a, string $importe) => ['tipo' => 'descuento', 'concepto' => 'Adelanto', 'importe' => $importe, 'destino' => 'anticipo', 'planilla_anticipo_id' => $a->id];
+        $avisos = function (array $conceptos) use ($planilla): string {
+            $this->put(route('planilla.guardar', $planilla), ['lineas' => [['planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => $conceptos]]])
+                ->assertSessionHasNoErrors();
+
+            return implode(' ', $this->get(route('planilla.preparar', $planilla))->assertOk()->viewData('avisos'));
+        };
+
+        $this->assertStringContainsString('por descontar de USD 70.25.', $avisos([]));
+        $this->assertStringContainsString('por descontar de USD 20.25.', $avisos([$descuento($primero, '50.00')]));
+        // Una parte también es una decisión: no se insiste por lo que queda de ese.
+        $this->assertStringContainsString('por descontar de USD 50.00.', $avisos([$descuento($segundo, '5.00')]));
+        $this->assertStringNotContainsString('por descontar', $avisos([$descuento($primero, '50.00'), $descuento($segundo, '20.25')]));
+    }
+
     public function test_con_el_anticipo_ya_recuperado_la_quincena_siguiente_se_genera_en_un_paso(): void
     {
         $anticipo = $this->anticipo();
