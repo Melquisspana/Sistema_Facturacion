@@ -725,8 +725,9 @@ class ControlDeAdelantosTest extends TestCase
             ->assertSee('>Adelantos</h1>', false)->getContent();
         $this->assertMatchesRegularExpression('#<a\s[^>]*href="[^"]*/planilla/anticipos"[^>]*>\s*(<[^>]*>\s*)*Adelantos#', $html);
 
-        // Lo que se lee: ni en el texto ni en lo que dice cada campo.
-        $this->assertStringNotContainsStringIgnoringCase('anticipo', strip_tags(preg_replace('#<script.*?</script>#s', '', $html)));
+        // Ni en el texto ni en lo que dice cada campo (los atributos y lo que escribe Alpine).
+        // Afuera, solo el código y las direcciones /anticipos, que no se leen.
+        $this->assertStringNotContainsStringIgnoringCase('anticipo', preg_replace(['#<script.*?</script>#s', '#/anticipos\b#'], '', $html));
     }
 
     /** Lo decía al revés: con los pagos apagados, Adelantos sigue funcionando. */
