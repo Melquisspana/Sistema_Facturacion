@@ -232,22 +232,14 @@
                       },
                       saldoAnticipo(l, x) { const a = this.anticipoDe(l, x); return a ? this.n(a.pendiente) : 0; },
                       quedaAnticipo(l, x) { return this.saldoAnticipo(l, x) - this.n(x.importe); },
-                      // Los que todavía no están en la línea: solo esos llevan su botón.
-                      porDescontar(l) {
-                          return (this.anticipos[l.planilla_empleado_id] || []).filter(a =>
-                              !l.conceptos.some(x => x.destino === 'anticipo' && String(x.planilla_anticipo_id) === String(a.id)));
+                      // Los renglones donde ese adelanto ya está puesto. Sin ninguno, lleva su botón.
+                      puestos(l, a) {
+                          return l.conceptos.filter(x => x.destino === 'anticipo' && String(x.planilla_anticipo_id) === String(a.id));
                       },
-                      // El mismo renglón que se arma a mano, por el saldo exacto. Abre el detalle
-                      // para poder bajarlo. Con dos adelantos, al tocar uno el botón del otro sube
-                      // a su lugar: la pausa evita que un doble toque descuente los dos.
-                      enPausa: false,
-                      descontarTodo(i, a) {
-                          const l = this.lineas[i];
-                          if (this.enPausa || !this.porDescontar(l).some(p => p.id === a.id)) return;
-                          this.enPausa = true;
-                          setTimeout(() => { this.enPausa = false; }, 600);
+                      // El mismo renglón que se arma a mano en el detalle, por el saldo exacto.
+                      descontarTodo(l, a) {
+                          if (this.puestos(l, a).length) return;
                           l.conceptos.push({ tipo: 'descuento', concepto: 'Adelanto', importe: a.pendiente, destino: 'anticipo', tercero: '', referencia: '', planilla_anticipo_id: a.id });
-                          if (!this.abierto(i)) { this.alterna(i); }
                       },
 
                       // ── Período particular: solo se CUENTAN los días, no se reparte
@@ -424,14 +416,30 @@
                                           class="rounded-full border border-red-300 px-2 py-0.5 text-[0.65rem] font-medium text-red-800">sin clasificar</span>
                                 </div>
 
-                                {{-- ── Su adelanto, con un toque ── Si no lo toca, no se descuenta
-                                     (Melqui, 26/12/2026). A la Quincena 25 no se le descuenta nada. --}}
+                                {{-- ── Sus adelantos ── Con un toque se descuenta todo; ahí mismo se pone
+                                     menos o se quita. Si no lo toca, no se descuenta (Melqui, 26/12/2026).
+                                     El campo no lleva name: escribe en el renglón del detalle, que es el
+                                     que se envía. A la Quincena 25 no se le descuenta nada. --}}
                                 @unless ($q25)
-                                    <template x-for="a in porDescontar(l)" :key="a.id">
-                                        <div class="mt-2">
+                                    <template x-for="a in (anticipos[l.planilla_empleado_id] || [])" :key="a.id">
+                                        <div class="mt-2" x-show="n(a.pendiente) > 0 || puestos(l, a).length">
                                             <p class="text-sm text-gray-700" x-text="'Adelanto del ' + a.fecha + ' · quedan ' + a.pendiente"></p>
-                                            <button type="button" @click="descontarTodo(i, a)" class="{{ $boton }} mt-1 w-full"
+                                            <button type="button" x-show="! puestos(l, a).length" @click="descontarTodo(l, a)" class="{{ $boton }} mt-1 w-full"
                                                     :aria-label="'Descontar todo: ' + a.pendiente + ' de ' + l.nombre">Descontar todo</button>
+                                            <template x-for="x in puestos(l, a)" :key="l.conceptos.indexOf(x)">
+                                                <div class="mt-1">
+                                                    <label :for="'ade-'+i+'-'+l.conceptos.indexOf(x)" class="block text-xs text-gray-500">Se descuenta</label>
+                                                    <input :id="'ade-'+i+'-'+l.conceptos.indexOf(x)" type="text" inputmode="decimal" placeholder="0.00"
+                                                           x-model="x.importe" @blur="x.importe = fmt(x.importe)"
+                                                           :aria-label="'Cuánto se le descuenta a ' + l.nombre + ' del adelanto del ' + a.fecha" class="{{ $importe }} min-h-11">
+                                                    <div class="flex items-center justify-between gap-3">
+                                                        <p class="text-xs tabular-nums" :class="quedaAnticipo(l, x) < 0 ? 'text-red-700' : 'text-gray-500'"
+                                                           x-text="quedaAnticipo(l, x) < 0 ? 'Es más de lo que queda.' : 'Después quedan ' + m(quedaAnticipo(l, x))"></p>
+                                                        <button type="button" @click="delConcepto(i, l.conceptos.indexOf(x))" class="inline-flex min-h-11 items-center text-sm font-medium text-indigo-600 underline"
+                                                                :aria-label="'No descontarle a ' + l.nombre + ' el adelanto del ' + a.fecha">No descontar</button>
+                                                    </div>
+                                                </div>
+                                            </template>
                                         </div>
                                     </template>
                                 @endunless
