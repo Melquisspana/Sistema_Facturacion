@@ -264,7 +264,7 @@ class PlanillaRutasTest extends TestCase
         $this->actingAs($u)->post(route('planilla.anticipos.store', $empleado), $this->datosAnticipo())
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('planilla.anticipos'))
-            ->assertSessionHas('planilla.aviso', fn ($aviso) => str_contains($aviso, 'Quedan 60.00 por recuperar'));
+            ->assertSessionHas('planilla.aviso', fn ($aviso) => str_contains($aviso, 'Ahora debe $60.00.'));
 
         $anticipo = PlanillaAnticipo::sole();
         $this->assertSame($empleado->id, (int) $anticipo->planilla_empleado_id);

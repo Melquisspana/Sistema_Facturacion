@@ -5,10 +5,10 @@ namespace App\Models\Planilla;
 use App\Models\Gastos\Pago;
 use App\Models\User;
 use App\Services\Gastos\Dinero;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Dinero que ya se le entregó a alguien y que se va a recuperar por planilla.
@@ -55,6 +55,23 @@ class PlanillaAnticipo extends Model
         return $this->hasMany(PlanillaConcepto::class, 'planilla_anticipo_id');
     }
 
+    /** Lo que ya descontaron de él las planillas confirmadas. */
+    public function aplicaciones(): HasMany
+    {
+        return $this->hasMany(PlanillaAnticipoAplicacion::class, 'planilla_anticipo_id');
+    }
+
+    /**
+     * Con todo lo que hace falta para sumar y contar la historia de MUCHOS a la vez, sin una
+     * consulta por fila. Con esto cargado, {@see pendiente()} suma lo cargado.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeConSaldos(Builder $query): void
+    {
+        $query->with('aplicaciones', 'pago', 'empleado', 'registrador', 'conceptos.detalle.planilla.individual');
+    }
+
     /**
      * Lo ya recuperado, en centavos.
      *
@@ -65,11 +82,11 @@ class PlanillaAnticipo extends Model
      */
     public function recuperado(bool $bloquear = false): int
     {
-        return DB::table('planilla_anticipo_aplicaciones')
-            ->where('planilla_anticipo_id', $this->id)
-            ->when($bloquear, fn ($q) => $q->lockForUpdate())
-            ->pluck('importe')
-            ->sum(fn ($v) => Dinero::centavos((string) $v));
+        $importes = $this->sumaLoCargado($bloquear)
+            ? $this->aplicaciones->pluck('importe')
+            : $this->aplicaciones()->when($bloquear, fn ($q) => $q->lockForUpdate())->pluck('importe');
+
+        return $importes->sum(fn ($v) => Dinero::centavos((string) $v));
     }
 
     /**
@@ -90,14 +107,25 @@ class PlanillaAnticipo extends Model
 
     /**
      * ¿Salió por un pago de Gastos que después se revirtió? Se lee de la base, no de la
-     * relación cargada: el pago pudo revertirse mientras tanto.
+     * relación cargada: el pago pudo revertirse mientras tanto. Solo la lista de adelantos,
+     * que los trae todos recién leídos ({@see scopeConSaldos()}), usa lo cargado.
      */
     public function pagoRevertido(bool $bloquear = false): bool
     {
+        if ($this->sumaLoCargado($bloquear)) {
+            return $this->pago_id !== null && ($this->pago === null || $this->pago->revertido_at !== null);
+        }
+
         return $this->pago_id !== null && ! Pago::whereKey($this->pago_id)
             ->whereNull('revertido_at')
             ->when($bloquear, fn ($q) => $q->lockForUpdate())
             ->exists();
+    }
+
+    /** Quien va a decidir con candado nunca se queda con lo cargado: lee de la base. */
+    private function sumaLoCargado(bool $bloquear): bool
+    {
+        return ! $bloquear && $this->relationLoaded('aplicaciones');
     }
 
     /** ¿De dónde salió el dinero? Solo para mostrarlo. */

@@ -89,4 +89,13 @@ final class Dinero
             return (string) $valor;
         }
     }
+
+    /**
+     * PRESENTACIÓN con su moneda, como manda docs/GUIA_PANTALLAS.md: «$1,200.00», y el
+     * código delante solo si no son dólares («EUR 1,200.00»).
+     */
+    public static function conMoneda(int|string|null $valor, string $moneda): string
+    {
+        return ($moneda === 'USD' ? '$' : $moneda.' ').self::mostrar($valor);
+    }
 }

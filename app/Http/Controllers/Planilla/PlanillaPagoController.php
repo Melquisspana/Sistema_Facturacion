@@ -12,16 +12,19 @@ use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\Planilla\PlanillaObligacionTercero;
 use App\Models\User;
 use App\Services\Gastos\Dinero;
+use App\Services\Planilla\ControlAdelantos;
 use App\Services\Planilla\EstadoPlanilla;
 use App\Services\Planilla\PagarPlanilla;
 use App\Services\Planilla\RegistrarAnticipo;
+use App\Services\Planilla\SueldoHabitual;
+use App\Support\HoraNegocio;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Pagos de planilla —individuales, por lote y parciales— y anticipos.
+ * Pagos de planilla —individuales, por lote y parciales— y adelantos.
  *
  * Todo se apoya en Gastos: los pagos son pagos normales contra las obligaciones que la
  * planilla creó. Acá no vive ni un importe propio.
@@ -119,36 +122,63 @@ class PlanillaPagoController extends Controller
         return back()->with('planilla.aviso', 'Pago revertido. El saldo volvió a quedar pendiente y el historial conserva que existió.');
     }
 
-    // ── Anticipos ─────────────────────────────────────────────────────────
+    // ── Adelantos ─────────────────────────────────────────────────────────
 
-    public function anticipos(Request $request, RegistrarAnticipo $anticipos)
+    /**
+     * Cuánto deben, quién y en qué planilla se descontó cada adelanto. Quien puede anotarlos
+     * recibe además lo que necesita el formulario: lo que cada persona ya debe y lo que gana
+     * por quincena, para avisarle antes de guardar.
+     */
+    public function anticipos(Request $request, RegistrarAnticipo $anticipos, ControlAdelantos $control, SueldoHabitual $sueldos)
     {
+        // Todo lo de esta pantalla son importes, también lo que gana cada quien.
         abort_unless($request->user()->can('planilla.salarios'), 403);
 
-        $empleados = PlanillaEmpleado::where('activo', true)->orderBy('nombre')->get();
+        $personas = $control->porPersona();
+        [$deben, $noDeben] = $personas->partition(fn (array $persona) => $persona['debe'] !== []);
+        $datos = [
+            'deben' => $deben,
+            'noDeben' => $noDeben,
+            'total' => $control->debe($personas->flatMap(fn (array $persona) => $persona['adelantos'])),
+            'conGastos' => ModuloSistema::Gastos->activo(),
+        ];
 
-        return view('planilla.anticipos', [
-            'empleados' => $empleados,
-            'anticipos' => PlanillaAnticipo::with('empleado', 'pago')->orderByDesc('fecha')->orderByDesc('id')->get(),
-            // Va al navegador dentro de la página: solo lo que muestra la lista, no la
-            // nota, la huella ni quién registró o pagó.
-            'candidatosPorEmpleado' => $empleados->mapWithKeys(fn (PlanillaEmpleado $e) => [
-                $e->id => $anticipos->pagosCandidatos($request->user(), $e)->map(fn (Pago $p) => [
-                    'id' => $p->id, 'fecha' => $p->fecha->toDateString(), 'moneda' => $p->moneda, 'importe' => $p->importe,
+        if ($request->user()->can('planilla.gestionar')) {
+            $empleados = PlanillaEmpleado::where('activo', true)->orderBy('nombre')->get();
+            $moneda = config('gastos.monedas')[0];
+            $debe = $personas->mapWithKeys(fn (array $persona) => [$persona['empleado']->id => $persona['debe'][$moneda] ?? 0]);
+            $gana = $sueldos->vigentesEn($empleados, HoraNegocio::fechaHoy());
+
+            $datos += [
+                'empleados' => $empleados,
+                'moneda' => $moneda,
+                'cuentaPorEmpleado' => $empleados->mapWithKeys(fn (PlanillaEmpleado $e) => [
+                    $e->id => ['debe' => $debe[$e->id] ?? 0, 'gana' => $gana[$e->id] ?? null],
                 ]),
-            ]),
-            'clave' => (string) Str::uuid(),
-        ]);
+                // Va al navegador dentro de la página: solo lo que muestra la lista, no la
+                // nota, la huella ni quién registró o pagó. Con Gastos apagado no se ofrece.
+                'candidatosPorEmpleado' => $datos['conGastos'] ? $empleados->mapWithKeys(fn (PlanillaEmpleado $e) => [
+                    $e->id => $anticipos->pagosCandidatos($request->user(), $e)->map(fn (Pago $p) => [
+                        'id' => $p->id, 'fecha' => $p->fecha->toDateString(), 'moneda' => $p->moneda, 'importe' => $p->importe,
+                    ]),
+                ]) : [],
+                'clave' => (string) Str::uuid(),
+            ];
+        }
+
+        return view('planilla.anticipos', $datos);
     }
 
-    public function guardarAnticipo(Request $request, PlanillaEmpleado $empleado, RegistrarAnticipo $anticipos)
+    public function guardarAnticipo(Request $request, PlanillaEmpleado $empleado, RegistrarAnticipo $anticipos, ControlAdelantos $control)
     {
         $anticipo = $anticipos->registrar($request->user(), $empleado, $request->all());
+        $debe = $control->debe(PlanillaAnticipo::conSaldos()->where('planilla_empleado_id', $empleado->id)->get());
 
         return redirect()
             ->route('planilla.anticipos')
-            ->with('planilla.aviso', 'Anticipo de '.$anticipo->moneda.' '.$anticipo->importe.' registrado para '
-                .$empleado->nombre.'. Quedan '.Dinero::mostrar($anticipo->pendiente()).' por recuperar.')
+            ->with('planilla.aviso', 'Adelanto de '.Dinero::conMoneda($anticipo->importe, $anticipo->moneda)
+                .' registrado para '.$empleado->nombre.'. Ahora debe '
+                .Dinero::conMoneda($debe[$anticipo->moneda] ?? 0, $anticipo->moneda).'.')
             ->with('planilla.aviso_enlace', [
                 'texto' => 'Imprimir el comprobante',
                 'url' => route('planilla.anticipos.comprobante', $anticipo),

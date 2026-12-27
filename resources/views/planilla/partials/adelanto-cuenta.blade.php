@@ -1,0 +1,60 @@
+{{-- La cuenta de UN adelanto, en orden: lo entregado, lo que ya se descontó y lo que queda.
+     Recibe `$a` (con conSaldos()) y `$empleado`. --}}
+@php
+    use App\Services\Gastos\Dinero;
+
+    $queda = $a->pendiente();
+    $revertido = $a->pagoRevertido();
+    $conGastos = \App\Enums\ModuloSistema::Gastos->activo();
+    $descuentos = $a->conceptos->sortBy(fn ($c) => $c->detalle->planilla->desde);
+    // «Primera quincena de enero de 2027»: acá se ven planillas de varios años juntas.
+    $nombre = fn ($p) => $p->nombreEnPalabras().($p->esIndividual() || $p->esAguinaldoOQuincena25() ? '' : ' de '.$p->hasta->year);
+@endphp
+<li class="space-y-1 px-4 py-3 text-sm text-gray-600">
+    <p class="flex justify-between gap-3 font-medium text-gray-900">
+        <span>Se le dio el {{ $a->fecha->format('d/m/Y') }}</span>
+        <span class="whitespace-nowrap tabular-nums">{{ Dinero::conMoneda($a->importe, $a->moneda) }}</span>
+    </p>
+
+    @foreach ($descuentos as $descuento)
+        @php
+            $planilla = $descuento->detalle->planilla;
+            $cuanto = Dinero::conMoneda($descuento->importe, $a->moneda);
+        @endphp
+        @if ($planilla->confirmada())
+            <p class="flex justify-between gap-3">
+                <span>Se descontó: <a href="{{ route('planilla.show', $planilla) }}" class="text-indigo-600 underline">{{ $nombre($planilla) }}</a></span>
+                <span class="whitespace-nowrap tabular-nums">− {{ $cuanto }}</span>
+            </p>
+        @elseif ($planilla->borrador())
+            <p class="text-amber-800">En borrador: <a href="{{ route('planilla.show', $planilla) }}" class="underline">{{ $nombre($planilla) }}</a>, {{ $cuanto }}. Todavía no baja la deuda.</p>
+        @else
+            <p>Se anuló: <a href="{{ route('planilla.show', $planilla) }}" class="underline">{{ $nombre($planilla) }}</a>. Los {{ $cuanto }} volvieron a la deuda.</p>
+        @endif
+    @endforeach
+
+    @if ($revertido)
+        {{-- Sin esto, «queda $0.00» se leería como descontado. --}}
+        <p class="text-amber-800">Pago revertido: no hay nada que descontar.</p>
+    @else
+        <p class="flex justify-between gap-3 border-t border-gray-100 pt-1 font-semibold {{ $queda > 0 ? 'text-amber-800' : 'text-emerald-700' }}">
+            <span>{{ $queda > 0 ? 'Queda por descontar' : 'Ya se descontó todo' }}</span>
+            <span class="whitespace-nowrap tabular-nums">{{ Dinero::conMoneda($queda, $a->moneda) }}</span>
+        </p>
+    @endif
+
+    <p class="text-xs text-gray-500">
+        @if ($conGastos)
+            {{ $a->origen() }}{{ $a->pago_id === null ? ' · Sin pago enlazado' : '' }} ·
+        @elseif (filled($a->referencia))
+            {{ $a->referencia }} ·
+        @endif
+        @if (filled($a->descripcion)) {{ $a->descripcion }} · @endif
+        Lo anotó {{ $a->registrador?->name ?? '—' }} el {{ $a->created_at->format('d/m/Y') }}
+    </p>
+
+    {{-- Revertido el pago, ese dinero no se entregó: no hay papel que firmar. --}}
+    @unless ($revertido)
+        <a href="{{ route('planilla.anticipos.comprobante', $a) }}" class="inline-flex min-h-11 items-center font-medium text-indigo-600 underline">Comprobante<span class="sr-only"> del adelanto de {{ $empleado->nombre }} del {{ $a->fecha->format('d/m/Y') }}</span></a>
+    @endunless
+</li>

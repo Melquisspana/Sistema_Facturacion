@@ -380,7 +380,7 @@ class QuincenaSimplificadaTest extends TestCase
         // La lista: el revertido dice que no queda nada y por qué.
         $this->actingAs($u)->get(route('planilla.anticipos'))
             ->assertOk()
-            ->assertSeeInOrder(['USD 30.00', '0.00', '30.00', 'Pago revertido', 'USD 40.00', '0.00', '0.00']);
+            ->assertSeeInOrder(['Te deben', '$30.00', '$30.00', 'Queda por descontar', '$30.00', '$40.00', 'Pago revertido: no hay nada que descontar']);
     }
 
     public function test_entregar_un_adelanto_registra_el_dinero_una_sola_vez(): void

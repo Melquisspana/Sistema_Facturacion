@@ -8,6 +8,7 @@ use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\User;
 use App\Services\Gastos\AccesoGastos;
 use App\Services\Gastos\Dinero;
+use App\Support\HoraNegocio;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -49,15 +50,17 @@ final class RegistrarAnticipo
         // compara como número. `bail` deja un solo aviso cuando el importe está mal escrito.
         $datos = Validator::make($datos, [
             'clave' => ['nullable', 'uuid'],
-            'fecha' => ['required', 'date_format:Y-m-d'],
+            // El adelanto se anota cuando ya se entregó: hasta hoy, en la zona del negocio.
+            'fecha' => ['bail', 'required', 'date_format:Y-m-d', 'before_or_equal:'.HoraNegocio::fechaHoy()],
             'importe' => ['bail', 'required', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D', 'gt:0'],
             'moneda' => ['required', Rule::in(config('gastos.monedas'))],
             'pago_id' => ['nullable', 'integer', Rule::exists('gastos_pagos', 'id')],
             'referencia' => ['nullable', 'string', 'max:180'],
             'descripcion' => ['nullable', 'string', 'max:250'],
         ], [
-            'importe.regex' => 'Escribí el anticipo con hasta dos decimales, sin comas.',
-            'importe.gt' => 'El anticipo tiene que ser mayor que cero.',
+            'fecha.before_or_equal' => 'La fecha no puede ser futura: anotá el adelanto el día que lo entregás.',
+            'importe.regex' => 'Escribí el adelanto con hasta dos decimales, sin comas.',
+            'importe.gt' => 'El adelanto tiene que ser mayor que cero.',
         ])->validate();
 
         $clave = $datos['clave'] ?? (string) Str::uuid();
