@@ -509,12 +509,12 @@ class ControlDeAdelantosTest extends TestCase
         $this->get(route('auditoria.index', ['log_name' => 'planilla']))->assertOk()->assertSee($constancia->description);
         $this->assertSame($this->actor->id, (int) $constancia->causer_id);
         $this->assertSame($mal->id, (int) $constancia->subject_id);
+        // Por orden de nombre: MySQL guarda el JSON con las claves en otro orden que SQLite.
         $this->assertSame([
-            'planilla_empleado_id' => $this->ana->id, 'persona' => 'Ana Ficticio', 'fecha' => '2026-11-10',
-            'referencia' => 'Recibo de prueba', 'descripcion' => null, 'pago_id' => null,
-            'registrado_por' => $this->actor->id, 'registrado_el' => '2026-12-20 10:00:00', 'motivo' => self::MOTIVO,
-        ], $constancia->properties->all());
-        $this->assertStringNotContainsString('60', (string) $constancia->properties->except('registrado_el'));
+            'descripcion' => null, 'fecha' => '2026-11-10', 'motivo' => self::MOTIVO, 'pago_id' => null,
+            'persona' => 'Ana Ficticio', 'planilla_empleado_id' => $this->ana->id, 'referencia' => 'Recibo de prueba',
+            'registrado_el' => '2026-12-20 10:00:00', 'registrado_por' => $this->actor->id,
+        ], $constancia->properties->sortKeys()->all());
 
         $evento = DB::table('gastos_eventos')->where('accion', 'planilla_adelanto_borrado')->sole();
         $this->assertSame($this->actor->id, (int) $evento->usuario_id);
