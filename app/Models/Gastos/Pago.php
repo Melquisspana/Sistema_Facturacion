@@ -24,6 +24,7 @@ class Pago extends Model
         return ['importe' => 'decimal:2', 'fecha' => 'date', 'revertido_at' => 'datetime'];
     }
 
+    /** @return BelongsTo<User, $this> */
     public function pagador(): BelongsTo
     {
         return $this->belongsTo(User::class, 'pagado_por');

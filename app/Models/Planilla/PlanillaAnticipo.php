@@ -5,6 +5,7 @@ namespace App\Models\Planilla;
 use App\Models\Gastos\Pago;
 use App\Models\User;
 use App\Services\Gastos\Dinero;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -35,11 +36,13 @@ class PlanillaAnticipo extends Model
         return ['fecha' => 'date', 'importe' => 'decimal:2'];
     }
 
+    /** @return BelongsTo<PlanillaEmpleado, $this> */
     public function empleado(): BelongsTo
     {
         return $this->belongsTo(PlanillaEmpleado::class, 'planilla_empleado_id');
     }
 
+    /** @return BelongsTo<Pago, $this> */
     public function pago(): BelongsTo
     {
         return $this->belongsTo(Pago::class, 'pago_id');
@@ -50,12 +53,17 @@ class PlanillaAnticipo extends Model
         return $this->belongsTo(User::class, 'registrado_por');
     }
 
+    /** @return HasMany<PlanillaConcepto, $this> */
     public function conceptos(): HasMany
     {
         return $this->hasMany(PlanillaConcepto::class, 'planilla_anticipo_id');
     }
 
-    /** Lo que ya descontaron de él las planillas confirmadas. */
+    /**
+     * Lo que ya descontaron de él las planillas confirmadas.
+     *
+     * @return HasMany<PlanillaAnticipoAplicacion, $this>
+     */
     public function aplicaciones(): HasMany
     {
         return $this->hasMany(PlanillaAnticipoAplicacion::class, 'planilla_anticipo_id');
@@ -69,7 +77,7 @@ class PlanillaAnticipo extends Model
      */
     public function scopeConSaldos(Builder $query): void
     {
-        $query->with('aplicaciones', 'pago', 'empleado', 'registrador', 'conceptos.detalle.planilla.individual');
+        $query->with('aplicaciones', 'pago', 'registrador', 'conceptos.detalle.planilla.individual');
     }
 
     /**
@@ -132,7 +140,7 @@ class PlanillaAnticipo extends Model
     public function origen(): string
     {
         if ($this->pago_id !== null) {
-            return 'Pago #'.$this->pago_id.' del '.$this->pago?->fecha?->format('d/m/Y');
+            return 'Pago #'.$this->pago_id.($this->pago === null ? '' : ' del '.CarbonImmutable::parse($this->pago->fecha)->format('d/m/Y'));
         }
 
         return filled($this->referencia) ? 'Fuera del sistema · '.$this->referencia : 'Fuera del sistema';

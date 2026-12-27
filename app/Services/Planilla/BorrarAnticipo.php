@@ -5,6 +5,7 @@ namespace App\Services\Planilla;
 use App\Models\Planilla\PlanillaAnticipo;
 use App\Models\Planilla\PlanillaConcepto;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -71,7 +72,7 @@ final class BorrarAnticipo
             $borrado = [
                 'planilla_empleado_id' => $anticipo->planilla_empleado_id,
                 'persona' => $anticipo->empleado->nombre,
-                'fecha' => $anticipo->fecha->toDateString(),
+                'fecha' => CarbonImmutable::parse($anticipo->fecha)->toDateString(),
                 'referencia' => $anticipo->referencia,
                 'descripcion' => $anticipo->descripcion,
                 'pago_id' => $anticipo->pago_id,

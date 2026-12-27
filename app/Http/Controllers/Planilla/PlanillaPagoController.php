@@ -178,7 +178,7 @@ class PlanillaPagoController extends Controller
         $borrar->borrar($request->user(), $anticipo, $request->all());
 
         return redirect()->route('planilla.anticipos')->with('planilla.aviso', 'Adelanto de '
-            .Dinero::conMoneda($anticipo->importe, $anticipo->moneda).' de '.$anticipo->empleado->nombre.' borrado.');
+            .Dinero::conMoneda((string) $anticipo->importe, $anticipo->moneda).' de '.$anticipo->empleado->nombre.' borrado.');
     }
 
     public function guardarAnticipo(Request $request, PlanillaEmpleado $empleado, RegistrarAnticipo $anticipos, ControlAdelantos $control)
@@ -188,7 +188,7 @@ class PlanillaPagoController extends Controller
 
         return redirect()
             ->route('planilla.anticipos')
-            ->with('planilla.aviso', 'Adelanto de '.Dinero::conMoneda($anticipo->importe, $anticipo->moneda)
+            ->with('planilla.aviso', 'Adelanto de '.Dinero::conMoneda((string) $anticipo->importe, $anticipo->moneda)
                 .' registrado para '.$empleado->nombre.'. Ahora debe '
                 .Dinero::conMoneda($debe[$anticipo->moneda] ?? 0, $anticipo->moneda).'.')
             ->with('planilla.aviso_enlace', [

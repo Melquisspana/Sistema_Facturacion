@@ -1,6 +1,6 @@
 {{-- La confirmación de borrar un adelanto mal anotado: de quién es, de cuánto y por qué. Si el
-     servidor rechaza el motivo, vuelve abierta y con lo escrito. Recibe `$a`, y las clases de la
-     pantalla (`$campo`, `$etiqueta`, `$secundario`). --}}
+     servidor rechaza el motivo, vuelve abierta y con lo escrito. Recibe `$a`, `$empleado` y las
+     clases de la pantalla (`$campo`, `$etiqueta`, `$secundario`). --}}
 @php
     $esEste = $escrito('borrar_adelanto') === (string) $a->id;
 @endphp
@@ -10,7 +10,7 @@
           x-data="{ enviando: false }" @submit="enviando ? $event.preventDefault() : enviando = true" @pageshow.window="enviando = false">
         @csrf @method('DELETE')
         <input type="hidden" name="borrar_adelanto" value="{{ $a->id }}">
-        <h2 id="borrar-titulo-{{ $a->id }}" class="text-lg font-semibold text-gray-800">¿Borrar el adelanto de {{ \App\Services\Gastos\Dinero::conMoneda($a->importe, $a->moneda) }} de {{ $a->empleado->nombre }}?</h2>
+        <h2 id="borrar-titulo-{{ $a->id }}" class="text-lg font-semibold text-gray-800">¿Borrar el adelanto de {{ \App\Services\Gastos\Dinero::conMoneda($a->importe, $a->moneda) }} de {{ $empleado->nombre }}?</h2>
         <p class="mt-2 text-sm text-gray-600">
             Es el que se le dio el {{ $a->fecha->format('d/m/Y') }}. Borralo solo si se anotó mal: deja de deberlo y no se puede deshacer.
             Si ya firmó el comprobante, ese papel deja de valer.

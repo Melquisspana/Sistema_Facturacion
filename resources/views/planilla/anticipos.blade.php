@@ -99,8 +99,10 @@
     </div>
 
     @if ($puedeDar)
-        @foreach ($deben->concat($noDeben)->flatMap(fn ($persona) => $persona['adelantos'])->filter(fn ($a) => $impedimentos[$a->id] === null) as $a)
-            @include('planilla.partials.borrar-adelanto')
+        @foreach ($deben->concat($noDeben) as $persona)
+            @foreach ($persona['adelantos']->filter(fn ($a) => $impedimentos[$a->id] === null) as $a)
+                @include('planilla.partials.borrar-adelanto', ['empleado' => $persona['empleado']])
+            @endforeach
         @endforeach
     @endif
 </x-app-layout>

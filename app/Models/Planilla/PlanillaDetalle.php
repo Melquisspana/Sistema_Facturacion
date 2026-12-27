@@ -34,6 +34,7 @@ class PlanillaDetalle extends Model
         ];
     }
 
+    /** @return BelongsTo<Planilla, $this> */
     public function planilla(): BelongsTo
     {
         return $this->belongsTo(Planilla::class, 'planilla_id');

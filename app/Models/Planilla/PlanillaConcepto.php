@@ -65,6 +65,7 @@ class PlanillaConcepto extends Model
             && (string) $this->importe !== (string) $this->importe_calculado;
     }
 
+    /** @return BelongsTo<PlanillaDetalle, $this> */
     public function detalle(): BelongsTo
     {
         return $this->belongsTo(PlanillaDetalle::class, 'planilla_detalle_id');

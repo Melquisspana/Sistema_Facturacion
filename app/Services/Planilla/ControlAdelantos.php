@@ -4,6 +4,7 @@ namespace App\Services\Planilla;
 
 use App\Models\Planilla\PlanillaAnticipo;
 use App\Models\Planilla\PlanillaEmpleado;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -19,18 +20,19 @@ final class ControlAdelantos
     /**
      * Todas las personas con algún adelanto anotado, por nombre; también quien ya no trabaja.
      *
-     * @return Collection<int, array{empleado: PlanillaEmpleado, adelantos: Collection<int, PlanillaAnticipo>, debe: array<string, int>}>
+     * @return Collection<int, array{empleado: PlanillaEmpleado, adelantos: EloquentCollection<int, PlanillaAnticipo>, debe: array<string, int>}>
      */
     public function porPersona(): Collection
     {
-        return PlanillaAnticipo::conSaldos()->orderByDesc('fecha')->orderByDesc('id')->get()
-            ->groupBy('planilla_empleado_id')
-            ->map(fn (Collection $suyos) => [
-                'empleado' => $suyos->first()->empleado,
-                'adelantos' => $suyos,
-                'debe' => $this->debe($suyos),
+        $adelantos = PlanillaAnticipo::conSaldos()->orderByDesc('fecha')->orderByDesc('id')->get()->groupBy('planilla_empleado_id')->all();
+
+        return PlanillaEmpleado::whereKey(array_keys($adelantos))->get()
+            ->sortBy(fn (PlanillaEmpleado $empleado) => Str::lower(Str::ascii($empleado->nombre)))
+            ->map(fn (PlanillaEmpleado $empleado) => [
+                'empleado' => $empleado,
+                'adelantos' => $adelantos[$empleado->id],
+                'debe' => $this->debe($adelantos[$empleado->id]),
             ])
-            ->sortBy(fn (array $persona) => Str::lower(Str::ascii($persona['empleado']->nombre)))
             ->values();
     }
 
