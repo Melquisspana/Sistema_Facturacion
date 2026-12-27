@@ -8,7 +8,9 @@ use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\User;
 use App\Services\Gastos\AccesoGastos;
 use App\Services\Gastos\Dinero;
+use App\Support\HoraNegocio;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -49,15 +51,17 @@ final class RegistrarAnticipo
         // compara como número. `bail` deja un solo aviso cuando el importe está mal escrito.
         $datos = Validator::make($datos, [
             'clave' => ['nullable', 'uuid'],
-            'fecha' => ['required', 'date_format:Y-m-d'],
+            // El adelanto se anota cuando ya se entregó: hasta hoy, en la zona del negocio.
+            'fecha' => ['bail', 'required', 'date_format:Y-m-d', 'before_or_equal:'.HoraNegocio::fechaHoy()],
             'importe' => ['bail', 'required', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D', 'gt:0'],
             'moneda' => ['required', Rule::in(config('gastos.monedas'))],
             'pago_id' => ['nullable', 'integer', Rule::exists('gastos_pagos', 'id')],
             'referencia' => ['nullable', 'string', 'max:180'],
             'descripcion' => ['nullable', 'string', 'max:250'],
         ], [
-            'importe.regex' => 'Escribí el anticipo con hasta dos decimales, sin comas.',
-            'importe.gt' => 'El anticipo tiene que ser mayor que cero.',
+            'fecha.before_or_equal' => 'La fecha no puede ser futura: anotá el adelanto el día que lo entregás.',
+            'importe.regex' => 'Escribí el adelanto con hasta dos decimales, sin comas.',
+            'importe.gt' => 'El adelanto tiene que ser mayor que cero.',
         ])->validate();
 
         $clave = $datos['clave'] ?? (string) Str::uuid();
@@ -71,14 +75,14 @@ final class RegistrarAnticipo
             'descripcion' => $datos['descripcion'] ?? null,
         ];
 
-        return DB::transaction(function () use ($usuario, $empleado, $datos, $clave, $fila) {
+        $registrar = fn () => DB::transaction(function () use ($usuario, $empleado, $datos, $clave, $fila) {
             if ($existente = PlanillaAnticipo::where('clave', $clave)->first()) {
                 // La misma clave con los mismos datos es un doble clic. Con otros, es una página ya
                 // usada (una pestaña duplicada, «atrás» en algunos navegadores): darlo por
                 // registrado perdería este anticipo.
                 if ($existente->fill($fila)->isDirty()) {
                     throw ValidationException::withMessages([
-                        'clave' => 'Ese formulario ya se había usado para otro anticipo: no se registró nada nuevo. Volvé a escribirlo acá.',
+                        'clave' => 'Ese formulario ya se había usado para otro adelanto: no se registró nada nuevo. Revisalo y guardalo otra vez.',
                     ]);
                 }
 
@@ -109,13 +113,13 @@ final class RegistrarAnticipo
                 // un gasto que quien registra el anticipo no tiene por qué ver.
                 if (! $this->esPagoDe($pago, $empleado)) {
                     throw ValidationException::withMessages([
-                        'pago_id' => 'Ese pago no se le hizo a '.$empleado->nombre.': no puede ser su anticipo.',
+                        'pago_id' => 'Ese pago no se le hizo a '.$empleado->nombre.': no puede ser su adelanto.',
                     ]);
                 }
 
                 if ($this->pagosDePlanilla()->where('a.pago_id', $pago->id)->exists()) {
                     throw ValidationException::withMessages([
-                        'pago_id' => 'Ese pago es de una planilla, lo que se le pagó por su trabajo: no puede ser un anticipo.',
+                        'pago_id' => 'Ese pago es de una planilla, lo que se le pagó por su trabajo: no puede ser un adelanto.',
                     ]);
                 }
 
@@ -123,19 +127,28 @@ final class RegistrarAnticipo
                 // escribirlo se le descontaría del sueldo.
                 if (Dinero::centavos($datos['importe']) > Dinero::centavos((string) $pago->importe)) {
                     throw ValidationException::withMessages([
-                        'importe' => 'El anticipo no puede ser mayor que el pago con el que se entregó ('.$pago->moneda.' '.$pago->importe.').',
+                        'importe' => 'El adelanto no puede ser mayor que el pago con el que se entregó ('.$pago->moneda.' '.$pago->importe.').',
                     ]);
                 }
 
                 if (PlanillaAnticipo::where('pago_id', $pago->id)->exists()) {
                     throw ValidationException::withMessages([
-                        'pago_id' => 'Ese pago ya está registrado como anticipo. Un mismo pago no puede recuperarse dos veces.',
+                        'pago_id' => 'Ese pago ya está anotado como adelanto. Un mismo pago no se descuenta dos veces.',
                     ]);
                 }
             }
 
             return PlanillaAnticipo::create($fila + ['clave' => $clave, 'registrado_por' => $usuario->id]);
         });
+
+        try {
+            return $registrar();
+        } catch (UniqueConstraintViolationException) {
+            // Dos envíos a la vez del mismo formulario (o dos que enlazan el mismo pago): ninguno
+            // vio al otro y el índice único frenó a este. El otro ya quedó guardado, así que al
+            // mirar de nuevo se responde lo mismo que a un doble clic.
+            return $registrar();
+        }
     }
 
     /**

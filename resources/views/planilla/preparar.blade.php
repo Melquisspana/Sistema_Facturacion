@@ -105,7 +105,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h1 class="text-xl font-semibold leading-tight text-gray-800">
-                    {{ $planilla->esIndividual() ? $planilla->nombreDelPago() : Planilla::TIPOS_PERIODO[$planilla->tipo_periodo].' · '.$planilla->periodo }}
+                    {{ $planilla->nombreEnPalabras() }}
                 </h1>
                 <p class="text-sm text-gray-500">
                     {{ $planilla->periodoEnPalabras() }}
@@ -151,8 +151,11 @@
             {{-- Generar es la única salida: guarda lo escrito y lleva a la confirmación, con las
                  personas y el total que calcula el servidor. Ese total es el que se confirma: la
                  suma de esta pantalla no recalcula ISSS, AFP ni renta. En el aguinaldo hay otra,
-                 «Guardar sin generar», que guarda y vuelve a la ficha para imprimirlo. --}}
+                 «Guardar sin generar», que guarda y vuelve a la ficha para imprimirlo.
+                 Al enviar con la tecla del teclado no se sale del campo, y los montos se
+                 ordenan al salir: por eso el blur. --}}
             <form method="POST" action="{{ route('planilla.guardar', $planilla) }}"
+                  @submit="document.activeElement.blur()"
                   x-data="{
                       lineas: @js($lineasIniciales),
                       disponibles: @js($disponiblesJs),
@@ -171,7 +174,13 @@
                           const k = this.abiertos.indexOf(i);
                           if (k === -1) { this.abiertos.push(i); } else { this.abiertos.splice(k, 1); }
                       },
-                      n(v) { const x = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(x) ? 0 : x; },
+                      // La coma separa los miles («1,250.00», «1,250») o los decimales («12,50»).
+                      n(v) {
+                          let s = String(v ?? '').trim();
+                          if (s.includes('.') || /^[1-9]\d{0,2}(,\d{3})+$/.test(s)) { s = s.replaceAll(',', ''); }
+                          const x = parseFloat(s.replace(',', '.'));
+                          return isNaN(x) ? 0 : x;
+                      },
                       m(v) { return v.toFixed(2); },
                       fmt(v) { const s = String(v ?? '').trim(); return s === '' ? '' : this.n(s).toFixed(2); },
                       otrosIngresos(l) { return l.conceptos.filter(x => x.tipo === 'ingreso').reduce((s, x) => s + this.n(x.importe), 0); },
@@ -223,6 +232,18 @@
                       },
                       saldoAnticipo(l, x) { const a = this.anticipoDe(l, x); return a ? this.n(a.pendiente) : 0; },
                       quedaAnticipo(l, x) { return this.saldoAnticipo(l, x) - this.n(x.importe); },
+                      // Los renglones donde ese adelanto ya está puesto. Sin ninguno, lleva su botón.
+                      puestos(l, a) {
+                          return l.conceptos.filter(x => x.destino === 'anticipo' && String(x.planilla_anticipo_id) === String(a.id));
+                      },
+                      // El mismo renglón que se arma a mano en el detalle, por el saldo exacto.
+                      // Al quitar un renglón lo de abajo sube, y el botón de otro adelanto queda
+                      // justo debajo del dedo: el segundo toque de un doble toque no cuenta.
+                      quitado: 0,
+                      descontarTodo(l, a) {
+                          if (this.puestos(l, a).length || Date.now() - this.quitado < 600) return;
+                          l.conceptos.push({ tipo: 'descuento', concepto: 'Adelanto', importe: a.pendiente, destino: 'anticipo', tercero: '', referencia: '', planilla_anticipo_id: a.id });
+                      },
 
                       // ── Período particular: solo se CUENTAN los días, no se reparte
                       //    el importe. Contar ayuda a decidir; repartir sería decidir
@@ -267,7 +288,7 @@
                               || (l.observaciones || '') !== '';
                       },
                       addConcepto(i, tipo) { this.lineas[i].conceptos.push({ tipo: tipo, concepto: '', importe: '', destino: '', tercero: '', referencia: '', planilla_anticipo_id: '' }); },
-                      delConcepto(i, j) { this.lineas[i].conceptos.splice(j, 1); }
+                      delConcepto(i, j) { this.lineas[i].conceptos.splice(j, 1); this.quitado = Date.now(); }
                   }">
                 @csrf
                 @method('PUT')
@@ -310,7 +331,7 @@
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('bolsa', 'terceros'))"></dd>
                         </div>
                         <div class="flex items-baseline justify-between gap-4 pl-4 text-xs text-gray-500">
-                            <dt>Anticipos ya pagados</dt>
+                            <dt>Adelantos ya pagados</dt>
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('bolsa', 'anticipos'))"></dd>
                         </div>
                         <div class="flex items-baseline justify-between gap-4 pl-4 text-xs text-gray-500">
@@ -390,13 +411,49 @@
                                     <span x-show="l.periodo_desde || l.periodo_hasta" x-cloak
                                           class="rounded-full border border-amber-300 px-2 py-0.5 text-[0.65rem] font-medium text-amber-800"
                                           x-text="etiquetaPeriodo(l)"></span>
-                                    <span x-show="bolsa(l, 'anticipos') > 0" x-cloak
-                                          class="rounded-full border border-violet-300 px-2 py-0.5 text-[0.65rem] font-medium text-violet-800">anticipo</span>
+                                    {{-- Mientras el renglón esté, aunque el monto esté vacío: si no, el campo de abajo salta al escribir. --}}
+                                    <span x-show="l.conceptos.some(x => x.destino === 'anticipo')" x-cloak
+                                          class="rounded-full border border-violet-300 px-2 py-0.5 text-[0.65rem] font-medium text-violet-800">adelanto</span>
                                     <span x-show="bolsa(l, 'terceros') > 0" x-cloak
                                           class="rounded-full border border-sky-300 px-2 py-0.5 text-[0.65rem] font-medium text-sky-800">a un tercero</span>
                                     <span x-show="bolsa(l, 'pendientes') > 0" x-cloak
                                           class="rounded-full border border-red-300 px-2 py-0.5 text-[0.65rem] font-medium text-red-800">sin clasificar</span>
                                 </div>
+
+                                {{-- ── Sus adelantos ── Con un toque se descuenta todo; ahí mismo se pone
+                                     menos o se quita. Si no lo toca, no se descuenta (Melqui, 26/12/2026).
+                                     El campo no lleva name: escribe en el renglón del detalle, que es el
+                                     que se envía. A la Quincena 25 no se le descuenta nada, y en una ya
+                                     generada el saldo ya tiene restado ese descuento. --}}
+                                @if (! $q25 && $planilla->borrador())
+                                    <template x-for="a in (anticipos[l.planilla_empleado_id] || [])" :key="a.id">
+                                        {{-- El botón que se toca desaparece: el foco pasa al grupo, que dice cómo quedó. Al campo no,
+                                             que abriría el teclado del celular. --}}
+                                        <div class="mt-2" x-show="n(a.pendiente) > 0 || puestos(l, a).length" role="group" tabindex="-1"
+                                             @click="if ($event.target.tagName === 'BUTTON') $el.focus({ preventScroll: true })"
+                                             :aria-label="'Adelanto del ' + a.fecha + ' de ' + l.nombre + (puestos(l, a).length ? ': se descuenta' : ': no se descuenta')">
+                                            <p class="text-sm text-gray-700" x-text="'Adelanto del ' + a.fecha + ' · quedan ' + a.pendiente"></p>
+                                            <button type="button" x-show="! puestos(l, a).length" @click="descontarTodo(l, a)" class="{{ $boton }} mt-1 w-full"
+                                                    :aria-label="'Descontar todo: ' + a.pendiente + ' de ' + l.nombre">Descontar todo</button>
+                                            <template x-for="x in puestos(l, a)" :key="l.conceptos.indexOf(x)">
+                                                <div class="mt-1">
+                                                    <label :for="'ade-'+i+'-'+l.conceptos.indexOf(x)" class="block text-xs text-gray-500">Se descuenta</label>
+                                                    <input :id="'ade-'+i+'-'+l.conceptos.indexOf(x)" type="text" inputmode="decimal" placeholder="0.00"
+                                                           x-model="x.importe" @blur="x.importe = fmt(x.importe)"
+                                                           :aria-label="'Se descuenta a ' + l.nombre + ' del adelanto del ' + a.fecha"
+                                                           :aria-describedby="'ade-queda-'+i+'-'+l.conceptos.indexOf(x)" :aria-invalid="quedaAnticipo(l, x) < 0"
+                                                           class="{{ $importe }} min-h-11">
+                                                    <div class="flex items-center justify-between gap-3">
+                                                        <p :id="'ade-queda-'+i+'-'+l.conceptos.indexOf(x)" class="text-xs tabular-nums" :class="quedaAnticipo(l, x) < 0 ? 'text-red-700' : 'text-gray-500'"
+                                                           x-text="quedaAnticipo(l, x) < 0 ? 'Es más de lo que queda.' : 'Después quedan ' + m(quedaAnticipo(l, x))"></p>
+                                                        <button type="button" @click="delConcepto(i, l.conceptos.indexOf(x))" class="inline-flex min-h-11 items-center text-sm font-medium text-indigo-600 underline"
+                                                                :aria-label="'No descontarle a ' + l.nombre + ' el adelanto del ' + a.fecha">No descontar</button>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </template>
+                                @endif
                             </div>
 
                             {{-- ── Pago del período ── --}}
@@ -619,29 +676,30 @@
                                                          porque decidir «cuánto descontar» sin ver el saldo es
                                                          adivinar. --}}
                                                     <div x-show="x.destino === 'anticipo'" x-cloak class="mt-2">
-                                                        <label :for="'ant-'+i+'-'+j" class="block text-xs text-gray-500">¿Cuál anticipo?</label>
+                                                        <label :for="'ant-'+i+'-'+j" class="block text-xs text-gray-500">¿Cuál adelanto?</label>
                                                         <select :id="'ant-'+i+'-'+j" :name="'lineas['+i+'][conceptos]['+j+'][planilla_anticipo_id]'"
                                                                 x-model="x.planilla_anticipo_id" class="{{ $campo }}">
-                                                            <option value="">Elegir anticipo…</option>
+                                                            <option value="">Elegir adelanto…</option>
                                                             <template x-for="a in (anticipos[l.planilla_empleado_id] || [])" :key="a.id">
-                                                                <option :value="a.id" x-text="a.etiqueta"></option>
+                                                                {{-- Las opciones llegan después que el valor: sin `selected`, al reabrir quedaba vacío. --}}
+                                                                <option :value="a.id" :selected="String(a.id) === String(x.planilla_anticipo_id)" x-text="a.etiqueta"></option>
                                                             </template>
                                                         </select>
 
                                                         <dl x-show="x.planilla_anticipo_id !== ''" x-cloak
-                                                            class="mt-2 grid grid-cols-3 gap-px overflow-hidden rounded border border-violet-200 bg-violet-200 text-center">
+                                                            class="mt-2 grid grid-cols-3 gap-px overflow-hidden rounded border border-violet-200 bg-gray-200 text-center">
                                                             <div class="bg-violet-50 px-2 py-1.5">
                                                                 <dt class="text-[0.65rem] uppercase tracking-wide text-violet-700">Saldo pendiente</dt>
-                                                                <dd class="text-sm tabular-nums text-violet-900" x-text="m(saldoAnticipo(l, x))"></dd>
+                                                                <dd class="text-sm tabular-nums text-violet-800" x-text="m(saldoAnticipo(l, x))"></dd>
                                                             </div>
                                                             <div class="bg-violet-50 px-2 py-1.5">
                                                                 <dt class="text-[0.65rem] uppercase tracking-wide text-violet-700">Se descuenta</dt>
-                                                                <dd class="text-sm tabular-nums text-violet-900" x-text="m(n(x.importe))"></dd>
+                                                                <dd class="text-sm tabular-nums text-violet-800" x-text="m(n(x.importe))"></dd>
                                                             </div>
                                                             <div class="bg-violet-50 px-2 py-1.5">
                                                                 <dt class="text-[0.65rem] uppercase tracking-wide text-violet-700">Queda</dt>
                                                                 <dd class="text-sm font-semibold tabular-nums"
-                                                                    :class="quedaAnticipo(l, x) < 0 ? 'text-red-700' : 'text-violet-900'"
+                                                                    :class="quedaAnticipo(l, x) < 0 ? 'text-red-700' : 'text-violet-800'"
                                                                     x-text="m(quedaAnticipo(l, x))"></dd>
                                                             </div>
                                                         </dl>
@@ -653,7 +711,7 @@
 
                                                         <p x-show="(anticipos[l.planilla_empleado_id] || []).length === 0" x-cloak
                                                            class="mt-1 text-xs text-amber-700">
-                                                            Esta persona no tiene anticipos con saldo.
+                                                            Esta persona no tiene adelantos con saldo.
                                                             <a href="{{ route('planilla.anticipos') }}" class="underline">Registrar uno</a>.
                                                         </p>
                                                         <input :id="'ref-'+i+'-'+j" type="text" maxlength="180"

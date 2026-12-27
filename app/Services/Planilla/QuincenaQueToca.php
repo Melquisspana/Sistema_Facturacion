@@ -105,7 +105,7 @@ final class QuincenaQueToca
             'avisar_desde' => $aviso,
             'estado' => $estado,
             'planilla' => $planilla,
-            'con_adelanto' => $this->conAdelanto($quincena),
+            'con_adelanto' => $this->conAdelanto($quincena, $planilla),
             'avisar' => $estado !== 'lista' && $hoy >= $aviso,
             'atrasada' => $estado !== 'lista' && $hoy > $pago,
         ];
@@ -137,12 +137,16 @@ final class QuincenaQueToca
     /**
      * Cuántas personas de la quincena tienen algún adelanto con saldo. La consulta descarta
      * los ya devueltos, que son casi todos; cuánto queda lo dice {@see PlanillaAnticipo::pendiente()}.
+     * El que ya está puesto en la planilla, aunque sea una parte, no queda por descontar.
      *
      * @param  array{desde: string, hasta: string}  $quincena
      */
-    private function conAdelanto(array $quincena): int
+    private function conAdelanto(array $quincena, ?Planilla $planilla): int
     {
         return PlanillaAnticipo::whereIn('planilla_empleado_id', $this->entran($quincena)->select('id'))
+            ->when($planilla, fn ($q) => $q->whereDoesntHave('conceptos', fn ($c) => $c
+                ->where('destino', 'anticipo')
+                ->whereHas('detalle', fn ($d) => $d->where('planilla_id', $planilla->id))))
             ->where('importe', '>', fn ($q) => $q->from('planilla_anticipo_aplicaciones as a')
                 ->selectRaw('coalesce(sum(a.importe), 0)')
                 ->whereColumn('a.planilla_anticipo_id', 'planilla_anticipos.id'))

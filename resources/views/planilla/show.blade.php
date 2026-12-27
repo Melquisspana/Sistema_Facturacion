@@ -78,7 +78,7 @@
                         <div class="flex justify-between gap-4"><dt class="text-gray-700">Total de ingresos</dt><dd class="whitespace-nowrap font-semibold tabular-nums">{{ $d['total_ingresos'] }}</dd></div>
                         <div class="flex justify-between gap-4"><dt class="text-gray-700">− Descuentos</dt><dd class="whitespace-nowrap font-semibold tabular-nums">{{ $d['descuentos'] }}</dd></div>
                         <div class="flex justify-between gap-4 pl-4 text-xs text-gray-500"><dt>Se entregan a terceros</dt><dd class="tabular-nums">{{ $d['a_terceros'] }}</dd></div>
-                        <div class="flex justify-between gap-4 pl-4 text-xs text-gray-500"><dt>Anticipos ya pagados</dt><dd class="tabular-nums">{{ $d['anticipos'] }}</dd></div>
+                        <div class="flex justify-between gap-4 pl-4 text-xs text-gray-500"><dt>Adelantos ya pagados</dt><dd class="tabular-nums">{{ $d['anticipos'] }}</dd></div>
                         <div class="flex justify-between gap-4 pl-4 text-xs text-gray-500"><dt>Otros descuentos</dt><dd class="tabular-nums">{{ $d['otros_descuentos'] }}</dd></div>
                         <div class="flex justify-between gap-4 border-t-2 border-gray-300 pt-2"><dt class="font-semibold">= A pagar a los empleados</dt><dd class="whitespace-nowrap text-lg font-bold tabular-nums text-indigo-900">{{ $d['a_pagar'] }}</dd></div>
                     </dl>
@@ -132,7 +132,7 @@
                                 <dd class="whitespace-nowrap tabular-nums">{{ Dinero::mostrar($desembolsos['a_empleados']) }}</dd>
                             </div>
                             <div class="flex justify-between gap-4">
-                                <dt class="text-gray-700">+ Anticipos entregados antes</dt>
+                                <dt class="text-gray-700">+ Adelantos entregados antes</dt>
                                 <dd class="whitespace-nowrap tabular-nums">{{ Dinero::mostrar($desembolsos['anticipos']) }}</dd>
                             </div>
                             <div class="flex justify-between gap-4">
@@ -154,7 +154,7 @@
                         <div class="rounded border border-gray-100 bg-gray-50 p-3 text-xs leading-relaxed text-gray-600">
                             {{-- A la Quincena 25 no se le descuenta nada, ni anticipos. --}}
                             @unless ($planilla->clase === 'quincena25')
-                                <p>Incluye los anticipos que se descontaron {{ $planilla->esIndividual() ? 'en este pago' : 'en esta quincena' }}.</p>
+                                <p>Incluye los adelantos que se descontaron {{ $planilla->esIndividual() ? 'en este pago' : 'en esta quincena' }}.</p>
                             @endunless
                             @if ($cuadre && $cuadre['cuadra'])
                                 <p class="mt-2 font-medium text-emerald-700">
@@ -328,7 +328,7 @@
                     <section class="rounded-lg border border-red-200 bg-white p-4">
                         <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">Anular {{ $queEs }}</h2>
                         <p class="mt-1 text-xs text-gray-600">
-                            Deja sin efecto lo que se debía y libera los anticipos. No borra nada. Si ya hay pagos,
+                            Deja sin efecto lo que se debía y libera los adelantos. No borra nada. Si ya hay pagos,
                             primero hay que revertirlos.
                         </p>
                         <form method="POST" action="{{ route('planilla.anular', $planilla) }}" class="mt-2 flex flex-wrap items-end gap-2">
@@ -360,7 +360,7 @@
                         @else
                             <p class="mt-1 text-xs text-gray-600">
                                 Deshace todo lo que creó: lo que se le debía a cada persona y a los terceros. Los
-                                anticipos que descontaba vuelven a tener su saldo. Después se puede generar de nuevo.
+                                adelantos que descontaba vuelven a tener su saldo. Después se puede generar de nuevo.
                             </p>
                             <form method="POST" action="{{ route('planilla.destroy', $planilla) }}" class="mt-2"
                                   onsubmit="return confirm(@js('¿Borrar '.($planilla->esIndividual() ? (str_starts_with($planilla->nombreDelPago(), 'Prestación') ? 'la ' : 'el ').lcfirst($planilla->nombreDelPago()) : 'la planilla '.$planilla->periodo).'? Se borra con todo lo que creó y no se puede deshacer.'))">

@@ -305,7 +305,7 @@ class FlujoPlanillaTest extends TestCase
             ]);
             $this->fail('El mismo pago no puede registrarse dos veces como anticipo.');
         } catch (ValidationException $e) {
-            $this->assertStringContainsString('ya está registrado como anticipo', $e->getMessage());
+            $this->assertStringContainsString('ya está anotado como adelanto', $e->getMessage());
         }
     }
 
@@ -318,8 +318,8 @@ class FlujoPlanillaTest extends TestCase
     {
         $u = $this->gestor();
         $ana = $this->empleado($u, 'Ana Muestra');
-        $cero = 'El anticipo tiene que ser mayor que cero.';
-        $formato = 'Escribí el anticipo con hasta dos decimales, sin comas.';
+        $cero = 'El adelanto tiene que ser mayor que cero.';
+        $formato = 'Escribí el adelanto con hasta dos decimales, sin comas.';
 
         foreach ([['0', $cero], ['0.00', $cero], ['abc', $formato], ['1,000.00', $formato], [['60.00'], $formato]] as [$importe, $mensaje]) {
             $this->actingAs($u)->post(route('planilla.anticipos.store', $ana), [

@@ -286,7 +286,7 @@ final class PrepararPlanilla
      */
     public function bloquearPersona(array $datos): ?PlanillaEmpleado
     {
-        $clase = (string) ($datos['clase'] ?? '');
+        $clase = $this->texto($datos, 'clase');
 
         if ($clase === 'aguinaldo') {
             $this->bloquearPersonasDelAguinaldo();
@@ -321,9 +321,9 @@ final class PrepararPlanilla
      */
     private function candidatos(array $datos): array
     {
-        $clase = (string) ($datos['clase'] ?? '');
-        $tipo = (string) ($datos['tipo_periodo'] ?? '');
-        $fecha = (string) ($this->prestaciones->es($clase) ? ($datos['fecha_pago'] ?? '') : ($datos['fecha'] ?? ''));
+        $clase = $this->texto($datos, 'clase');
+        $tipo = $this->texto($datos, 'tipo_periodo');
+        $fecha = $this->texto($datos, $this->prestaciones->es($clase) ? 'fecha_pago' : 'fecha');
 
         if (! array_key_exists($clase, Planilla::CLASES) || ! array_key_exists($tipo, Planilla::TIPOS_PERIODO)
             || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $fecha) !== 1 || ! checkdate((int) substr($fecha, 5, 2), (int) substr($fecha, 8, 2), (int) substr($fecha, 0, 4))) {
@@ -334,6 +334,17 @@ final class PrepararPlanilla
         $planilla = (new Planilla)->forceFill(['clase' => $clase, 'tipo_periodo' => $tipo, 'desde' => $periodo['desde'], 'hasta' => $periodo['hasta']]);
 
         return $this->entranEn(PlanillaEmpleado::query(), $planilla)->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /**
+     * Un dato sin validar, como texto. Una lista en su lugar no es ninguno: la rechaza después
+     * la validación de {@see abrir()}.
+     *
+     * @param  array<string, mixed>  $datos
+     */
+    private function texto(array $datos, string $campo): string
+    {
+        return is_scalar($datos[$campo] ?? null) ? (string) $datos[$campo] : '';
     }
 
     /**
@@ -805,8 +816,8 @@ final class PrepararPlanilla
             // Arts. 1 y 4; Instructivo 01/2026 del MTPS, 4.1).
             if ($q25 && array_filter($conceptos, fn (array $c) => $c['tipo'] === 'descuento' && $conImporte($c)) !== []) {
                 throw ValidationException::withMessages([
-                    'lineas' => 'La Quincena 25 se paga entera: la ley no deja descontarle nada, ni anticipos ni préstamos.'
-                        .' El anticipo se descuenta en la quincena que sigue.',
+                    'lineas' => 'La Quincena 25 se paga entera: la ley no deja descontarle nada, ni adelantos ni préstamos.'
+                        .' El adelanto se descuenta en la quincena que sigue.',
                 ]);
             }
 
@@ -996,7 +1007,7 @@ final class PrepararPlanilla
                 ]);
 
                 foreach (array_values($linea['conceptos'] ?? []) as $orden => $concepto) {
-                    if (trim((string) ($concepto['importe'] ?? '')) === '') {
+                    if ($this->sinImporte($concepto)) {
                         continue;
                     }
 
@@ -1036,6 +1047,20 @@ final class PrepararPlanilla
 
             return $planilla->fresh();
         }, $quienes);
+    }
+
+    /**
+     * ¿Renglón que no se guarda? Sin importe, o un adelanto en 0: es decir «esta vez no». Guardado,
+     * saldría como un descuento que no hubo, apagaría el aviso y no dejaría borrar el adelanto.
+     *
+     * @param  array<string, mixed>  $concepto  ya validado
+     */
+    private function sinImporte(array $concepto): bool
+    {
+        $importe = trim((string) ($concepto['importe'] ?? ''));
+
+        return $importe === ''
+            || ($concepto['tipo'] === 'descuento' && ($concepto['destino'] ?? null) === 'anticipo' && Dinero::centavos($importe) === 0);
     }
 
     /**
@@ -1345,7 +1370,12 @@ final class PrepararPlanilla
             ->whereNotIn('p.clase', PrestacionAnual::CLASES)
             ->whereDate('p.desde', '<=', $planilla->hasta->toDateString())
             ->whereDate('p.hasta', '>=', $planilla->desde->toDateString())
-            ->get(['d.nombre_snapshot', 'p.periodo', 'p.clase']);
+            ->get(['d.nombre_snapshot', 'p.tipo_periodo', 'p.desde', 'p.clase'])
+            // La otra, en palabras como el título: «Segunda quincena de diciembre · Fuera de calendario».
+            ->each(function (object $cruce): void {
+                $cruce->planilla = $this->periodos->para($cruce->tipo_periodo, CarbonImmutable::parse($cruce->desde))['nombre']
+                    .($cruce->clase === 'extraordinaria' ? ' · '.Planilla::CLASES[$cruce->clase] : '');
+            });
     }
 
     /**
@@ -1372,7 +1402,7 @@ final class PrepararPlanilla
 
         foreach ($this->cruces($planilla) as $cruce) {
             if (! $regular || $cruce->clase !== 'regular') {
-                $avisos[] = $cruce->nombre_snapshot.' ya está en la planilla '.$cruce->periodo.' de esas mismas fechas.';
+                $avisos[] = $cruce->nombre_snapshot.' ya está en la planilla «'.$cruce->planilla.'» de esas mismas fechas.';
             }
         }
 
@@ -1451,15 +1481,15 @@ final class PrepararPlanilla
                 continue;
             }
 
-            // Con el descuento ya puesto en la línea no queda nada que avisar.
-            $yaDescuenta = $detalle->conceptos->contains(fn (PlanillaConcepto $c) => $c->destino === 'anticipo' && $c->planilla_anticipo_id !== null);
-            $saldo = $yaDescuenta ? 0 : $this->anticipos->disponibles($empleado)
+            // Del que ya está puesto en la línea no queda nada que avisar; de los demás, sí.
+            $saldo = $this->anticipos->disponibles($empleado)
+                ->whereNotIn('id', $detalle->conceptos->where('destino', 'anticipo')->pluck('planilla_anticipo_id'))
                 ->filter(fn (PlanillaAnticipo $a) => $this->motivoContraAnticipo($a, (int) $empleado->id, $planilla->moneda) === null)
                 ->sum(fn (PlanillaAnticipo $a) => $a->pendiente());
 
             if ($saldo > 0) {
                 // El importe solo lo ve quien ve importes.
-                $pendientes[] = $detalle->nombre_snapshot.': tiene un anticipo por descontar'
+                $pendientes[] = $detalle->nombre_snapshot.': tiene un adelanto por descontar'
                     .($verImportes ? ' de '.$planilla->moneda.' '.Dinero::mostrar($saldo) : '').'.';
             }
         }
@@ -1552,7 +1582,7 @@ final class PrepararPlanilla
             // Una extraordinaria existe para pagar fuera de calendario: eso se avisa. Dos
             // regulares con las mismas fechas son la misma persona cobrando dos veces.
             if ($planilla->clase === 'regular' && $cruce->clase === 'regular') {
-                $reparos[] = $cruce->nombre_snapshot.': ya está en la planilla '.$cruce->periodo.' con fechas que se cruzan con esta.';
+                $reparos[] = $cruce->nombre_snapshot.': ya está en la planilla «'.$cruce->planilla.'» con fechas que se cruzan con esta.';
             }
         }
 
@@ -1678,7 +1708,7 @@ final class PrepararPlanilla
 
                 if (blank($concepto->destino)) {
                     $reparos[] = $detalle->nombre_snapshot.': falta decir qué es el descuento «'
-                        .$concepto->concepto.'»: un anticipo ya pagado, algo que se le entrega a un tercero, u otro.';
+                        .$concepto->concepto.'»: un adelanto ya pagado, algo que se le entrega a un tercero, u otro.';
 
                     continue;
                 }
@@ -1693,7 +1723,7 @@ final class PrepararPlanilla
                     // se puede descontar otra vez la quincena que viene y nada lo impide.
                     if ($concepto->planilla_anticipo_id === null) {
                         $reparos[] = $detalle->nombre_snapshot.': el descuento «'.$concepto->concepto
-                            .'» dice ser un anticipo pero no está vinculado a ninguno. Registrá el anticipo y elegilo, '
+                            .'» dice ser un adelanto pero no está vinculado a ninguno. Registrá el adelanto y elegilo, '
                             .'para que se controle cuánto queda por recuperar.';
 
                         continue;
@@ -1713,7 +1743,7 @@ final class PrepararPlanilla
                     $disponible = $anticipo->pendiente() + $this->yaAplicado($concepto->id);
 
                     if ($recupera > $disponible) {
-                        $reparos[] = $detalle->nombre_snapshot.': del anticipo del '
+                        $reparos[] = $detalle->nombre_snapshot.': del adelanto del '
                             .$anticipo->fecha->format('d/m/Y').' quedan '.Dinero::decimal($disponible)
                             .' por recuperar, y este descuento intenta recuperar '.Dinero::decimal($recupera).'.';
                     }
@@ -1752,6 +1782,7 @@ final class PrepararPlanilla
         ], [
             'lineas.*.salario.required' => 'Cada persona necesita el salario del período.',
             'lineas.*.conceptos.*.concepto.required' => 'Escribí de qué es el ingreso o el descuento.',
+            'lineas.*.conceptos.*.planilla_anticipo_id.exists' => 'Ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.',
         ])->validate();
 
         // La misma persona no puede entrar dos veces en la misma planilla. Lo impide
@@ -1781,20 +1812,39 @@ final class PrepararPlanilla
      * alcanza: el de otra persona, uno en otra moneda o uno cuyo pago se revirtió
      * recuperarían dinero que esta persona nunca recibió.
      *
+     * Con candado, el mismo que toma {@see BorrarAnticipo}: uno mal anotado no se puede
+     * borrar mientras acá se lo pone en una planilla. Por id ascendente, después de las
+     * fichas y la planilla ({@see bloquearFichas()}).
+     *
+     * El que ya estaba en este borrador se guarda igual si después se revirtió su pago:
+     * rechazarlo hacía perder todo lo demás que se escribió. No se descuenta: lo frena
+     * {@see reparosParaConfirmar()}, también al confirmar.
+     *
      * @param  array<int, array<string, mixed>>  $lineas  ya validadas
      */
     private function comprobarAnticipos(Planilla $planilla, array $lineas): void
     {
+        $descuentaAnticipo = fn (array $concepto): bool => $concepto['tipo'] === 'descuento' && ($concepto['destino'] ?? null) === 'anticipo'
+            && filled($concepto['planilla_anticipo_id'] ?? null) && ! $this->sinImporte($concepto);
+
+        $ids = collect($lineas)->flatMap(fn (array $l) => $l['conceptos'] ?? [])->filter($descuentaAnticipo)->pluck('planilla_anticipo_id');
+        $anticipos = $ids->isEmpty() ? collect() : PlanillaAnticipo::whereKey($ids->unique()->values()->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $yaPuestos = PlanillaConcepto::whereIn('planilla_detalle_id', PlanillaDetalle::where('planilla_id', $planilla->id)->select('id'))
+            ->whereNotNull('planilla_anticipo_id')->pluck('planilla_anticipo_id');
+
         foreach ($lineas as $linea) {
-            foreach ($linea['conceptos'] ?? [] as $concepto) {
-                if ($concepto['tipo'] !== 'descuento' || ($concepto['destino'] ?? null) !== 'anticipo'
-                    || blank($concepto['planilla_anticipo_id'] ?? null) || trim((string) ($concepto['importe'] ?? '')) === '') {
+            foreach (array_filter($linea['conceptos'] ?? [], $descuentaAnticipo) as $concepto) {
+                $anticipo = $anticipos->get($concepto['planilla_anticipo_id']);
+
+                if ($anticipo !== null && $yaPuestos->contains($anticipo->id) && (int) $anticipo->planilla_empleado_id === (int) $linea['planilla_empleado_id']) {
                     continue;
                 }
 
-                $anticipo = PlanillaAnticipo::findOrFail($concepto['planilla_anticipo_id']);
+                $motivo = $anticipo === null
+                    ? 'ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.'
+                    : $this->motivoContraAnticipo($anticipo, (int) $linea['planilla_empleado_id'], $planilla->moneda);
 
-                if ($motivo = $this->motivoContraAnticipo($anticipo, (int) $linea['planilla_empleado_id'], $planilla->moneda)) {
+                if ($motivo !== null) {
                     // Con el nombre delante, como en los reparos: con veinte personas hay
                     // que saber qué línea corregir.
                     $nombre = PlanillaEmpleado::whereKey($linea['planilla_empleado_id'])->value('nombre');
@@ -1811,7 +1861,7 @@ final class PrepararPlanilla
      */
     public function motivoContraAnticipo(PlanillaAnticipo $anticipo, int $empleadoId, string $moneda): ?string
     {
-        $del = 'El anticipo del '.$anticipo->fecha->format('d/m/Y');
+        $del = 'El adelanto del '.$anticipo->fecha->format('d/m/Y');
 
         if ((int) $anticipo->planilla_empleado_id !== $empleadoId) {
             return $del.' es de otra persona: solo se le descuenta a quien lo recibió.';
@@ -1822,7 +1872,7 @@ final class PrepararPlanilla
         }
 
         if ($anticipo->pagoRevertido()) {
-            return $del.' viene de un pago revertido: ese dinero no se entregó y no hay nada que recuperar.';
+            return $del.' viene de un pago revertido: ese dinero no se entregó y no hay nada que recuperar. Quitá ese descuento.';
         }
 
         return null;

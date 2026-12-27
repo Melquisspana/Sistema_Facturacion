@@ -5,7 +5,6 @@ namespace App\Services\Planilla;
 use App\Models\Planilla\PlanillaAnticipo;
 use App\Models\Planilla\PlanillaEmpleado;
 use App\Services\Gastos\Dinero;
-use Illuminate\Support\Collection;
 
 /**
  * Los datos del comprobante de adelanto, y en particular su resta.
@@ -28,6 +27,14 @@ use Illuminate\Support\Collection;
  * El anticipo del que ya se recuperó todo desaparece de la cuenta: su pendiente es
  * cero y no tiene por qué seguir apareciendo.
  *
+ * ═══════ Reimprimirlo da el mismo papel ═══════
+ *
+ * La resta es la del día en que se entregó, que es la que se firmó: no cuenta los
+ * adelantos anotados después ni lo que se descontó desde entonces. Si algo se descontó,
+ * va dicho aparte, con lo que queda hoy, para que la suma cierre siempre. La cambia
+ * solo lo que deshace algo de antes: anular la planilla que descontó, o borrar o revertir
+ * un adelanto anterior.
+ *
  * ═══════ El dinero se registra UNA vez ═══════
  *
  * Este servicio no mueve dinero: lee. Entregar el adelanto crea un pago de Gastos
@@ -41,56 +48,39 @@ final class ComprobanteAdelanto
     /**
      * Lo que necesita el comprobante, todo en centavos.
      *
-     * `$anticipo` es el que se acaba de entregar; el pendiente anterior se calcula
-     * con TODOS LOS DEMÁS, porque este todavía no era saldo antes de existir.
+     *     pendiente_anterior + este_adelanto = nuevo_saldo
+     *     nuevo_saldo − ya_descontado        = queda
      *
-     * @return array{
-     *     pendiente_anterior: int, este_adelanto: int, nuevo_saldo: int,
-     *     vigentes: Collection<int, PlanillaAnticipo>
-     * }
+     * Cuentan este y los que la persona ya debía al recibirlo, en la misma moneda: los
+     * anotados después llevan su propio comprobante.
+     *
+     * @return array{pendiente_anterior: int, este_adelanto: int, nuevo_saldo: int, ya_descontado: int, queda: int}
      */
     public function resta(PlanillaEmpleado $empleado, PlanillaAnticipo $anticipo): array
     {
-        $otros = $this->vigentesDe($empleado)->reject(fn (PlanillaAnticipo $a) => $a->id === $anticipo->id);
+        $previos = PlanillaAnticipo::where('planilla_empleado_id', $empleado->id)
+            ->where('moneda', $anticipo->moneda)
+            ->where('id', '<', $anticipo->id)
+            ->get();
 
-        $anterior = $otros->sum(fn (PlanillaAnticipo $a) => $a->pendiente());
+        $hoy = $previos->sum(fn (PlanillaAnticipo $a) => $a->pendiente());
+        // Lo que se les descontó después de entregar este todavía se debía ese día.
+        $despues = $previos->sum(fn (PlanillaAnticipo $a) => $a->aplicaciones()
+            ->where('created_at', '>', $anticipo->created_at)
+            ->pluck('importe')
+            ->sum(fn (string $importe) => Dinero::centavos($importe)));
+
         $este = Dinero::centavos((string) $anticipo->importe);
+        $nuevo = $hoy + $despues + $este;
+        $queda = $hoy + $anticipo->pendiente();
 
         return [
-            'pendiente_anterior' => $anterior,
+            'pendiente_anterior' => $hoy + $despues,
             'este_adelanto' => $este,
-            // El nuevo saldo se calcula con el pendiente REAL de este anticipo, no con
-            // su importe: si alguien reimprime el comprobante después de haberlo
-            // descontado, el papel no puede seguir diciendo que se deben los 40.
-            'nuevo_saldo' => $anterior + $anticipo->pendiente(),
-            'vigentes' => $otros,
+            'nuevo_saldo' => $nuevo,
+            'ya_descontado' => $nuevo - $queda,
+            'queda' => $queda,
         ];
-    }
-
-    /**
-     * Saldo total por recuperar de una persona, en centavos. Es lo que la pantalla de
-     * preparar muestra al lado de cada anticipo.
-     */
-    public function saldoPendiente(PlanillaEmpleado $empleado): int
-    {
-        return $this->vigentesDe($empleado)->sum(fn (PlanillaAnticipo $a) => $a->pendiente());
-    }
-
-    /**
-     * Anticipos con algo por recuperar. Los ya saldados quedan fuera: su pendiente es
-     * cero y sumarlos sería contar dinero que la persona ya devolvió.
-     *
-     * @return Collection<int, PlanillaAnticipo>
-     */
-    public function vigentesDe(PlanillaEmpleado $empleado)
-    {
-        return PlanillaAnticipo::where('planilla_empleado_id', $empleado->id)
-            ->with('pago')
-            ->orderBy('fecha')
-            ->orderBy('id')
-            ->get()
-            ->filter(fn (PlanillaAnticipo $a) => $a->pendiente() > 0)
-            ->values();
     }
 
     /** Número visible del comprobante. Se deriva del id: no hay un correlativo fiscal. */

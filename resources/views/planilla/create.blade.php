@@ -78,7 +78,7 @@
                     @endif
                     <div>
                         <label for="fecha_pago" class="block text-sm font-medium text-gray-700">Fecha de pago</label>
-                        <input id="fecha_pago" name="fecha_pago" type="date" value="{{ old('fecha_pago') }}" class="{{ $c }}">
+                        <input id="fecha_pago" name="fecha_pago" type="date" value="{{ is_string(old('fecha_pago')) ? old('fecha_pago') : '' }}" class="{{ $c }}">
                     </div>
                 </div>
 

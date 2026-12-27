@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Planilla\AltaEmpleado;
 use App\Services\Planilla\AnularPlanilla;
 use App\Services\Planilla\GenerarPlanilla;
+use App\Services\Planilla\PrepararPlanilla;
 use App\Services\Planilla\QuincenaQueToca;
 use App\Services\Planilla\RegistrarAnticipo;
 use Carbon\CarbonImmutable;
@@ -334,6 +335,36 @@ class QuincenaQueTocaTest extends TestCase
         $this->adelanto($bea);
 
         $this->assertSame(2, $this->toca()['con_adelanto']);
+    }
+
+    /** Con el borrador a medias: el adelanto que ya está puesto en su línea no queda por descontar. */
+    public function test_no_cuenta_el_adelanto_que_el_borrador_ya_descuenta(): void
+    {
+        $ana = $this->persona();
+        $bea = $this->persona('Bea', 'FICTICIO-2');
+        $this->adelanto($ana);
+        $this->adelanto($bea);
+        $this->travelTo('2026-12-30 10:00:00');
+        $borrador = $this->generar('2026-12-16');
+        $this->assertSame(2, $this->toca()['con_adelanto']);
+
+        // Una parte del de Ana: ya se decidió cuánto esta vez.
+        $linea = fn (PlanillaEmpleado $quien, array $adelantos) => [
+            'planilla_empleado_id' => $quien->id, 'salario' => '225.00', 'conceptos' => array_map(fn (int $id) => [
+                'tipo' => 'descuento', 'concepto' => 'Adelanto', 'importe' => '10.00', 'destino' => 'anticipo', 'planilla_anticipo_id' => $id,
+            ], $adelantos),
+        ];
+        $primero = PlanillaAnticipo::where('planilla_empleado_id', $ana->id)->sole()->id;
+        app(PrepararPlanilla::class)->guardarLineas($this->actor, $borrador, [$linea($ana, [$primero]), $linea($bea, [])]);
+        $this->assertSame(1, $this->toca()['con_adelanto']);
+
+        // Le dieron otro después: ese sí falta.
+        $this->adelanto($ana, '20.00', '2026-12-29');
+        $this->assertSame(2, $this->toca()['con_adelanto']);
+
+        // En la quincena que sigue vuelve a contar: el borrador no devolvió nada.
+        $this->travelTo('2027-01-13 10:00:00');
+        $this->assertSame(['2027-01-Q1', 2], [app(QuincenaQueToca::class)->deHoy()['periodo'], app(QuincenaQueToca::class)->deHoy()['con_adelanto']]);
     }
 
     public function test_no_cuenta_el_adelanto_ya_devuelto_ni_el_de_quien_no_entra(): void

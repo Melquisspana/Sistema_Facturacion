@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Planilla\AltaEmpleado;
 use App\Services\Planilla\GenerarPlanilla;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -80,6 +81,42 @@ class PantallasDePlanillaMasSimplesTest extends TestCase
         }
     }
 
+    /** El título de la revisión, el aviso y los impresos la nombran igual que la lista, sin el código. */
+    #[TestWith(['quincenal', '2026-12-01', 'regular', 'Primera quincena de diciembre', '2026-12-Q1'])]
+    #[TestWith(['quincenal', '2026-12-01', 'extraordinaria', 'Primera quincena de diciembre', '2026-12-Q1'])]
+    #[TestWith(['mensual', '2026-11-01', 'regular', 'Mes de noviembre', '2026-11'])]
+    #[TestWith(['semanal', '2026-11-30', 'regular', 'Semana 49', '2026-W49'])]
+    #[TestWith(['mensual', '2026-12-12', 'aguinaldo', 'Aguinaldo 2026', '2026-12'])]
+    public function test_de_la_revision_al_papel_se_llama_como_en_la_lista(string $tipo, string $fecha, string $clase, string $nombre, string $codigo): void
+    {
+        $datos = ['tipo_periodo' => $tipo, 'fecha' => $fecha, 'clase' => $clase, 'moneda' => 'USD', 'fecha_pago' => '2026-12-12'];
+        $titulo = function (string $ruta, mixed $con): string {
+            $html = $this->get(route($ruta, $con))->assertOk()->getContent();
+            preg_match('#<h1[^>]*>(.*?)</h1>#s', $html, $h1);
+
+            return trim(html_entity_decode($h1[1]));
+        };
+        $this->actingAs($this->actor);
+
+        $this->assertSame('Generar · '.$nombre, $titulo('planilla.revisar', $datos));
+
+        $aviso = $this->post(route('planilla.store'), $datos)->assertSessionHasNoErrors()->getSession()->get('planilla.aviso');
+        $this->assertStringNotContainsString($codigo, $aviso);
+        if ($clase !== 'aguinaldo') {
+            $this->assertSame($nombre.': planilla generada. Imprimí la hoja y hacela firmar.', $aviso);
+        }
+
+        $planilla = Planilla::sole();
+        $this->assertSame('Impresos · '.$nombre, $titulo('planilla.impresos', $planilla));
+        $this->get(route('planilla.index'))->assertOk()->assertSee($nombre.'</a>', false);
+
+        // «Preparar» y la confirmación de un borrador, también.
+        if ($clase === 'aguinaldo') {
+            $this->assertSame($nombre, $titulo('planilla.preparar', $planilla));
+            $this->assertSame('Generar · '.$nombre, $titulo('planilla.confirmar.revisar', $planilla));
+        }
+    }
+
     public function test_el_codigo_sigue_en_la_ficha_y_en_el_papel(): void
     {
         $planilla = $this->generar('quincenal', '2026-11-16');
@@ -119,5 +156,31 @@ class PantallasDePlanillaMasSimplesTest extends TestCase
 
             $this->assertMatchesRegularExpression('#<a href="'.preg_quote(route('planilla.index'), '#').'"[^>]*>Cancelar</a>#', $html);
         }
+    }
+
+    /** Una dirección armada con listas en vez de textos es un dato malo más: se dice y no se guarda nada. */
+    #[TestWith(['tipo_periodo'])]
+    #[TestWith(['fecha'])]
+    #[TestWith(['clase'])]
+    #[TestWith(['moneda'])]
+    #[TestWith(['fecha_pago'])]
+    #[TestWith(['empleado'])]
+    public function test_un_dato_que_llega_como_lista_se_responde_como_cualquier_dato_malo(string $campo): void
+    {
+        $datos = ['tipo_periodo' => 'quincenal', 'fecha' => '2026-12-01', 'clase' => 'regular', 'moneda' => 'USD', 'fecha_pago' => '2026-12-15'];
+        $this->actingAs($this->actor)->from(route('planilla.create'));
+
+        foreach ([['x'], [['x']]] as $lista) {
+            $malo = [$campo => $lista] + $datos;
+
+            $this->get(route('planilla.revisar', $malo))->assertRedirect()->assertSessionHasErrors($campo);
+            $this->post(route('planilla.store'), $malo)->assertRedirect()->assertSessionHasErrors($campo);
+            // Vuelve al formulario, que se abre y lo dice.
+            $this->followingRedirects()->get(route('planilla.revisar', $malo))->assertOk()
+                ->assertViewIs('planilla.create')->assertSee('role="alert"', false);
+            $this->followRedirects = false;
+        }
+
+        $this->assertSame(0, Planilla::count());
     }
 }

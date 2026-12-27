@@ -6,6 +6,7 @@ use App\Enums\ModuloSistema;
 use App\Enums\RolSistema;
 use App\Http\Controllers\Controller;
 use App\Models\Planilla\Planilla;
+use App\Models\Planilla\PlanillaAnticipo;
 use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\Planilla\PlanillaSueldo;
 use App\Services\Gastos\Dinero;
@@ -40,7 +41,7 @@ class PlanillaController extends Controller
     /** Lo que define qué planilla se genera. Viaja de la revisión a «Generar» tal cual. */
     private const DATOS_DEL_PERIODO = ['tipo_periodo', 'fecha', 'clase', 'moneda', 'fecha_pago', 'empleado'];
 
-    public function index(Request $request, TotalesPlanilla $totales, VacacionesAnuales $vacaciones, QuincenaQueToca $queToca, PeriodoPlanilla $periodos)
+    public function index(Request $request, TotalesPlanilla $totales, VacacionesAnuales $vacaciones, QuincenaQueToca $queToca)
     {
         $verImportes = $request->user()->can('planilla.salarios');
 
@@ -55,7 +56,6 @@ class PlanillaController extends Controller
             'planillas' => $planillas,
             'verImportes' => $verImportes,
             'totales' => $totales,
-            'periodos' => $periodos,
             // Solo cuántas personas, sin importes: lo ve todo el que entra a Planilla.
             'vacaciones' => $vacaciones->pendientes(CarbonImmutable::now()),
             // Lo que pide la revisión a la que lleva: hacer planillas y ver los importes.
@@ -131,7 +131,9 @@ class PlanillaController extends Controller
 
     public function store(Request $request, GenerarPlanilla $generar)
     {
-        $planilla = $generar->generar($request->user(), $request->only(self::DATOS_DEL_PERIODO));
+        // «Cambiar algo antes» manda lo mismo que «Sí, generar», pero la deja en borrador.
+        $cambiarAntes = $request->input('accion') === 'preparar';
+        $planilla = $generar->generar($request->user(), $request->only(self::DATOS_DEL_PERIODO), $cambiarAntes);
 
         // El aguinaldo y la Quincena 25 se arman siempre en borrador: a la ficha, que es donde se imprime.
         if ($planilla->borrador() && $planilla->esAguinaldoOQuincena25()) {
@@ -140,13 +142,14 @@ class PlanillaController extends Controller
                 ? 'La Quincena 25 quedó armada en borrador: todavía no se debe nada. Imprimila para revisarla.'
                     .' Para cambiar montos o generarla: «Cambiar montos o generar».'
                 : 'El aguinaldo quedó armado en borrador: todavía no se debe nada. Imprimilo para revisarlo.'
-                    .' Para cambiar montos, descontar un anticipo o generarlo: «Cambiar montos o generar».');
+                    .' Para cambiar montos, descontar un adelanto o generarlo: «Cambiar montos o generar».');
         }
 
         // Con algo que revisar no se confirmó: se termina en «Preparar».
         if ($planilla->borrador()) {
-            return redirect()->route('planilla.preparar', $planilla)->with('planilla.aviso',
-                ($planilla->esIndividual() ? 'El pago' : 'La planilla '.$planilla->periodo)
+            return redirect()->route('planilla.preparar', $planilla)->with('planilla.aviso', $cambiarAntes
+                ? $planilla->nombreEnPalabras().': quedó en borrador. Cambiá lo que haga falta y generala desde acá.'
+                : ($planilla->esIndividual() ? 'El pago' : $planilla->nombreEnPalabras().': la planilla')
                 .' quedó en borrador. Mirá los avisos de abajo, poné los descuentos o corregí los importes, y generá desde acá.');
         }
 
@@ -155,7 +158,7 @@ class PlanillaController extends Controller
         }
 
         return redirect()->route('planilla.impresos', $planilla)
-            ->with('planilla.aviso', 'Planilla '.$planilla->periodo.' generada. Imprimí la hoja y hacela firmar.');
+            ->with('planilla.aviso', $planilla->nombreEnPalabras().': planilla generada. Imprimí la hoja y hacela firmar.');
     }
 
     /**
@@ -261,7 +264,9 @@ class PlanillaController extends Controller
 
     /**
      * Solo lo que el servidor deja descontar en esta planilla (misma moneda, pago
-     * vigente): elegir otro se rechaza al guardar y se pierde lo escrito.
+     * vigente): elegir otro se rechaza al guardar y se pierde lo escrito. Y los que ya están
+     * puestos en ella, aunque otra planilla los haya descontado enteros: sin ellos se perdía el
+     * enlace al guardar, y el aviso pedía anotar otra vez un adelanto que ya se descontó.
      */
     private function anticiposDisponibles(RegistrarAnticipo $anticipos, PrepararPlanilla $preparar, Planilla $planilla, Collection $disponibles): array
     {
@@ -270,12 +275,16 @@ class PlanillaController extends Controller
         // Quien está activo y, además, quien ya está en la planilla o se puede agregar:
         // quien se fue a mitad del período también tiene que poder devolver su anticipo.
         $enEstaPlanilla = $planilla->detalles->pluck('planilla_empleado_id')->merge($disponibles->pluck('id'));
+        $puestos = PlanillaAnticipo::whereHas('conceptos.detalle', fn ($d) => $d->where('planilla_id', $planilla->id))
+            ->get()->groupBy('planilla_empleado_id');
 
         foreach (PlanillaEmpleado::where('activo', true)->orWhereIn('id', $enEstaPlanilla)->get() as $empleado) {
             $salida[$empleado->id] = $anticipos->disponibles($empleado)
                 ->filter(fn ($a) => $preparar->motivoContraAnticipo($a, $empleado->id, $planilla->moneda) === null)
+                ->concat($puestos->get($empleado->id, []))->unique('id')->sortBy('fecha')
                 ->map(fn ($a) => [
                     'id' => $a->id,
+                    'fecha' => CarbonImmutable::parse($a->fecha)->format('d/m'),
                     'etiqueta' => $a->fecha->format('d/m/Y').' · '.$a->moneda.' '.$a->importe
                         .' · quedan '.Dinero::mostrar($a->pendiente()),
                     'pendiente' => Dinero::decimal($a->pendiente()),
@@ -356,7 +365,7 @@ class PlanillaController extends Controller
         }
 
         return redirect()->route('planilla.impresos', $planilla)
-            ->with('planilla.aviso', 'Planilla '.$planilla->periodo.' generada. Imprimí la hoja y hacela firmar.');
+            ->with('planilla.aviso', $planilla->nombreEnPalabras().': planilla generada. Imprimí la hoja y hacela firmar.');
     }
 
     /** Un pago de una persona sale directo a su recibo para firmar. */

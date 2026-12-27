@@ -301,7 +301,7 @@ final class ConfirmarPlanilla
 
                 if ($pago === null || $pago->revertido_at !== null) {
                     throw ValidationException::withMessages([
-                        'anticipos' => 'El pago del anticipo del '.$anticipo->fecha->format('d/m/Y')
+                        'anticipos' => 'El pago del adelanto del '.$anticipo->fecha->format('d/m/Y')
                             .' fue revertido; no se puede descontar.',
                     ]);
                 }
@@ -312,9 +312,9 @@ final class ConfirmarPlanilla
 
             if ($recupera > $pendiente) {
                 throw ValidationException::withMessages([
-                    'anticipos' => 'Del anticipo del '.$anticipo->fecha->format('d/m/Y').' quedan '
+                    'anticipos' => 'Del adelanto del '.$anticipo->fecha->format('d/m/Y').' quedan '
                         .Dinero::decimal($pendiente).' por recuperar y esta planilla descuenta '
-                        .Dinero::decimal($recupera).'. No se puede recuperar dos veces el mismo anticipo.',
+                        .Dinero::decimal($recupera).'. No se puede recuperar dos veces el mismo adelanto.',
                 ]);
             }
         }

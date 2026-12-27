@@ -127,6 +127,14 @@
     .hi-tijera { margin-top: 6mm; border-top: .8pt dashed #9a9a9a; position: relative; height: 0; }
     .hi-tijera span { position: absolute; top: -1.9mm; left: 50%; transform: translateX(-50%); background: #fff; padding: 0 3mm; font-size: 6.4pt; letter-spacing: .12em; text-transform: uppercase; color: #6a6a6a; }
 
+    /* Comprobante de adelanto: las dos copias van en UNA carta aunque el nombre ocupe dos
+       renglones o haya que decir cuánto se descontó ya. Quedan 16 mm libres para firmar. */
+    .hi-dos-copias .hi-persona { margin-top: 3mm; }
+    .hi-dos-copias .hi-monto { margin-top: 3mm; padding: 2.5mm 5mm; }
+    .hi-dos-copias .hi-condicion { margin-top: 3mm; }
+    .hi-dos-copias .hi-firmas { margin-top: 3mm; }
+    .hi-dos-copias .hi-legal { margin-top: 2.5mm; }
+
     .hi-sello {
         float: right; border: 2.5pt solid #141414; padding: 2mm 3mm; margin-left: 4mm;
         font-weight: 700; font-size: 8.5pt; letter-spacing: .09em; text-transform: uppercase;

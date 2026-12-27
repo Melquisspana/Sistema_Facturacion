@@ -281,7 +281,7 @@ class PlanillaQueTocaProbadorTest extends TestCase
         $this->assertSame(['El jueves 31 toca pagar la planilla'], $this->correosDel('2026-12-30'));
         $this->assertStringContainsString('Quedó a medias la planilla de la segunda quincena de diciembre', (string) $this->tarjeta());
         $this->tocar('Seguir');
-        $this->pantalla->assertViewIs('planilla.preparar')->assertSee('tiene un anticipo por descontar de USD 50.00');
+        $this->pantalla->assertViewIs('planilla.preparar')->assertSee('tiene un adelanto por descontar de USD 50.00');
 
         $lineas = $borrador->detalles()->orderBy('id')->get()->map(fn ($d) => [
             'planilla_empleado_id' => $d->planilla_empleado_id, 'salario' => (string) $d->salario,
@@ -431,7 +431,7 @@ class PlanillaQueTocaProbadorTest extends TestCase
         $this->adelanto();
         $this->tocar('Sí, generar la planilla');
 
-        $this->pantalla->assertViewIs('planilla.preparar')->assertSee('tiene un anticipo por descontar de USD 50.00');
+        $this->pantalla->assertViewIs('planilla.preparar')->assertSee('tiene un adelanto por descontar de USD 50.00');
         $this->assertSame('borrador', Planilla::sole()->estado);
     }
 
@@ -557,7 +557,7 @@ class PlanillaQueTocaProbadorTest extends TestCase
         // La mensual no cuenta como la quincenal: la tarjeta sigue, pero la revisión frena y dice por qué.
         $this->assertNotNull($this->tarjeta());
         $this->tocar('Hacer la planilla');
-        $this->pantalla->assertSeeText('Ana Ficticia: ya está en la planilla 2026-12 con fechas que se cruzan con esta.')->assertDontSee('Sí, generar la planilla');
+        $this->pantalla->assertSeeText('Ana Ficticia: ya está en la planilla «Mes de diciembre» con fechas que se cruzan con esta.')->assertDontSee('Sí, generar la planilla');
     }
 
     // ─────────────────────── Los botones de al lado ───────────────────────

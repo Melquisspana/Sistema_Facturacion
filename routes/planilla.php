@@ -95,6 +95,12 @@ Route::middleware(['auth', 'modulo.planilla', 'permission:planilla.ver'])
             ->whereNumber('anticipo')->name('anticipos.comprobante');
         Route::post('empleados/{empleado}/anticipos', [PlanillaPagoController::class, 'guardarAnticipo'])
             ->whereNumber('empleado')->middleware($gestionar)->name('anticipos.store');
+        // Borrar uno mal anotado, con el mismo permiso con que se anota. Si otra pestaña ya lo
+        // borró, se vuelve a la lista en vez de a una página que no existe.
+        Route::delete('anticipos/{anticipo}', [PlanillaPagoController::class, 'borrarAnticipo'])
+            ->whereNumber('anticipo')->middleware($gestionar)
+            ->missing(fn () => redirect()->route('planilla.anticipos')->with('planilla.aviso', 'Ese adelanto ya estaba borrado.'))
+            ->name('anticipos.destroy');
 
         // Renta antes del sistema, para el recálculo de junio y diciembre. Son sueldos.
         Route::get('renta-antes', [PlanillaRentaController::class, 'index'])

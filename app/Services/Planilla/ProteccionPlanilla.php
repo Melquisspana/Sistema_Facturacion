@@ -143,7 +143,7 @@ final class ProteccionPlanilla implements ProteccionDeGastos
             return null;
         }
 
-        return 'Este pago está registrado como un anticipo que ya se descontó en una planilla '
+        return 'Este pago está registrado como un adelanto que ya se descontó en una planilla '
             .'('.$aplicaciones.' aplicación'.($aplicaciones === 1 ? '' : 'es').'). Revertirlo dejaría a la '
             .'persona con un descuento sin contrapartida. Anulá primero la planilla que lo descontó, y '
             .'después revertí el pago.';

@@ -18,7 +18,7 @@
         @endif
         @if ($vePlanilla)
             <x-sidebar-link :href="route('planilla.index')" :active="request()->routeIs('planilla.index', 'planilla.show', 'planilla.preparar', 'planilla.create', 'planilla.impresos', 'planilla.pagos')">Planilla</x-sidebar-link>
-            <x-sidebar-link :href="route('planilla.anticipos')" :active="request()->routeIs('planilla.anticipos*')">Anticipos</x-sidebar-link>
+            <x-sidebar-link :href="route('planilla.anticipos')" :active="request()->routeIs('planilla.anticipos*')">Adelantos</x-sidebar-link>
         @endif
         @can('usuarios.gestionar')
             <x-sidebar-link :href="route('personal.accesos.index')" :active="request()->routeIs('personal.accesos.*')">Accesos</x-sidebar-link>

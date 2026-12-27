@@ -14,7 +14,7 @@
                     <button type="button" onclick="window.print()" class="no-imprimir inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">Imprimir</button>
                 @endunless
                 <a href="{{ route('planilla.anticipos') }}"
-                   class="inline-flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">Volver</a>
+                   class="inline-flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">Volver a Adelantos</a>
             </div>
         </div>
     </x-slot>
@@ -36,7 +36,7 @@
 
             @include('planilla.partials.impresos-estilo')
 
-            <div class="hoja-impresa">
+            <div class="hoja-impresa hi-dos-copias">
                 {{-- Original y copia son el mismo bloque, para que no puedan discrepar. --}}
                 @foreach (['', ' · copia'] as $sufijo)
                     @include('planilla.partials.membrete', [
@@ -71,7 +71,8 @@
 
                     {{-- La resta acordada: saldo PENDIENTE anterior + este adelanto.
                          No la suma de lo adelantado alguna vez: eso le reclamaría a la
-                         persona dinero que ya devolvió. --}}
+                         persona dinero que ya devolvió. Es la del día en que se entregó,
+                         también al reimprimir. --}}
                     <div class="hi-saldo">
                         <div>
                             <span class="et">Saldo pendiente anterior</span>
@@ -86,6 +87,12 @@
                             <span class="val mono">{{ $resta['nuevo_txt'] }}</span>
                         </div>
                     </div>
+                    @if ($resta['descontado_txt'] !== null)
+                        <p class="hi-condicion">
+                            De ese saldo ya se descontaron {{ $anticipo->moneda }} {{ $resta['descontado_txt'] }}.
+                            Al {{ \App\Support\HoraNegocio::hoy()->format('d/m/Y') }} quedan {{ $anticipo->moneda }} {{ $resta['queda_txt'] }} por descontar.
+                        </p>
+                    @endif
 
                     <div class="hi-firmas">
                         <div class="bloque">
