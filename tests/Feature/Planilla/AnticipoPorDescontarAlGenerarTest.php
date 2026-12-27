@@ -231,6 +231,32 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         $this->assertSame('164.50', (string) PlanillaDetalle::where('planilla_id', $siguiente->id)->sole()->gasto->importe);
     }
 
+    /**
+     * El mismo adelanto puesto en dos borradores: al generarse uno, el otro lo sigue teniendo
+     * elegido, con 0.00 por descontar. Si «Preparar» no lo mandara, el enlace se perdía al guardar
+     * y el aviso pedía anotar de nuevo un adelanto que ya se descontó.
+     */
+    public function test_el_adelanto_que_otra_planilla_ya_desconto_sigue_elegido_en_el_borrador(): void
+    {
+        $anticipo = $this->anticipo();
+        $linea = [['planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => [
+            ['tipo' => 'descuento', 'concepto' => 'Adelanto', 'importe' => '50.00', 'destino' => 'anticipo', 'planilla_anticipo_id' => $anticipo->id],
+        ]]];
+        $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-10-01'));
+        $primera = Planilla::where('periodo', '2026-10-Q1')->sole();
+        $this->post(route('planilla.store'), $this->periodo('2026-10-16'));
+        $segunda = Planilla::where('periodo', '2026-10-Q2')->sole();
+        $this->put(route('planilla.guardar', $segunda), ['lineas' => $linea])->assertSessionHasNoErrors();
+
+        $this->generarDesdePreparar($this->actor, $primera, $linea)->assertSessionHasNoErrors();
+        $this->assertSame(0, $anticipo->fresh()->pendiente());
+
+        $pantalla = $this->get(route('planilla.preparar', $segunda))->assertOk()
+            ->assertSee('del adelanto del 28/09/2026 quedan 0.00 por recuperar');
+        $this->assertSame([[$anticipo->id, '0.00']],
+            array_map(fn (array $a) => [$a['id'], $a['pendiente']], $pantalla->viewData('anticipos')[$this->ana->id]));
+    }
+
     public function test_con_el_anticipo_ya_recuperado_la_quincena_siguiente_se_genera_en_un_paso(): void
     {
         $anticipo = $this->anticipo();

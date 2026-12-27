@@ -6,6 +6,7 @@ use App\Enums\ModuloSistema;
 use App\Enums\RolSistema;
 use App\Http\Controllers\Controller;
 use App\Models\Planilla\Planilla;
+use App\Models\Planilla\PlanillaAnticipo;
 use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\Planilla\PlanillaSueldo;
 use App\Services\Gastos\Dinero;
@@ -263,7 +264,9 @@ class PlanillaController extends Controller
 
     /**
      * Solo lo que el servidor deja descontar en esta planilla (misma moneda, pago
-     * vigente): elegir otro se rechaza al guardar y se pierde lo escrito.
+     * vigente): elegir otro se rechaza al guardar y se pierde lo escrito. Y los que ya están
+     * puestos en ella, aunque otra planilla los haya descontado enteros: sin ellos se perdía el
+     * enlace al guardar, y el aviso pedía anotar otra vez un adelanto que ya se descontó.
      */
     private function anticiposDisponibles(RegistrarAnticipo $anticipos, PrepararPlanilla $preparar, Planilla $planilla, Collection $disponibles): array
     {
@@ -272,10 +275,13 @@ class PlanillaController extends Controller
         // Quien está activo y, además, quien ya está en la planilla o se puede agregar:
         // quien se fue a mitad del período también tiene que poder devolver su anticipo.
         $enEstaPlanilla = $planilla->detalles->pluck('planilla_empleado_id')->merge($disponibles->pluck('id'));
+        $puestos = PlanillaAnticipo::whereKey($planilla->detalles->flatMap->conceptos->pluck('planilla_anticipo_id')->filter()->all())
+            ->get()->groupBy('planilla_empleado_id');
 
         foreach (PlanillaEmpleado::where('activo', true)->orWhereIn('id', $enEstaPlanilla)->get() as $empleado) {
             $salida[$empleado->id] = $anticipos->disponibles($empleado)
                 ->filter(fn ($a) => $preparar->motivoContraAnticipo($a, $empleado->id, $planilla->moneda) === null)
+                ->concat($puestos->get($empleado->id, []))->unique('id')->sortBy('fecha')
                 ->map(fn ($a) => [
                     'id' => $a->id,
                     'fecha' => CarbonImmutable::parse($a->fecha)->format('d/m'),
