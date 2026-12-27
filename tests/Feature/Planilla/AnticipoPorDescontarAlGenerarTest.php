@@ -6,6 +6,7 @@ use App\Enums\PermisoSistema;
 use App\Models\Gastos\Gasto;
 use App\Models\Planilla\Planilla;
 use App\Models\Planilla\PlanillaAnticipo;
+use App\Models\Planilla\PlanillaConcepto;
 use App\Models\Planilla\PlanillaDetalle;
 use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\User;
@@ -170,6 +171,27 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         // Una parte también es una decisión: no se insiste por lo que queda de ese.
         $this->assertStringContainsString('por descontar de USD 50.00.', $avisos([$descuento($segundo, '5.00')]));
         $this->assertStringNotContainsString('por descontar', $avisos([$descuento($primero, '50.00'), $descuento($segundo, '20.25')]));
+    }
+
+    /** Poner 0 es decir «esta vez no»: ni se descuenta, ni se apaga el aviso, ni impide borrarlo. */
+    public function test_un_adelanto_en_cero_no_se_guarda_como_descontado(): void
+    {
+        $anticipo = $this->anticipo();
+        $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-10-01'));
+        $planilla = Planilla::sole();
+
+        foreach (['0', '0.00'] as $cero) {
+            $this->put(route('planilla.guardar', $planilla), ['lineas' => [['planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => [
+                ['tipo' => 'descuento', 'concepto' => 'Adelanto', 'importe' => $cero, 'destino' => 'anticipo', 'planilla_anticipo_id' => $anticipo->id],
+            ]]]])->assertSessionHasNoErrors();
+
+            $this->assertSame(0, PlanillaConcepto::count());
+            $this->get(route('planilla.preparar', $planilla))->assertOk()
+                ->assertSee('tiene un adelanto por descontar de USD 50.00')->assertSee('Descontar todo');
+        }
+
+        $this->delete(route('planilla.anticipos.destroy', $anticipo), ['motivo' => 'Se anotó dos veces.'])->assertSessionHasNoErrors();
+        $this->assertModelMissing($anticipo);
     }
 
     /**

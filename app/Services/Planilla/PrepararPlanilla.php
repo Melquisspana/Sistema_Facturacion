@@ -1007,7 +1007,7 @@ final class PrepararPlanilla
                 ]);
 
                 foreach (array_values($linea['conceptos'] ?? []) as $orden => $concepto) {
-                    if (trim((string) ($concepto['importe'] ?? '')) === '') {
+                    if ($this->sinImporte($concepto)) {
                         continue;
                     }
 
@@ -1047,6 +1047,20 @@ final class PrepararPlanilla
 
             return $planilla->fresh();
         }, $quienes);
+    }
+
+    /**
+     * ¿Renglón que no se guarda? Sin importe, o un adelanto en 0: es decir «esta vez no». Guardado,
+     * saldría como un descuento que no hubo, apagaría el aviso y no dejaría borrar el adelanto.
+     *
+     * @param  array<string, mixed>  $concepto  ya validado
+     */
+    private function sinImporte(array $concepto): bool
+    {
+        $importe = trim((string) ($concepto['importe'] ?? ''));
+
+        return $importe === ''
+            || ($concepto['tipo'] === 'descuento' && ($concepto['destino'] ?? null) === 'anticipo' && Dinero::centavos($importe) === 0);
     }
 
     /**
@@ -1802,7 +1816,7 @@ final class PrepararPlanilla
     private function comprobarAnticipos(Planilla $planilla, array $lineas): void
     {
         $descuentaAnticipo = fn (array $concepto): bool => $concepto['tipo'] === 'descuento' && ($concepto['destino'] ?? null) === 'anticipo'
-            && filled($concepto['planilla_anticipo_id'] ?? null) && trim((string) ($concepto['importe'] ?? '')) !== '';
+            && filled($concepto['planilla_anticipo_id'] ?? null) && ! $this->sinImporte($concepto);
 
         $ids = collect($lineas)->flatMap(fn (array $l) => $l['conceptos'] ?? [])->filter($descuentaAnticipo)->pluck('planilla_anticipo_id');
         $anticipos = $ids->isEmpty() ? collect() : PlanillaAnticipo::whereKey($ids->unique()->values()->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
