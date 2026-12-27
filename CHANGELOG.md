@@ -8,6 +8,36 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.27] - 2026-12-27
+
+La planilla de la quincena sale en 3 toques y un correo la recuerda (#526), los adelantos se descuentan con un toque y tienen su pantalla (#527) y cada uno lleva su comprobante (#525). Sin migraciones ni permisos nuevos. No cambia ningún cálculo de sueldos, ISSS, AFP, renta ni días.
+
+### Agregado
+
+- Planilla: arriba de todo sale la quincena que toca, con el día de pago y un solo botón para hacerla, seguirla o imprimirla. El Inicio la muestra desde dos días de trabajo antes del pago (#526).
+- Planilla: un correo por quincena la recuerda dos días de trabajo antes, a las 7 de la mañana, sin nombres ni importes. Si ya está generada, no sale (#526).
+- Planilla: «Descontar todo» en «Preparar», con el monto a la vista para poner menos y «No descontar». Si no se toca, no se descuenta nada (#527).
+- Planilla: «Cambiar algo antes» deja la planilla en borrador desde la revisión, sin tener que generarla (#527).
+- Planilla: la pantalla «Adelantos» dice cuánto deben en total, quién y en qué quincena se descontó. Al dar uno nuevo muestra cuánto va a deber la persona y avisa si pasa de una quincena (#527).
+- Planilla: un adelanto mal anotado se borra escribiendo el motivo, si ninguna planilla lo menciona. Queda en Auditoría (#527).
+- Planilla: cada adelanto tiene su comprobante para imprimir, también desde el celular (#525).
+
+### Cambiado
+
+- Planilla: la fecha de pago se propone sola, el 15 o el último día del mes, y el sábado si cae domingo (#526).
+- Planilla: la hoja de firmas y los recibos se imprimen juntos, y el recibo dice la fecha de pago (#526).
+- Planilla: las quincenas se nombran en palabras, «Segunda quincena de diciembre», y donde decía «anticipo» dice «adelanto» (#526, #527).
+- Planilla: el comprobante reimpreso repite la cuenta que se firmó y dice aparte lo que ya se descontó (#527).
+
+### Corregido
+
+- Planilla: si otra planilla ya descontó el adelanto, el borrador lo dice. Antes pedía anotarlo de nuevo y se podía descontar dos veces (#527).
+- Planilla: un adelanto dejado en 0 ya no queda como descontado, y descontar uno ya no apaga el aviso del otro (#527).
+- Planilla: un monto escrito «1,250.00» queda en 1250.00 y no en 1.25 (#527).
+- Planilla: un doble toque en «Sí, generar la planilla» ya no termina en un aviso de que ya existe (#527).
+- Planilla: el adelanto con el pago revertido ya no saca un comprobante para firmar, y reenviar un formulario ya usado con otros datos avisa que no se registró nada (#525).
+- Planilla: los impresos ya no sacan una hoja vacía de más (#525).
+
 ## [2026.12.23] - 2026-12-23
 
 Claude puede dejar un crédito fiscal en borrador (#519, #522), Cobros y Planilla quedan listos para el cambio de año (#521) y se corrige un aviso de seguridad (#520). Sin migraciones ni cambios de permisos. El módulo «Borradores de Claude» nace apagado.
