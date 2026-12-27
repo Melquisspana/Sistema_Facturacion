@@ -920,7 +920,7 @@ class VacacionesPlanillaTest extends TestCase
         $mensual = ['tipo_periodo' => 'mensual', 'fecha' => '2026-11-01', 'clase' => 'regular', 'moneda' => 'USD'];
 
         $this->actingAs($this->actor)->get(route('planilla.revisar', $mensual))->assertOk()
-            ->assertSee('Generar la planilla 2026-11')->assertSee('Mensual')->assertSee('01/11/2026 al 30/11/2026')
+            ->assertSee('Generar · Mes de noviembre')->assertSee('Mensual')->assertSee('01/11/2026 al 30/11/2026')
             ->assertDontSee('Año de servicio');
 
         $primera = app(GenerarPlanilla::class)->generar($this->actor, $quincena);

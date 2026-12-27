@@ -40,7 +40,7 @@ class PlanillaController extends Controller
     /** Lo que define qué planilla se genera. Viaja de la revisión a «Generar» tal cual. */
     private const DATOS_DEL_PERIODO = ['tipo_periodo', 'fecha', 'clase', 'moneda', 'fecha_pago', 'empleado'];
 
-    public function index(Request $request, TotalesPlanilla $totales, VacacionesAnuales $vacaciones, QuincenaQueToca $queToca, PeriodoPlanilla $periodos)
+    public function index(Request $request, TotalesPlanilla $totales, VacacionesAnuales $vacaciones, QuincenaQueToca $queToca)
     {
         $verImportes = $request->user()->can('planilla.salarios');
 
@@ -55,7 +55,6 @@ class PlanillaController extends Controller
             'planillas' => $planillas,
             'verImportes' => $verImportes,
             'totales' => $totales,
-            'periodos' => $periodos,
             // Solo cuántas personas, sin importes: lo ve todo el que entra a Planilla.
             'vacaciones' => $vacaciones->pendientes(CarbonImmutable::now()),
             // Lo que pide la revisión a la que lleva: hacer planillas y ver los importes.
@@ -146,7 +145,7 @@ class PlanillaController extends Controller
         // Con algo que revisar no se confirmó: se termina en «Preparar».
         if ($planilla->borrador()) {
             return redirect()->route('planilla.preparar', $planilla)->with('planilla.aviso',
-                ($planilla->esIndividual() ? 'El pago' : 'La planilla '.$planilla->periodo)
+                ($planilla->esIndividual() ? 'El pago' : $planilla->nombreEnPalabras().': la planilla')
                 .' quedó en borrador. Mirá los avisos de abajo, poné los descuentos o corregí los importes, y generá desde acá.');
         }
 
@@ -155,7 +154,7 @@ class PlanillaController extends Controller
         }
 
         return redirect()->route('planilla.impresos', $planilla)
-            ->with('planilla.aviso', 'Planilla '.$planilla->periodo.' generada. Imprimí la hoja y hacela firmar.');
+            ->with('planilla.aviso', $planilla->nombreEnPalabras().': planilla generada. Imprimí la hoja y hacela firmar.');
     }
 
     /**
@@ -356,7 +355,7 @@ class PlanillaController extends Controller
         }
 
         return redirect()->route('planilla.impresos', $planilla)
-            ->with('planilla.aviso', 'Planilla '.$planilla->periodo.' generada. Imprimí la hoja y hacela firmar.');
+            ->with('planilla.aviso', $planilla->nombreEnPalabras().': planilla generada. Imprimí la hoja y hacela firmar.');
     }
 
     /** Un pago de una persona sale directo a su recibo para firmar. */

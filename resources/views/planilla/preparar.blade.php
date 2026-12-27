@@ -105,7 +105,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h1 class="text-xl font-semibold leading-tight text-gray-800">
-                    {{ $planilla->esIndividual() ? $planilla->nombreDelPago() : Planilla::TIPOS_PERIODO[$planilla->tipo_periodo].' · '.$planilla->periodo }}
+                    {{ $planilla->nombreEnPalabras() }}
                 </h1>
                 <p class="text-sm text-gray-500">
                     {{ $planilla->periodoEnPalabras() }}

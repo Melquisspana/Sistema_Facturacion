@@ -84,11 +84,8 @@
                                                     {{ $p->periodoEnPalabras() }}@if ($p->fecha_pago) · Pago el {{ $p->fecha_pago->format('d/m/Y') }}@endif
                                                 </p>
                                             @else
-                                                {{-- En palabras; el código (2026-12-Q2) queda en la ficha y en el papel. El
-                                                     aguinaldo y la Quincena 25, con su año, como en la hoja. --}}
-                                                <a href="{{ route('planilla.show', $p) }}" class="whitespace-nowrap font-medium text-indigo-600 hover:underline">{{ $p->esAguinaldoOQuincena25()
-                                                    ? Planilla::CLASES[$p->clase].' '.($p->fecha_pago ?? $p->hasta)->year
-                                                    : $periodos->para($p->tipo_periodo, $p->desde->toImmutable())['nombre'] }}</a>
+                                                {{-- En palabras; el código (2026-12-Q2) queda en la ficha y en el papel. --}}
+                                                <a href="{{ route('planilla.show', $p) }}" class="whitespace-nowrap font-medium text-indigo-600 hover:underline">{{ $p->nombreEnPalabras() }}</a>
                                                 <p class="text-xs text-gray-500">{{ $p->periodoEnPalabras() }}</p>
                                             @endif
                                         </td>

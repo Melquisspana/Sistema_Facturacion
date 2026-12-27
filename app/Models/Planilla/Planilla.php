@@ -5,6 +5,7 @@ namespace App\Models\Planilla;
 use App\Models\User;
 use App\Services\Planilla\AnularPlanilla;
 use App\Services\Planilla\IndemnizacionBaja;
+use App\Services\Planilla\PeriodoPlanilla;
 use App\Services\Planilla\PrepararPlanilla;
 use App\Services\Planilla\VacacionesAnuales;
 use Carbon\CarbonImmutable;
@@ -173,6 +174,20 @@ class Planilla extends Model
         }
 
         return 'Planilla '.$this->periodo;
+    }
+
+    /**
+     * La misma en palabras, sin el código (que queda en la ficha y en el papel): «Primera quincena
+     * de enero», «Aguinaldo 2026», «Pago de vacaciones de Ana». Sin año, porque donde va están las
+     * fechas; el aguinaldo y la Quincena 25 lo llevan, como en la hoja.
+     */
+    public function nombreEnPalabras(): string
+    {
+        return match (true) {
+            $this->esIndividual() => $this->nombreDelPago(),
+            $this->esAguinaldoOQuincena25() => self::CLASES[$this->clase].' '.($this->fecha_pago ?? $this->hasta)->year,
+            default => app(PeriodoPlanilla::class)->para($this->tipo_periodo, $this->desde->toImmutable())['nombre'],
+        };
     }
 
     /**

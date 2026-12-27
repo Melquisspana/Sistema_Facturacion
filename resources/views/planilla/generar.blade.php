@@ -20,7 +20,7 @@
             <h1 class="text-xl font-semibold leading-tight text-gray-800">{{ $planilla->nombreDelPago() }}</h1>
             <p class="text-sm text-gray-500">{{ $planilla->periodoEnPalabras() }}</p>
         @else
-            <h1 class="text-xl font-semibold leading-tight text-gray-800">Generar la planilla {{ $planilla->periodo }}</h1>
+            <h1 class="text-xl font-semibold leading-tight text-gray-800">Generar · {{ $planilla->nombreEnPalabras() }}</h1>
         @endif
     </x-slot>
 
