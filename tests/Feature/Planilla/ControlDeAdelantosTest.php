@@ -3,10 +3,13 @@
 namespace Tests\Feature\Planilla;
 
 use App\Enums\PermisoSistema;
+use App\Models\Gastos\Gasto;
+use App\Models\Gastos\Pago;
 use App\Models\Planilla\Planilla;
 use App\Models\Planilla\PlanillaAnticipo;
 use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\User;
+use App\Services\Gastos\RegistrarPago;
 use App\Services\Planilla\AltaEmpleado;
 use App\Services\Planilla\AnularPlanilla;
 use App\Services\Planilla\ConfirmarPlanilla;
@@ -19,8 +22,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Concerns\ConsultasConCandado;
 use Tests\TestCase;
 
 /**
@@ -30,6 +36,7 @@ use Tests\TestCase;
  */
 class ControlDeAdelantosTest extends TestCase
 {
+    use ConsultasConCandado;
     use RefreshDatabase;
 
     private User $actor;
@@ -439,5 +446,237 @@ class ControlDeAdelantosTest extends TestCase
         $this->enBorrador($anticipo, '20.00');
 
         $this->assertComprobante($anticipo, '0.00', '60.00', '60.00');
+    }
+
+    // ─────────────────────────── Borrar uno mal anotado ───────────────────────────
+
+    private const MOTIVO = 'Se anotó dos veces.';
+
+    private function borrar(PlanillaAnticipo $anticipo, string $motivo = self::MOTIVO, ?User $quien = null): TestResponse
+    {
+        return $this->actingAs($quien ?? $this->actor)->from(route('planilla.anticipos'))
+            ->delete(route('planilla.anticipos.destroy', $anticipo), ['borrar_adelanto' => $anticipo->id, 'motivo' => $motivo]);
+    }
+
+    public function test_uno_mal_anotado_se_borra_con_motivo_y_queda_constancia_de_lo_borrado(): void
+    {
+        $mal = $this->adelanto($this->ana, '60.00');
+        $bien = $this->adelanto($this->ana, '40.00');
+
+        $this->actingAs($this->actor)->get(route('planilla.anticipos'))
+            ->assertSee('¿Borrar el adelanto de $60.00 de Ana Ficticio?')
+            ->assertSee('Es el que se le dio el 10/11/2026.');
+
+        $this->borrar($mal)->assertRedirect(route('planilla.anticipos'))->assertSessionHasNoErrors()
+            ->assertSessionHas('planilla.aviso', 'Adelanto de $60.00 de Ana Ficticio borrado.');
+
+        $this->assertSame([$bien->id], PlanillaAnticipo::pluck('id')->all());
+        $this->assertStringContainsString('Te deben $40.00 1 persona', $this->pagina());
+
+        // En la bitácora, de quién era, cuál y por qué; sin el importe, que la ve quien no
+        // tiene permiso de sueldos. El importe queda en los eventos, como el de las planillas.
+        $constancia = Activity::where('log_name', 'planilla')->where('description', 'borró un adelanto')->sole();
+        $this->assertSame($this->actor->id, (int) $constancia->causer_id);
+        $this->assertSame($mal->id, (int) $constancia->subject_id);
+        $this->assertSame([
+            'planilla_empleado_id' => $this->ana->id, 'persona' => 'Ana Ficticio', 'fecha' => '2026-11-10',
+            'referencia' => 'Recibo de prueba', 'descripcion' => null, 'pago_id' => null,
+            'registrado_por' => $this->actor->id, 'registrado_el' => '2026-12-20 10:00:00', 'motivo' => self::MOTIVO,
+        ], $constancia->properties->all());
+        $this->assertStringNotContainsString('60', (string) $constancia->properties->except('registrado_el'));
+
+        $evento = DB::table('gastos_eventos')->where('accion', 'planilla_adelanto_borrado')->sole();
+        $this->assertSame($this->actor->id, (int) $evento->usuario_id);
+        $datos = json_decode($evento->datos, true);
+        $this->assertSame([$mal->id, '60.00', 'USD', self::MOTIVO], [$datos['planilla_anticipo_id'], $datos['importe'], $datos['moneda'], $datos['motivo']]);
+    }
+
+    public function test_sin_motivo_no_se_borra_y_la_confirmacion_vuelve_abierta(): void
+    {
+        $anticipo = $this->adelanto($this->ana, '60.00');
+
+        $this->borrar($anticipo, ' no ')->assertSessionHasErrors(['motivo' => 'Escribí por qué se borra, en una línea corta.']);
+
+        $this->assertModelExists($anticipo);
+        $this->actingAs($this->actor)->get(route('planilla.anticipos'))
+            ->assertSee('show: true', false)
+            ->assertSee('value="no"', false)
+            // El otro formulario no se abre por este error.
+            ->assertSee('dando: false', false);
+    }
+
+    public function test_borrar_pide_los_mismos_permisos_que_anotarlo(): void
+    {
+        $anticipo = $this->adelanto($this->ana, '60.00');
+
+        foreach ([[PermisoSistema::PlanillaVer, PermisoSistema::PlanillaSalarios], [PermisoSistema::PlanillaVer, PermisoSistema::PlanillaGestionar]] as $permisos) {
+            $quien = User::factory()->create(['activo' => true]);
+            $quien->syncPermissions(array_column($permisos, 'value'));
+            $this->borrar($anticipo, quien: $quien)->assertForbidden();
+        }
+
+        $this->assertModelExists($anticipo);
+
+        $lector = User::factory()->create(['activo' => true]);
+        $lector->syncPermissions([PermisoSistema::PlanillaVer->value, PermisoSistema::PlanillaSalarios->value]);
+        $this->assertStringNotContainsString('orrar', $this->pagina($lector));
+    }
+
+    /** Ni en borrador, ni descontado, ni en una anulada: el descuento quedaría sin decir de qué era. */
+    public function test_si_un_descuento_lo_menciona_no_se_borra_y_dice_por_que(): void
+    {
+        $casos = [
+            'borrador' => fn (PlanillaAnticipo $a) => $this->enBorrador($a, '20.00', '2026-10-01'),
+            'descontado' => fn (PlanillaAnticipo $a) => $this->descontado($a, '20.00', '2026-10-16'),
+            'anulada' => fn (PlanillaAnticipo $a) => app(AnularPlanilla::class)->anular($this->actor, $this->descontado($a, '20.00', '2026-11-01'), 'Se hizo mal la quincena.'),
+        ];
+        $porQue = [
+            'borrador' => 'No se puede borrar: está puesto en el borrador de «Primera quincena de octubre». Sacalo de ahí primero.',
+            'descontado' => 'No se puede borrar: ya se descontó en una planilla.',
+            'anulada' => 'No se puede borrar: lo menciona una planilla anulada.',
+        ];
+
+        foreach ($casos as $caso => $descontar) {
+            $anticipo = $this->adelanto($this->ana, '60.00');
+            $descontar($anticipo);
+
+            $this->assertStringContainsString($porQue[$caso], $this->pagina(), $caso);
+            $this->borrar($anticipo)->assertSessionHasErrors(['borrar' => $porQue[$caso]]);
+            $this->assertModelExists($anticipo);
+        }
+
+        $this->assertStringNotContainsString('¿Borrar el adelanto', $this->pagina());
+        $this->assertSame(0, Activity::where('description', 'borró un adelanto')->count());
+    }
+
+    public function test_enlazado_a_un_pago_vigente_no_se_borra_y_revertido_ese_pago_si(): void
+    {
+        config(['gastos.enabled' => true]);
+        $pago = $this->pagoA('Ana Ficticio', '60.00');
+        $anticipo = app(RegistrarAnticipo::class)->registrar($this->actor, $this->ana, [
+            'fecha' => '2026-11-10', 'importe' => '60.00', 'moneda' => 'USD', 'pago_id' => $pago->id,
+        ]);
+
+        $porQue = 'No se puede borrar: salió por el pago #'.$pago->id.' de Gastos. Primero hay que revertir ese pago.';
+        $this->assertStringContainsString($porQue, $this->pagina());
+        $this->borrar($anticipo)->assertSessionHasErrors(['borrar' => $porQue]);
+        $this->assertModelExists($anticipo);
+
+        app(RegistrarPago::class)->revertir($this->actor, $pago, 'Se pagó de la caja equivocada.');
+
+        $this->borrar($anticipo)->assertSessionHasNoErrors();
+        $this->assertModelMissing($anticipo);
+    }
+
+    private function pagoA(string $beneficiario, string $importe): Pago
+    {
+        $gasto = Gasto::create([
+            'clave' => (string) Str::uuid(), 'huella_peticion' => str_repeat('0', 64),
+            'beneficiario' => $beneficiario, 'concepto' => 'Entrega de prueba', 'categoria' => 'Compras',
+            'ambito' => 'empresarial', 'naturaleza' => 'operativo', 'moneda' => 'USD', 'importe' => $importe,
+            'documentacion' => 'pendiente', 'responsable_id' => $this->actor->id, 'registrado_por' => $this->actor->id,
+        ]);
+        $cuota = $gasto->cuotas()->create(['numero' => 1, 'importe' => $importe, 'vence' => '2026-11-10']);
+
+        return app(RegistrarPago::class)->registrar($this->actor, [
+            'clave' => (string) Str::uuid(), 'importe' => $importe, 'fecha' => '2026-11-10', 'metodo' => 'efectivo',
+            'pagado_por' => $this->actor->id, 'sin_comprobante' => 'Pago de prueba en caja.',
+        ], [['cuota_id' => $cuota->id, 'importe' => $importe]]);
+    }
+
+    public function test_borrarlo_dos_veces_vuelve_a_la_lista_y_lo_dice(): void
+    {
+        $anticipo = $this->adelanto($this->ana, '60.00');
+
+        $this->borrar($anticipo);
+        $this->borrar($anticipo)->assertRedirect(route('planilla.anticipos'))->assertSessionHas('planilla.aviso', 'Ese adelanto ya estaba borrado.');
+
+        $this->assertSame(1, Activity::where('description', 'borró un adelanto')->count());
+    }
+
+    // ─────────────────────────── Borrarlo y descontarlo a la vez ───────────────────────────
+
+    public function test_si_otra_pestania_lo_descuenta_justo_antes_no_se_borra(): void
+    {
+        $anticipo = $this->adelanto($this->ana, '60.00');
+
+        // La página ofrecía borrarlo; mientras espera su turno, otra pestaña lo pone en un borrador.
+        $this->alBloquear('planilla_anticipos', fn () => $this->enBorrador($anticipo, '20.00'));
+
+        $this->borrar($anticipo)->assertSessionHasErrors(['borrar' => 'No se puede borrar: está puesto en el borrador de «Segunda quincena de noviembre». Sacalo de ahí primero.']);
+
+        $this->assertModelExists($anticipo);
+    }
+
+    public function test_si_otra_pestania_lo_borra_justo_antes_no_se_descuenta(): void
+    {
+        $anticipo = $this->adelanto($this->ana, '60.00');
+        $planilla = $this->enBorrador($anticipo, '15.00');
+        $lineas = [['planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => [[
+            'tipo' => 'descuento', 'concepto' => 'Adelanto', 'importe' => '20.00', 'destino' => 'anticipo', 'planilla_anticipo_id' => $anticipo->id,
+        ]]]];
+
+        // Pasó la validación y, mientras tomaba la planilla, otra pestaña lo borró.
+        $this->alBloquear('planillas', function () use ($anticipo) {
+            DB::table('planilla_conceptos')->update(['planilla_anticipo_id' => null]);
+            DB::table('planilla_anticipos')->where('id', $anticipo->id)->delete();
+        });
+
+        try {
+            app(PrepararPlanilla::class)->guardarLineas($this->actor, $planilla, $lineas);
+            $this->fail('No se puede descontar un adelanto que ya no existe.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['Ana Ficticio: ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.'], $e->validator->errors()->all());
+        }
+
+        $this->assertSame(['15.00'], DB::table('planilla_conceptos')->pluck('importe')->map(fn ($i) => number_format((float) $i, 2, '.', ''))->all(), 'El borrador queda como estaba.');
+    }
+
+    /** Una pestaña abierta desde antes manda un adelanto que ya se borró: se dice en palabras. */
+    public function test_descontar_uno_ya_borrado_lo_dice_en_palabras(): void
+    {
+        $anticipo = $this->adelanto($this->ana, '60.00');
+        $this->borrar($anticipo);
+
+        try {
+            $this->enBorrador($anticipo, '20.00');
+            $this->fail('No se puede descontar un adelanto que ya no existe.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['Ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.'], $e->validator->errors()->all());
+        }
+    }
+
+    /** En MySQL, lo que decide va con candado: sin él se lee la foto vieja y pasan los dos. */
+    public function test_borrar_y_descontar_toman_el_mismo_adelanto_con_candado(): void
+    {
+        $anticipo = $this->adelanto($this->ana, '60.00');
+        $sql = $this->consultasEnTransaccion();
+
+        $this->enBorrador($anticipo, '20.00');
+        $this->assertNotEmpty(array_filter($sql->getArrayCopy(), fn (array $q) => str_starts_with($q['sql'], 'select')
+            && $this->nombra($q['sql'], 'planilla_anticipos') && $this->llevaCandado($q['sql'])), 'Descontar no toma el adelanto.');
+
+        $sql->exchangeArray([]);
+        $this->borrar($anticipo);
+
+        $lecturas = array_values(array_filter(array_column($sql->getArrayCopy(), 'sql'), fn (string $q) => str_starts_with($q, 'select')));
+        $this->assertTrue($this->nombra($lecturas[0], 'planilla_anticipos') && $this->llevaCandado($lecturas[0]), 'Lo primero es tomar el adelanto.');
+        $this->assertTrue($this->nombra($lecturas[1], 'planilla_conceptos') && $this->llevaCandado($lecturas[1]), 'Los descuentos se leen con candado.');
+    }
+
+    /** Corre `$otra` una sola vez, justo cuando se toma con candado esa tabla. */
+    private function alBloquear(string $tabla, \Closure $otra): void
+    {
+        $this->consultasConCandado();
+        $hecho = false;
+
+        DB::listen(function ($q) use (&$hecho, $tabla, $otra) {
+            $sql = mb_strtolower($q->sql);
+
+            if (! $hecho && str_starts_with($sql, 'select') && preg_match('/from [`"]'.$tabla.'[`"]/', $sql) === 1 && $this->llevaCandado($sql)) {
+                $hecho = true;
+                $otra();
+            }
+        });
     }
 }

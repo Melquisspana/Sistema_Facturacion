@@ -1763,6 +1763,7 @@ final class PrepararPlanilla
         ], [
             'lineas.*.salario.required' => 'Cada persona necesita el salario del período.',
             'lineas.*.conceptos.*.concepto.required' => 'Escribí de qué es el ingreso o el descuento.',
+            'lineas.*.conceptos.*.planilla_anticipo_id.exists' => 'Ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.',
         ])->validate();
 
         // La misma persona no puede entrar dos veces en la misma planilla. Lo impide
@@ -1792,20 +1793,28 @@ final class PrepararPlanilla
      * alcanza: el de otra persona, uno en otra moneda o uno cuyo pago se revirtió
      * recuperarían dinero que esta persona nunca recibió.
      *
+     * Con candado, el mismo que toma {@see BorrarAnticipo}: uno mal anotado no se puede
+     * borrar mientras acá se lo pone en una planilla. Por id ascendente, después de las
+     * fichas y la planilla ({@see bloquearFichas()}).
+     *
      * @param  array<int, array<string, mixed>>  $lineas  ya validadas
      */
     private function comprobarAnticipos(Planilla $planilla, array $lineas): void
     {
+        $descuentaAnticipo = fn (array $concepto): bool => $concepto['tipo'] === 'descuento' && ($concepto['destino'] ?? null) === 'anticipo'
+            && filled($concepto['planilla_anticipo_id'] ?? null) && trim((string) ($concepto['importe'] ?? '')) !== '';
+
+        $ids = collect($lineas)->flatMap(fn (array $l) => $l['conceptos'] ?? [])->filter($descuentaAnticipo)->pluck('planilla_anticipo_id');
+        $anticipos = $ids->isEmpty() ? collect() : PlanillaAnticipo::whereKey($ids->unique()->values()->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
         foreach ($lineas as $linea) {
-            foreach ($linea['conceptos'] ?? [] as $concepto) {
-                if ($concepto['tipo'] !== 'descuento' || ($concepto['destino'] ?? null) !== 'anticipo'
-                    || blank($concepto['planilla_anticipo_id'] ?? null) || trim((string) ($concepto['importe'] ?? '')) === '') {
-                    continue;
-                }
+            foreach (array_filter($linea['conceptos'] ?? [], $descuentaAnticipo) as $concepto) {
+                $anticipo = $anticipos->get($concepto['planilla_anticipo_id']);
+                $motivo = $anticipo === null
+                    ? 'ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.'
+                    : $this->motivoContraAnticipo($anticipo, (int) $linea['planilla_empleado_id'], $planilla->moneda);
 
-                $anticipo = PlanillaAnticipo::findOrFail($concepto['planilla_anticipo_id']);
-
-                if ($motivo = $this->motivoContraAnticipo($anticipo, (int) $linea['planilla_empleado_id'], $planilla->moneda)) {
+                if ($motivo !== null) {
                     // Con el nombre delante, como en los reparos: con veinte personas hay
                     // que saber qué línea corregir.
                     $nombre = PlanillaEmpleado::whereKey($linea['planilla_empleado_id'])->value('nombre');

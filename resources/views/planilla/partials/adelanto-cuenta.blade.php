@@ -1,5 +1,6 @@
 {{-- La cuenta de UN adelanto, en orden: lo entregado, lo que ya se descontó y lo que queda.
-     Recibe `$a` (con conSaldos()) y `$empleado`. --}}
+     Recibe `$a` (con conSaldos()), `$empleado`, `$puedeDar` e `$impedimentos` (por qué no se
+     puede borrar cada uno: el botón sale solo si se puede). --}}
 @php
     use App\Services\Gastos\Dinero;
 
@@ -53,8 +54,17 @@
         Lo anotó {{ $a->registrador?->name ?? '—' }} el {{ $a->created_at->format('d/m/Y') }}
     </p>
 
-    {{-- Revertido el pago, ese dinero no se entregó: no hay papel que firmar. --}}
-    @unless ($revertido)
-        <a href="{{ route('planilla.anticipos.comprobante', $a) }}" class="inline-flex min-h-11 items-center font-medium text-indigo-600 underline">Comprobante<span class="sr-only"> del adelanto de {{ $empleado->nombre }} del {{ $a->fecha->format('d/m/Y') }}</span></a>
-    @endunless
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        {{-- Revertido el pago, ese dinero no se entregó: no hay papel que firmar. --}}
+        @unless ($revertido)
+            <a href="{{ route('planilla.anticipos.comprobante', $a) }}" class="inline-flex min-h-11 items-center font-medium text-indigo-600 underline">Comprobante<span class="sr-only"> del adelanto de {{ $empleado->nombre }} del {{ $a->fecha->format('d/m/Y') }}</span></a>
+        @endunless
+        @if ($puedeDar && $impedimentos[$a->id] === null)
+            {{-- La confirmación está al final de la página: acá adentro quedaría escondida con la fila. --}}
+            <button type="button" @click="$dispatch('open-modal', 'borrar-adelanto-{{ $a->id }}')" class="inline-flex min-h-11 items-center font-medium text-red-600 underline">Borrar<span class="sr-only"> el adelanto de {{ $empleado->nombre }} del {{ $a->fecha->format('d/m/Y') }}</span></button>
+        @endif
+    </div>
+    @if ($puedeDar && $impedimentos[$a->id] !== null)
+        <p class="text-xs text-gray-500">{{ $impedimentos[$a->id] }}</p>
+    @endif
 </li>

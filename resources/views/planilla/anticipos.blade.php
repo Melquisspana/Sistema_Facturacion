@@ -37,7 +37,7 @@
             @endif
             @if ($errors->any())
                 <div class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700" role="alert">
-                    @if ($volvio)<p class="font-medium">Revisá estos datos. No se guardó nada.</p>@endif
+                    <p class="font-medium">{{ $volvio ? 'Revisá estos datos. No se guardó nada.' : 'No se borró nada.' }}</p>
                     <ul class="list-inside list-disc">@foreach ($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul>
                 </div>
             @endif
@@ -97,4 +97,10 @@
             @endif
         </div>
     </div>
+
+    @if ($puedeDar)
+        @foreach ($deben->concat($noDeben)->flatMap(fn ($persona) => $persona['adelantos'])->filter(fn ($a) => $impedimentos[$a->id] === null) as $a)
+            @include('planilla.partials.borrar-adelanto')
+        @endforeach
+    @endif
 </x-app-layout>

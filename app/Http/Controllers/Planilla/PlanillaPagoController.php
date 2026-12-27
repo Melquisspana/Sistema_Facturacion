@@ -12,6 +12,7 @@ use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\Planilla\PlanillaObligacionTercero;
 use App\Models\User;
 use App\Services\Gastos\Dinero;
+use App\Services\Planilla\BorrarAnticipo;
 use App\Services\Planilla\ControlAdelantos;
 use App\Services\Planilla\EstadoPlanilla;
 use App\Services\Planilla\PagarPlanilla;
@@ -129,7 +130,7 @@ class PlanillaPagoController extends Controller
      * recibe además lo que necesita el formulario: lo que cada persona ya debe y lo que gana
      * por quincena, para avisarle antes de guardar.
      */
-    public function anticipos(Request $request, RegistrarAnticipo $anticipos, ControlAdelantos $control, SueldoHabitual $sueldos)
+    public function anticipos(Request $request, RegistrarAnticipo $anticipos, ControlAdelantos $control, SueldoHabitual $sueldos, BorrarAnticipo $borrar)
     {
         // Todo lo de esta pantalla son importes, también lo que gana cada quien.
         abort_unless($request->user()->can('planilla.salarios'), 403);
@@ -163,10 +164,21 @@ class PlanillaPagoController extends Controller
                     ]),
                 ]) : [],
                 'clave' => (string) Str::uuid(),
+                // Por qué no se puede borrar cada uno; null si se puede.
+                'impedimentos' => $personas->flatMap(fn (array $persona) => $persona['adelantos'])
+                    ->mapWithKeys(fn (PlanillaAnticipo $a) => [$a->id => $borrar->impedimento($a)]),
             ];
         }
 
         return view('planilla.anticipos', $datos);
+    }
+
+    public function borrarAnticipo(Request $request, PlanillaAnticipo $anticipo, BorrarAnticipo $borrar)
+    {
+        $borrar->borrar($request->user(), $anticipo, $request->all());
+
+        return redirect()->route('planilla.anticipos')->with('planilla.aviso', 'Adelanto de '
+            .Dinero::conMoneda($anticipo->importe, $anticipo->moneda).' de '.$anticipo->empleado->nombre.' borrado.');
     }
 
     public function guardarAnticipo(Request $request, PlanillaEmpleado $empleado, RegistrarAnticipo $anticipos, ControlAdelantos $control)
