@@ -257,6 +257,24 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
             array_map(fn (array $a) => [$a['id'], $a['pendiente']], $pantalla->viewData('anticipos')[$this->ana->id]));
     }
 
+    /**
+     * Con «atrás» o desde una pestaña vieja, «Preparar» de una planilla ya generada abre igual.
+     * El saldo ya tiene restado ese descuento: restarlo otra vez decía «Es más de lo que queda».
+     */
+    public function test_en_una_planilla_ya_generada_no_se_ofrece_cambiar_el_descuento_del_adelanto(): void
+    {
+        $anticipo = $this->anticipo();
+        $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-10-01'));
+        $planilla = Planilla::sole();
+        $this->get(route('planilla.preparar', $planilla))->assertOk()->assertSee('No descontar')->assertSee('Es más de lo que queda.');
+
+        $this->generarDesdePreparar($this->actor, $planilla, [['planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => [
+            ['tipo' => 'descuento', 'concepto' => 'Adelanto', 'importe' => '50.00', 'destino' => 'anticipo', 'planilla_anticipo_id' => $anticipo->id],
+        ]]])->assertSessionHasNoErrors();
+
+        $this->get(route('planilla.preparar', $planilla))->assertOk()->assertDontSee('No descontar')->assertDontSee('Es más de lo que queda.');
+    }
+
     public function test_con_el_anticipo_ya_recuperado_la_quincena_siguiente_se_genera_en_un_paso(): void
     {
         $anticipo = $this->anticipo();

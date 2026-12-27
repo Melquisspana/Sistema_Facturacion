@@ -423,8 +423,9 @@
                                 {{-- ── Sus adelantos ── Con un toque se descuenta todo; ahí mismo se pone
                                      menos o se quita. Si no lo toca, no se descuenta (Melqui, 26/12/2026).
                                      El campo no lleva name: escribe en el renglón del detalle, que es el
-                                     que se envía. A la Quincena 25 no se le descuenta nada. --}}
-                                @unless ($q25)
+                                     que se envía. A la Quincena 25 no se le descuenta nada, y en una ya
+                                     generada el saldo ya tiene restado ese descuento. --}}
+                                @if (! $q25 && $planilla->borrador())
                                     <template x-for="a in (anticipos[l.planilla_empleado_id] || [])" :key="a.id">
                                         <div class="mt-2" x-show="n(a.pendiente) > 0 || puestos(l, a).length">
                                             <p class="text-sm text-gray-700" x-text="'Adelanto del ' + a.fecha + ' · quedan ' + a.pendiente"></p>
@@ -446,7 +447,7 @@
                                             </template>
                                         </div>
                                     </template>
-                                @endunless
+                                @endif
                             </div>
 
                             {{-- ── Pago del período ── --}}
