@@ -275,7 +275,7 @@ class PlanillaController extends Controller
         // Quien está activo y, además, quien ya está en la planilla o se puede agregar:
         // quien se fue a mitad del período también tiene que poder devolver su anticipo.
         $enEstaPlanilla = $planilla->detalles->pluck('planilla_empleado_id')->merge($disponibles->pluck('id'));
-        $puestos = PlanillaAnticipo::whereKey($planilla->detalles->flatMap->conceptos->pluck('planilla_anticipo_id')->filter()->all())
+        $puestos = PlanillaAnticipo::whereHas('conceptos.detalle', fn ($d) => $d->where('planilla_id', $planilla->id))
             ->get()->groupBy('planilla_empleado_id');
 
         foreach (PlanillaEmpleado::where('activo', true)->orWhereIn('id', $enEstaPlanilla)->get() as $empleado) {
