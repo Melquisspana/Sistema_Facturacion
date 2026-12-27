@@ -31,8 +31,9 @@ use App\Services\Gastos\Dinero;
  *
  * La resta es la del día en que se entregó, que es la que se firmó: no cuenta los
  * adelantos anotados después ni lo que se descontó desde entonces. Si algo se descontó,
- * va dicho aparte, con lo que queda hoy, para que la suma cierre siempre. Lo único que
- * la cambia es anular la planilla que había descontado: eso se vuelve a deber.
+ * va dicho aparte, con lo que queda hoy, para que la suma cierre siempre. La cambia
+ * solo lo que deshace algo de antes: anular la planilla que descontó, o borrar o revertir
+ * un adelanto anterior.
  *
  * ═══════ El dinero se registra UNA vez ═══════
  *

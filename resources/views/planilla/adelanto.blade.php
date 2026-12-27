@@ -36,7 +36,7 @@
 
             @include('planilla.partials.impresos-estilo')
 
-            <div class="hoja-impresa">
+            <div class="hoja-impresa hi-dos-copias">
                 {{-- Original y copia son el mismo bloque, para que no puedan discrepar. --}}
                 @foreach (['', ' · copia'] as $sufijo)
                     @include('planilla.partials.membrete', [
@@ -88,7 +88,7 @@
                         </div>
                     </div>
                     @if ($resta['descontado_txt'] !== null)
-                        <p class="hi-condicion" style="margin-top:2mm">
+                        <p class="hi-condicion">
                             De ese saldo ya se descontaron {{ $anticipo->moneda }} {{ $resta['descontado_txt'] }}.
                             Al {{ \App\Support\HoraNegocio::hoy()->format('d/m/Y') }} quedan {{ $anticipo->moneda }} {{ $resta['queda_txt'] }} por descontar.
                         </p>
