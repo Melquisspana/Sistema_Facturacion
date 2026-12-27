@@ -145,7 +145,8 @@
                     <span class="saldo mono">Queda pendiente {{ $moneda }} {{ $l['pendiente_txt'] }}</span>
                 </div>
             @else
-                <p class="hi-completo">Pago completo · no queda saldo pendiente</p>
+                {{-- Sin hablar de saldos: puede seguir debiendo parte de un adelanto. --}}
+                <p class="hi-completo">Pago completo</p>
             @endif
 
             @if ($vac)

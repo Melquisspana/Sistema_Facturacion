@@ -122,7 +122,8 @@ class PlanillaFlujoController extends Controller
 
         $planilla->load('detalles.conceptos', 'detalles.gasto.cuotas', 'detalles.empleado', 'individual');
 
-        $formato = $request->query('formato') === 'recibo' ? 'recibo' : 'hoja';
+        // `todo`: la hoja y, detrás, los recibos, para imprimirlos de una vez.
+        $formato = in_array($request->query('formato'), ['recibo', 'todo'], true) ? $request->query('formato') : 'hoja';
         $esVacaciones = $planilla->clase === VacacionesAnuales::CLASE;
         $esIndemnizacion = $planilla->esIndemnizacion();
         $pagos = $this->pagosPorDetalle($planilla);
@@ -140,8 +141,9 @@ class PlanillaFlujoController extends Controller
             $p = $pagos[$detalle->id] ?? ['pagado' => 0, 'fecha' => null, 'entrego' => null];
             if (! $pagosActivos) {
                 // Sin seguimiento de pagos, el papel dice lo que recibe cada uno: lo que se
-                // firma es el total a pagar, no lo que el sistema tenga registrado.
-                $p = ['pagado' => $t['a_pagar'], 'fecha' => null, 'entrego' => null];
+                // firma es el total a pagar, no lo que el sistema tenga registrado. La fecha es la
+                // que se le puso a la planilla.
+                $p = ['pagado' => $t['a_pagar'], 'fecha' => $planilla->fecha_pago, 'entrego' => null];
                 $e['pendiente'] = 0;
             }
 
