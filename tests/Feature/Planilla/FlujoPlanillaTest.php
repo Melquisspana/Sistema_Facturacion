@@ -305,7 +305,7 @@ class FlujoPlanillaTest extends TestCase
             ]);
             $this->fail('El mismo pago no puede registrarse dos veces como anticipo.');
         } catch (ValidationException $e) {
-            $this->assertStringContainsString('ya está registrado como anticipo', $e->getMessage());
+            $this->assertStringContainsString('ya está anotado como adelanto', $e->getMessage());
         }
     }
 

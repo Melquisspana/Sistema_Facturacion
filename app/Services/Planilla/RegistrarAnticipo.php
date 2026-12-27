@@ -82,7 +82,7 @@ final class RegistrarAnticipo
                 // registrado perdería este anticipo.
                 if ($existente->fill($fila)->isDirty()) {
                     throw ValidationException::withMessages([
-                        'clave' => 'Ese formulario ya se había usado para otro anticipo: no se registró nada nuevo. Volvé a escribirlo acá.',
+                        'clave' => 'Ese formulario ya se había usado para otro adelanto: no se registró nada nuevo. Revisalo y guardalo otra vez.',
                     ]);
                 }
 
@@ -113,13 +113,13 @@ final class RegistrarAnticipo
                 // un gasto que quien registra el anticipo no tiene por qué ver.
                 if (! $this->esPagoDe($pago, $empleado)) {
                     throw ValidationException::withMessages([
-                        'pago_id' => 'Ese pago no se le hizo a '.$empleado->nombre.': no puede ser su anticipo.',
+                        'pago_id' => 'Ese pago no se le hizo a '.$empleado->nombre.': no puede ser su adelanto.',
                     ]);
                 }
 
                 if ($this->pagosDePlanilla()->where('a.pago_id', $pago->id)->exists()) {
                     throw ValidationException::withMessages([
-                        'pago_id' => 'Ese pago es de una planilla, lo que se le pagó por su trabajo: no puede ser un anticipo.',
+                        'pago_id' => 'Ese pago es de una planilla, lo que se le pagó por su trabajo: no puede ser un adelanto.',
                     ]);
                 }
 
@@ -127,13 +127,13 @@ final class RegistrarAnticipo
                 // escribirlo se le descontaría del sueldo.
                 if (Dinero::centavos($datos['importe']) > Dinero::centavos((string) $pago->importe)) {
                     throw ValidationException::withMessages([
-                        'importe' => 'El anticipo no puede ser mayor que el pago con el que se entregó ('.$pago->moneda.' '.$pago->importe.').',
+                        'importe' => 'El adelanto no puede ser mayor que el pago con el que se entregó ('.$pago->moneda.' '.$pago->importe.').',
                     ]);
                 }
 
                 if (PlanillaAnticipo::where('pago_id', $pago->id)->exists()) {
                     throw ValidationException::withMessages([
-                        'pago_id' => 'Ese pago ya está registrado como anticipo. Un mismo pago no puede recuperarse dos veces.',
+                        'pago_id' => 'Ese pago ya está anotado como adelanto. Un mismo pago no se descuenta dos veces.',
                     ]);
                 }
             }

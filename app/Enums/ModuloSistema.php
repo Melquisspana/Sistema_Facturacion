@@ -98,7 +98,7 @@ enum ModuloSistema: string
             self::Planta => 'Insumos, recepciones, traslados, lotes y existencias de la planta.',
             self::Asistencia => 'Marcaciones con el lector de huella y jornadas, dentro de Personal.',
             self::Planilla => 'Planillas de sueldos y fichas de las personas, dentro de Personal.',
-            self::PlanillaPagos => 'Lo pagado de cada planilla y los anticipos; necesita Planilla encendida. Los pagos quedan registrados en Gastos.',
+            self::PlanillaPagos => 'Lo pagado de cada planilla; necesita Planilla encendida. Los pagos quedan registrados en Gastos.',
             self::OrdenesRecibidas => 'La lista de órdenes de compra que llegaron por correo, en Ventas y facturación. El correo se sigue leyendo aunque esté apagada.',
             self::BorradoresClaude => 'Claude puede dejar créditos fiscales en borrador; emitirlos lo hace una persona.',
         };
@@ -112,7 +112,7 @@ enum ModuloSistema: string
             self::Planta => 'Desaparece el área «Producción» del menú y sus pantallas responden «no encontrado», también para la administración.',
             self::Asistencia => 'Desaparece Asistencia de Personal y los lectores de huella dejan de registrar marcaciones: el servidor les responde «no encontrado».',
             self::Planilla => 'Desaparece Planilla de Personal, sus pantallas responden «no encontrado» y deja de llegar el correo que la recuerda.',
-            self::PlanillaPagos => 'La planilla deja de llevar lo pagado: no se ven las pantallas de pagos ni de anticipos, y la hoja impresa muestra el total a pagar de cada persona.',
+            self::PlanillaPagos => 'La planilla deja de llevar lo pagado: no se ven las pantallas de pagos y la hoja impresa muestra el total a pagar de cada persona. Los adelantos se siguen anotando y descontando igual.',
             self::OrdenesRecibidas => 'Desaparece «Órdenes recibidas» del menú y su pantalla y el PDF de cada orden responden «no encontrado». Las órdenes se siguen leyendo del correo, se ofrecen al facturar y salen en «PDF + orden».',
             self::BorradoresClaude => 'Claude ya no puede dejar borradores. Los que ya dejó siguen en Facturación.',
         };

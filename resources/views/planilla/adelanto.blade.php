@@ -14,7 +14,7 @@
                     <button type="button" onclick="window.print()" class="no-imprimir inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">Imprimir</button>
                 @endunless
                 <a href="{{ route('planilla.anticipos') }}"
-                   class="inline-flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">Volver</a>
+                   class="inline-flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">Volver a Adelantos</a>
             </div>
         </div>
     </x-slot>

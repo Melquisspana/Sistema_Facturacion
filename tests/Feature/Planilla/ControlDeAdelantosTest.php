@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Planilla;
 
+use App\Enums\ModuloSistema;
 use App\Enums\PermisoSistema;
 use App\Models\Gastos\Gasto;
 use App\Models\Gastos\Pago;
@@ -678,5 +679,31 @@ class ControlDeAdelantosTest extends TestCase
                 $otra();
             }
         });
+    }
+
+    // ─────────────────────────── La palabra es «adelanto» ───────────────────────────
+
+    public function test_el_menu_y_la_pantalla_dicen_adelantos(): void
+    {
+        config(['gastos.enabled' => true]);
+        $this->adelanto($this->ana, '60.00');
+
+        $html = $this->actingAs($this->actor)->get(route('planilla.anticipos'))->assertOk()
+            ->assertSee('>Adelantos</h1>', false)->getContent();
+        $this->assertMatchesRegularExpression('#<a\s[^>]*href="[^"]*/planilla/anticipos"[^>]*>\s*(<[^>]*>\s*)*Adelantos#', $html);
+
+        // Lo que se lee: ni en el texto ni en lo que dice cada campo.
+        $this->assertStringNotContainsStringIgnoringCase('anticipo', strip_tags(preg_replace('#<script.*?</script>#s', '', $html)));
+    }
+
+    /** Lo decía al revés: con los pagos apagados, Adelantos sigue funcionando. */
+    public function test_apagar_los_pagos_de_planilla_no_apaga_adelantos_y_lo_dice(): void
+    {
+        $this->assertStringContainsString('Los adelantos se siguen anotando y descontando igual.', ModuloSistema::PlanillaPagos->alApagar());
+
+        config(['planilla.pagos_enabled' => false]);
+        $this->assertFalse(ModuloSistema::PlanillaPagos->activo());
+        $this->dar()->assertSessionHasNoErrors();
+        $this->assertStringContainsString('Te deben $50.00', $this->pagina());
     }
 }

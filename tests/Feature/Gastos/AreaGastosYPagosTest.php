@@ -89,7 +89,7 @@ class AreaGastosYPagosTest extends TestCase
         $this->assertStringContainsString(route('gastos.pagos.index', [], false), $sidebar);
 
         $this->assertStringNotContainsString('/planilla', $sidebar);
-        $this->assertStringNotContainsString('>Anticipos', $sidebar);
+        $this->assertStringNotContainsString('Adelantos', $sidebar);
     }
 
     public function test_y_tampoco_entra_por_la_url(): void
