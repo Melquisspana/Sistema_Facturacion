@@ -317,6 +317,9 @@ class PlanillaFlujoController extends Controller
                 'anterior_txt' => Dinero::mostrar($resta['pendiente_anterior']),
                 'este_txt' => Dinero::mostrar($resta['este_adelanto']),
                 'nuevo_txt' => Dinero::mostrar($resta['nuevo_saldo']),
+                // Solo si ya se descontó algo desde que se entregó.
+                'descontado_txt' => $resta['ya_descontado'] > 0 ? Dinero::mostrar($resta['ya_descontado']) : null,
+                'queda_txt' => Dinero::mostrar($resta['queda']),
             ],
             'negocio' => $identidad->negocio(),
             'empleadora' => $identidad->empleadora(),

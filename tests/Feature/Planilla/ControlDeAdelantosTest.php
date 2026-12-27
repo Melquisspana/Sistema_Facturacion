@@ -380,4 +380,64 @@ class ControlDeAdelantosTest extends TestCase
 
         $this->assertSame(1, PlanillaAnticipo::count());
     }
+
+    // ─────────────────────────── El comprobante que se firma ───────────────────────────
+
+    /**
+     * La resta del papel: anterior + este = nuevo, y si ya se descontó algo, cuánto y cuánto
+     * queda. En las dos copias, la que firma y la del archivo.
+     */
+    private function assertComprobante(PlanillaAnticipo $anticipo, string $anterior, string $este, string $nuevo, ?string $yaDescontado = null): void
+    {
+        $html = $this->actingAs($this->actor)->get(route('planilla.anticipos.comprobante', $anticipo))->assertOk()->getContent();
+        $texto = preg_replace('/\s+/', ' ', html_entity_decode(strip_tags(preg_replace('/<[^>]+>/', ' $0', $html))));
+
+        $this->assertSame(2, substr_count($texto,
+            "Saldo pendiente anterior {$anterior} Este adelanto {$este} Nuevo saldo por descontar {$nuevo}"), $texto);
+        $this->assertSame($yaDescontado === null ? 0 : 2, substr_count($texto, 'De ese saldo ya se descontaron'));
+
+        if ($yaDescontado !== null) {
+            $this->assertSame(2, substr_count($texto, 'De ese saldo ya se descontaron '.$yaDescontado));
+        }
+    }
+
+    public function test_reimprimir_un_comprobante_no_cuenta_los_adelantos_que_se_dieron_despues(): void
+    {
+        $primero = $this->adelanto($this->ana, '60.00');
+        $this->travel(5)->days();
+        $segundo = $this->adelanto($this->ana, '40.00');
+
+        $this->assertComprobante($primero, '0.00', '60.00', '60.00');
+        $this->assertComprobante($segundo, '60.00', '40.00', '100.00');
+    }
+
+    public function test_si_despues_se_desconto_algo_el_comprobante_lo_dice_y_la_suma_cierra(): void
+    {
+        $primero = $this->adelanto($this->ana, '60.00');
+        $this->travel(1)->hours();
+        $this->descontado($primero, '20.00', '2026-11-16');
+        $this->travel(1)->days();
+        $segundo = $this->adelanto($this->ana, '40.00');
+
+        // El día que se entregó: ya había devuelto 20 del primero.
+        $this->assertComprobante($segundo, '40.00', '40.00', '80.00');
+
+        $this->travelTo('2026-12-27 09:00:00');
+        $this->descontado($segundo, '15.00', '2026-12-01');
+
+        $this->assertComprobante($segundo, '40.00', '40.00', '80.00', 'USD 15.00. Al 27/12/2026 quedan USD 65.00 por descontar.');
+        // El del primero tampoco cambia lo que decía: 0 + 60, y de eso ya van 20.
+        $this->assertComprobante($primero, '0.00', '60.00', '60.00', 'USD 20.00. Al 27/12/2026 quedan USD 40.00 por descontar.');
+    }
+
+    public function test_el_comprobante_no_mezcla_monedas_ni_un_borrador(): void
+    {
+        config(['gastos.monedas' => ['USD', 'EUR']]);
+        $this->adelanto($this->ana, '35.00', moneda: 'EUR');
+        $this->adelanto($this->bruno, '10.00');
+        $anticipo = $this->adelanto($this->ana, '60.00');
+        $this->enBorrador($anticipo, '20.00');
+
+        $this->assertComprobante($anticipo, '0.00', '60.00', '60.00');
+    }
 }

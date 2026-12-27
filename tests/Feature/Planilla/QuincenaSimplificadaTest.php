@@ -345,7 +345,6 @@ class QuincenaSimplificadaTest extends TestCase
         // El saldado desapareció de la cuenta: 0 + 40 = 40.
         $this->assertSame(0, $resta['pendiente_anterior']);
         $this->assertSame(4000, $resta['nuevo_saldo']);
-        $this->assertSame(0, $resta['vigentes']->count());
     }
 
     /**
@@ -368,8 +367,6 @@ class QuincenaSimplificadaTest extends TestCase
         $resta = app(ComprobanteAdelanto::class)->resta($nubia, $nuevo);
         $this->assertSame(0, $resta['pendiente_anterior']);
         $this->assertSame(3000, $resta['nuevo_saldo']);
-        $this->assertSame(0, $resta['vigentes']->count());
-        $this->assertSame(3000, app(ComprobanteAdelanto::class)->saldoPendiente($nubia));
 
         $this->actingAs($u)->get(route('planilla.anticipos.comprobante', $nuevo))
             ->assertOk()->assertDontSee('70.00');

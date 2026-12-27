@@ -71,7 +71,8 @@
 
                     {{-- La resta acordada: saldo PENDIENTE anterior + este adelanto.
                          No la suma de lo adelantado alguna vez: eso le reclamaría a la
-                         persona dinero que ya devolvió. --}}
+                         persona dinero que ya devolvió. Es la del día en que se entregó,
+                         también al reimprimir. --}}
                     <div class="hi-saldo">
                         <div>
                             <span class="et">Saldo pendiente anterior</span>
@@ -86,6 +87,12 @@
                             <span class="val mono">{{ $resta['nuevo_txt'] }}</span>
                         </div>
                     </div>
+                    @if ($resta['descontado_txt'] !== null)
+                        <p class="hi-condicion" style="margin-top:2mm">
+                            De ese saldo ya se descontaron {{ $anticipo->moneda }} {{ $resta['descontado_txt'] }}.
+                            Al {{ \App\Support\HoraNegocio::hoy()->format('d/m/Y') }} quedan {{ $anticipo->moneda }} {{ $resta['queda_txt'] }} por descontar.
+                        </p>
+                    @endif
 
                     <div class="hi-firmas">
                         <div class="bloque">
