@@ -13,8 +13,10 @@ use App\Services\Planilla\ConfirmarPlanilla;
 use App\Services\Planilla\PrepararPlanilla;
 use App\Services\Planilla\RegistrarAnticipo;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\Models\Permission;
@@ -326,5 +328,56 @@ class ControlDeAdelantosTest extends TestCase
         $this->actingAs($this->actor)->get(route('planilla.anticipos'))->assertOk()
             ->assertSee('¿Salió por un pago ya registrado?')
             ->assertSee('Sin pago enlazado');
+    }
+
+    /**
+     * Un doble toque con mala señal manda el mismo formulario dos veces a la vez: los dos miran
+     * antes de que ninguno guarde y el índice único frena al segundo. Se imita con otro envío
+     * que guarda justo antes de que este escriba.
+     */
+    private function otroEnvioGanaLaCarrera(array $fila): void
+    {
+        $guardar = fn () => DB::table('planilla_anticipos')->insert($fila + [
+            'moneda' => 'USD', 'referencia' => 'Recibo 148', 'descripcion' => 'Para la escuela', 'registrado_por' => $this->actor->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $paso = 0;
+
+        PlanillaAnticipo::creating(function () use (&$paso, $guardar) {
+            $paso++ === 0 && $guardar();
+        });
+        // Lo de arriba quedó dentro de la transacción que choca y se deshace con ella: el del
+        // otro envío ya está guardado de verdad.
+        Event::listen(TransactionRolledBack::class, function () use (&$paso, $guardar) {
+            $paso === 1 && $guardar();
+            $paso++;
+        });
+    }
+
+    public function test_dos_envios_a_la_vez_del_mismo_formulario_registran_uno_y_el_segundo_avisa_igual(): void
+    {
+        $clave = (string) Str::uuid();
+        $this->otroEnvioGanaLaCarrera([
+            'clave' => $clave, 'planilla_empleado_id' => $this->ana->id, 'fecha' => '2026-12-20', 'importe' => '50.00',
+        ]);
+
+        $this->dar(['clave' => $clave])
+            ->assertRedirect(route('planilla.anticipos'))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('planilla.aviso', 'Adelanto de $50.00 registrado para Ana Ficticio. Ahora debe $50.00.');
+
+        $this->assertSame(1, PlanillaAnticipo::count());
+    }
+
+    public function test_si_el_que_gano_la_carrera_era_otro_adelanto_lo_dice_y_no_lo_da_por_registrado(): void
+    {
+        $clave = (string) Str::uuid();
+        $this->otroEnvioGanaLaCarrera([
+            'clave' => $clave, 'planilla_empleado_id' => $this->bruno->id, 'fecha' => '2026-12-20', 'importe' => '50.00',
+        ]);
+
+        $this->dar(['clave' => $clave])->assertSessionHasErrors('clave')->assertSessionMissing('planilla.aviso');
+
+        $this->assertSame(1, PlanillaAnticipo::count());
     }
 }

@@ -10,6 +10,7 @@ use App\Services\Gastos\AccesoGastos;
 use App\Services\Gastos\Dinero;
 use App\Support\HoraNegocio;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -74,7 +75,7 @@ final class RegistrarAnticipo
             'descripcion' => $datos['descripcion'] ?? null,
         ];
 
-        return DB::transaction(function () use ($usuario, $empleado, $datos, $clave, $fila) {
+        $registrar = fn () => DB::transaction(function () use ($usuario, $empleado, $datos, $clave, $fila) {
             if ($existente = PlanillaAnticipo::where('clave', $clave)->first()) {
                 // La misma clave con los mismos datos es un doble clic. Con otros, es una página ya
                 // usada (una pestaña duplicada, «atrás» en algunos navegadores): darlo por
@@ -139,6 +140,15 @@ final class RegistrarAnticipo
 
             return PlanillaAnticipo::create($fila + ['clave' => $clave, 'registrado_por' => $usuario->id]);
         });
+
+        try {
+            return $registrar();
+        } catch (UniqueConstraintViolationException) {
+            // Dos envíos a la vez del mismo formulario (o dos que enlazan el mismo pago): ninguno
+            // vio al otro y el índice único frenó a este. El otro ya quedó guardado, así que al
+            // mirar de nuevo se responde lo mismo que a un doble clic.
+            return $registrar();
+        }
     }
 
     /**
