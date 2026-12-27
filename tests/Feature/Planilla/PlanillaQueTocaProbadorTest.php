@@ -321,6 +321,25 @@ class PlanillaQueTocaProbadorTest extends TestCase
         $this->assertSame(['2026-12-Q1', '2026-12-Q2', '2027-01-Q1'], Planilla::orderBy('desde')->pluck('periodo')->all());
     }
 
+    public function test_la_que_se_paga_tarde_sale_con_la_fecha_de_hoy_en_todo_el_papel(): void
+    {
+        $this->travelTo('2026-12-14 09:00:00');
+        $this->generar('quincenal', '2026-12-01');
+
+        // Tocaba el 31/12 y se hace el martes 5 de enero: lo que se firma dice cuándo se paga de verdad.
+        $this->travelTo('2027-01-05 09:00:00');
+        $this->assertStringContainsString('Tocaba pagarla el jueves 31/12/2026.', (string) $this->tarjeta());
+        $this->tocar('Hacer la planilla');
+        $this->pantalla->assertSee('16/12/2026 al 31/12/2026')->assertSee('pago el 05/01/2027')->assertSee('525.00');
+        $this->tocar('Sí, generar la planilla')->tocar('Hoja y recibos');
+        $this->pantalla->assertSeeInOrder(['Pagada el 05/01/2027', 'Fecha del pago', '05/01/2027', 'Fecha del pago', '05/01/2027'])
+            ->assertDontSee('Pagada el 31/12/2026');
+
+        // Sigue siendo la quincena de diciembre: solo cambia cuándo se pagó.
+        $planilla = Planilla::latest('id')->first();
+        $this->assertSame(['2026-12-Q2', '2027-01-05'], [$planilla->periodo, $planilla->fecha_pago->toDateString()]);
+    }
+
     #[TestWith(['2027-01-27', '2027-01-28', 'El sábado 30 toca pagar la planilla', 'segunda quincena de enero', '30/01/2027', '2027-01-31'])]
     #[TestWith(['2027-02-24', '2027-02-25', 'El sábado 27 toca pagar la planilla', 'segunda quincena de febrero', '27/02/2027', '2027-02-28'])]
     #[TestWith(['2027-08-11', '2027-08-12', 'El sábado 14 toca pagar la planilla', 'primera quincena de agosto', '14/08/2027', '2027-08-15'])]

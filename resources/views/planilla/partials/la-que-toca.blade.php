@@ -17,7 +17,8 @@
             'fecha' => $toca['desde'],
             'clase' => 'regular',
             'moneda' => config('gastos.monedas')[0],
-            'fecha_pago' => $toca['fecha_pago']->toDateString(),
+            // La que se paga tarde sale con la fecha de hoy: es la que lleva el papel que se firma.
+            'fecha_pago' => $toca['atrasada'] ? \App\Support\HoraNegocio::fechaHoy() : $toca['fecha_pago']->toDateString(),
         ])],
     };
     $pago = $toca['fecha_pago']->locale('es')->translatedFormat('l d/m/Y');

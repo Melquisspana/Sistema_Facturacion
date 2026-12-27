@@ -378,7 +378,7 @@ Una tarjeta con **una sola acción** (`planilla/partials/la-que-toca`) dice qué
 
 - **Arriba de Planillas**, siempre que haya alguien a quien pagarle: caja blanca con el botón principal. Para no tener dos principales, «Generar una planilla» pasa a secundario y se llama «Otra planilla».
 - **En el Inicio**, debajo de los avisos abiertos, solo desde dos días de trabajo antes del pago y hasta que se genere: la caja ámbar de «espera», como `<section>` con su título y sin `role="alert"`, y el enlace de 44 px. No se guarda en caché, así que generada se quita en el acto. Si algo falla al calcularla, el Inicio carga igual sin ella.
-- **La acción** dice cómo va: «Hacer la planilla» entra directo a la revisión con la quincena y la fecha de pago puestas (la revisión no guarda nada), «Seguir» abre el borrador e «Imprimir», la hoja de la que ya está hecha.
+- **La acción** dice cómo va: «Hacer la planilla» entra directo a la revisión con la quincena y la fecha de pago puestas, que si ya pasó es la de hoy (la revisión no guarda nada), «Seguir» abre el borrador e «Imprimir», la hoja de la que ya está hecha.
 - **Solo cantidades**, nunca nombres ni importes. La ve quien puede hacer la planilla y ver los importes, con Planilla encendida.
 - **El correo que la recuerda** (`emails/planilla-recordatorio`) dice lo mismo: uno solo por quincena, dos días de trabajo antes, a las 7, a la lista de Configuración › Módulos › Avisos de fallas. Lleva el aspecto del resumen de pedidos (`mail::documento`, tema `documento`), con el botón de 44 px que abre Planillas.
 - En la lista de Planillas cada una se nombra en palabras («Segunda quincena de diciembre») con las fechas debajo; el código (2026-12-Q2) queda en la ficha y en el papel.
