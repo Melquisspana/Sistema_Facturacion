@@ -20,7 +20,12 @@
                     @if ($vacaciones['por_pagar'] > 0 && $verImportes)
                         <a href="{{ route('planilla.vacaciones') }}" class="inline-flex min-h-11 items-center text-sm text-gray-500 underline hover:text-gray-700">Vacaciones por pagar ({{ $vacaciones['por_pagar'] }})</a>
                     @endif
-                    <a href="{{ route('planilla.create') }}" class="inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">Generar una planilla</a>
+                    {{-- Con la tarjeta de la que toca, la acción principal es la de la tarjeta. --}}
+                    @if ($toca)
+                        <a href="{{ route('planilla.create') }}" class="inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">Otra planilla</a>
+                    @else
+                        <a href="{{ route('planilla.create') }}" class="inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">Generar una planilla</a>
+                    @endif
                 </div>
             @endcan
         </div>
@@ -30,6 +35,10 @@
         <div class="mx-auto max-w-6xl space-y-3">
             @if (session('planilla.aviso'))
                 <div class="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800" role="status">{{ session('planilla.aviso') }}</div>
+            @endif
+
+            @if ($toca)
+                @include('planilla.partials.la-que-toca')
             @endif
 
             <p class="rounded-md border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-gray-600">
@@ -50,9 +59,9 @@
             @if ($planillas->isEmpty())
                 <div class="rounded-lg border border-dashed border-gray-300 bg-white px-4 py-10 text-center">
                     <p class="text-sm text-gray-600">Todavía no hay ninguna planilla.</p>
-                    @can('planilla.gestionar')
+                    @if (! $toca && auth()->user()->can('planilla.gestionar'))
                         <a href="{{ route('planilla.create') }}" class="mt-3 inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">Generar la primera</a>
-                    @endcan
+                    @endif
                 </div>
             @else
                 <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
