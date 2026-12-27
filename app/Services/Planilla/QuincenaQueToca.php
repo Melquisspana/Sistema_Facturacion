@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * La quincena que toca hacer: cuál es, cómo va, cuándo se paga y desde cuándo se avisa.
  *
- * Melqui, 26/12/2026: se paga el 15 y el último día del mes; si cae domingo, el sábado. Se
+ * Reglas del dueño, 26/12/2026: se paga el 15 y el último día del mes; si cae domingo, el sábado. Se
  * avisa dos días de trabajo antes, y el sábado se trabaja. No conoce feriados.
  *
  * Es la de hoy, o la anterior si quedó sin hacer. Solo mira la quincena normal de todos: una

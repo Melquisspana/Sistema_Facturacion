@@ -20,7 +20,7 @@ use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 /**
- * Qué quincena toca hacer, cuándo se paga y desde cuándo se avisa (Melqui, 26/12/2026): se
+ * Qué quincena toca hacer, cuándo se paga y desde cuándo se avisa (regla del dueño, 26/12/2026): se
  * paga el 15 y el último día del mes; si cae domingo, el sábado; se avisa dos días de
  * trabajo antes, y el sábado se trabaja. Las fechas esperadas salen del calendario.
  * Datos ficticios.

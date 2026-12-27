@@ -27,7 +27,7 @@ use Tests\TestCase;
 
 /**
  * La planilla que toca, a la vista: la tarjeta de arriba de Planillas y la del Inicio, que
- * entran directo a la revisión (Melqui, 26/12/2026). Solo cantidades: ni nombres ni importes.
+ * entran directo a la revisión (regla del dueño, 26/12/2026). Solo cantidades: ni nombres ni importes.
  * Datos ficticios.
  */
 class PlanillaQueTocaEnPantallaTest extends TestCase
