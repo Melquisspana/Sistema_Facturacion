@@ -1,7 +1,8 @@
 @props(['titulo'])
 {{-- Como mail::message, pero con el encabezado de la empresa: el logo como un sello, el nombre
      de la empresa y, debajo, el nombre del correo en el rojo de la marca. Va con el tema
-     «documento» (themes/documento.css). Hoy lo usa solo el resumen diario de pedidos.
+     «documento» (themes/documento.css). Lo usan el resumen diario de pedidos y el recordatorio
+     de la planilla.
      El logo va por su dirección, `mail.logo_url` (MAIL_LOGO_URL en el .env; Melqui,
      30/11/2026): un PNG de 216×216 con su círculo blanco, que se ve igual en el modo oscuro de
      Gmail, publicado por la página web. Nunca incrustado ni adjunto: incrustado (cid:) llegaba

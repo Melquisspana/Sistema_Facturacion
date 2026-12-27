@@ -1,8 +1,8 @@
 /*
  * Tema de correo «documento»: copia del tema de Laravel (default.css) con los colores, la
  * letra y el ancho cambiados, más el encabezado .doc-* de mail::documento. Laravel lo
- * pasa a estilos en línea. Hoy lo usa solo el correo del resumen diario de pedidos
- * ($theme = 'documento'); los demás correos van con el tema de Laravel y no cambian.
+ * pasa a estilos en línea. Lo usan el resumen diario de pedidos y el recordatorio de la
+ * planilla ($theme = 'documento'); los demás correos van con el tema de Laravel y no cambian.
  *
  * FLUIDO (Melqui, 30/11/2026: en el celular de la dueña, con la letra grande, se veía
  * chiquito y raro). La tarjeta, el encabezado y el pie van a todo el ancho de la pantalla
@@ -274,7 +274,8 @@ img {
     padding: 32px;
 }
 
-/* Buttons */
+/* Buttons: el renglón de 24 px con 11 px arriba y abajo pasa de 44, para tocarlo en el celular.
+   Con 10 justos, el redondeo de algunas pantallas lo deja en 43. */
 
 .action {
     -premailer-cellpadding: 0;
@@ -299,10 +300,10 @@ img {
 .button-blue,
 .button-primary {
     background-color: #C23B26;
-    border-bottom: 8px solid #C23B26;
+    border-bottom: 11px solid #C23B26;
     border-left: 18px solid #C23B26;
     border-right: 18px solid #C23B26;
-    border-top: 8px solid #C23B26;
+    border-top: 11px solid #C23B26;
 }
 
 .button-green,

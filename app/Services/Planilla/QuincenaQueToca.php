@@ -35,20 +35,45 @@ final class QuincenaQueToca
      */
     public function buscar(): ?array
     {
-        $hoy = CarbonImmutable::parse(HoraNegocio::fechaHoy());
+        return $this->anteriorSinHacer() ?? $this->deHoy();
+    }
+
+    /**
+     * La de hoy, aunque la anterior siga sin hacer: el correo sale por cada quincena.
+     *
+     * @return array{periodo: string, desde: string, hasta: string, nombre: string, etiqueta: string, fecha_pago: CarbonImmutable, avisar_desde: CarbonImmutable, estado: 'falta'|'a_medias'|'lista', planilla: ?Planilla, con_adelanto: int, avisar: bool, atrasada: bool}|null
+     */
+    public function deHoy(): ?array
+    {
+        $hoy = $this->hoy();
+
+        return $this->mirar($this->periodos->para('quincenal', $hoy), $hoy);
+    }
+
+    /**
+     * La anterior a la de hoy, solo si quedó sin hacer.
+     *
+     * @return array{periodo: string, desde: string, hasta: string, nombre: string, etiqueta: string, fecha_pago: CarbonImmutable, avisar_desde: CarbonImmutable, estado: 'falta'|'a_medias'|'lista', planilla: ?Planilla, con_adelanto: int, avisar: bool, atrasada: bool}|null
+     */
+    public function anteriorSinHacer(): ?array
+    {
+        $hoy = $this->hoy();
         $deHoy = $this->periodos->para('quincenal', $hoy);
         $anterior = $this->periodos->para('quincenal', CarbonImmutable::parse($deHoy['desde'])->subDay());
 
         // Con el sistema recién empezado no se reclama una quincena de antes de usarlo.
-        if ($this->quincenas()->whereDate('desde', '<=', $anterior['desde'])->exists()) {
-            $pendiente = $this->mirar($anterior, $hoy);
-
-            if ($pendiente !== null && $pendiente['estado'] !== 'lista') {
-                return $pendiente;
-            }
+        if (! $this->quincenas()->whereDate('desde', '<=', $anterior['desde'])->exists()) {
+            return null;
         }
 
-        return $this->mirar($deHoy, $hoy);
+        $pendiente = $this->mirar($anterior, $hoy);
+
+        return $pendiente !== null && $pendiente['estado'] !== 'lista' ? $pendiente : null;
+    }
+
+    private function hoy(): CarbonImmutable
+    {
+        return CarbonImmutable::parse(HoraNegocio::fechaHoy());
     }
 
     /**

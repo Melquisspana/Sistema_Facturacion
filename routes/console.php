@@ -3,6 +3,7 @@
 use App\Ajustes\Integraciones\ConfiguracionGmail;
 use App\Enums\ModuloSistema;
 use App\Facades\Ajustes;
+use App\Services\Planilla\RecordatorioPlanilla;
 use App\Services\Rutas\ResumenDiarioPedidos;
 use App\Support\HoraNegocio;
 use Illuminate\Foundation\Inspiring;
@@ -355,6 +356,19 @@ Schedule::command('pedidos:correo-diario')
     ->timezone(HoraNegocio::zona())
     ->withoutOverlapping(10)
     ->appendOutputTo(storage_path('logs/pedidos-correo-diario.log'));
+
+/*
+| Planilla: el correo que la recuerda, uno por quincena, dos días de trabajo antes de pagar.
+| Toca a las 7 de la mañana, hora de El Salvador. Corre cada hora hasta las 18 para que no se
+| pierda si a las 7 el servidor estaba apagado o el correo falló: ya mandado, no se repite
+| (la marca es la bitácora, ver App\Services\Planilla\RecordatorioPlanilla).
+*/
+Schedule::command('planilla:recordatorio')
+    ->cron('0 '.RecordatorioPlanilla::HORA.'-18 * * *')
+    ->timezone(HoraNegocio::zona())
+    ->when(fn () => ModuloSistema::Planilla->activo())
+    ->withoutOverlapping(10)
+    ->appendOutputTo(storage_path('logs/planilla-recordatorio.log'));
 
 // La tienda se recorre desde el principio en cada pasada; el cursor solo pagina.
 Schedule::command('tienda:traer-pedidos --aplicar')

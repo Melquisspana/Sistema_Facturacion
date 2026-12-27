@@ -103,6 +103,7 @@ Todas necesitan **un solo** programador que corra `schedule:run` cada minuto. Lo
 | `cobros:leer-correos --aplicar` | cada 30 min | Gmail y ajustes de cobros |
 | `alertas:revisar` | cada 5 min | `ALERTAS_ENABLED` |
 | `rutas:finalizar-automaticas` | 04:00 | ninguno |
+| `planilla:recordatorio` | cada hora, de 07:00 a 18:00 (manda uno por quincena) | módulo Planilla |
 | **`backup:mysql-diario --origen=automatico`** | 02:00 | **no está en `routes/console.php`**: hoy lo dispara una tarea de Windows |
 
 Las horas fijas dependen de la zona `America/El_Salvador`. Los registros van a `storage/logs/*.log`.

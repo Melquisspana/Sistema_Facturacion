@@ -111,7 +111,7 @@ enum ModuloSistema: string
             self::Gastos => 'Desaparece el área «Gastos y pagos» del menú, sus pantallas responden «no encontrado» y dejan de generarse los gastos repetidos y los avisos de vencimiento.',
             self::Planta => 'Desaparece el área «Producción» del menú y sus pantallas responden «no encontrado», también para la administración.',
             self::Asistencia => 'Desaparece Asistencia de Personal y los lectores de huella dejan de registrar marcaciones: el servidor les responde «no encontrado».',
-            self::Planilla => 'Desaparece Planilla de Personal y sus pantallas responden «no encontrado».',
+            self::Planilla => 'Desaparece Planilla de Personal, sus pantallas responden «no encontrado» y deja de llegar el correo que la recuerda.',
             self::PlanillaPagos => 'La planilla deja de llevar lo pagado: no se ven las pantallas de pagos ni de anticipos, y la hoja impresa muestra el total a pagar de cada persona.',
             self::OrdenesRecibidas => 'Desaparece «Órdenes recibidas» del menú y su pantalla y el PDF de cada orden responden «no encontrado». Las órdenes se siguen leyendo del correo, se ofrecen al facturar y salen en «PDF + orden».',
             self::BorradoresClaude => 'Claude ya no puede dejar borradores. Los que ya dejó siguen en Facturación.',
