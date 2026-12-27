@@ -372,6 +372,16 @@ Un crédito fiscal que Claude dejó en borrador ([decisión 0012](decisiones/001
 - **Etiqueta «De Claude»** en la lista de Facturación, en la tabla y en la tarjeta del celular, solo mientras sea borrador.
 - **Lo que hace falta para emitir está en la ficha de cualquier borrador**, no solo en los de Claude: el aviso «La orden de compra … ya se usó en el CCF …» (`facturacion/partials/aviso-oc-repetida`, el mismo del editor; no sale en el CCF nuevo de una refacturación, que repite la orden a propósito) y «Condición: Contado / Crédito» en «Datos del documento», que también sale en Cobros. Jefatura no la ve.
 
+### La planilla que toca (26/12/2026)
+
+Una tarjeta con **una sola acción** (`planilla/partials/la-que-toca`) dice qué quincena toca hacer, cuándo se paga y cuántas personas tienen adelanto por descontar. El mismo texto sale en dos lugares:
+
+- **Arriba de Planillas**, siempre que haya alguien a quien pagarle: caja blanca con el botón principal. Para no tener dos principales, «Generar una planilla» pasa a secundario y se llama «Otra planilla».
+- **En el Inicio**, debajo de los avisos abiertos, solo desde dos días de trabajo antes del pago y hasta que se genere: la caja ámbar de «espera», como `<section>` con su título y sin `role="alert"`, y el enlace de 44 px. No se guarda en caché, así que generada se quita en el acto. Si algo falla al calcularla, el Inicio carga igual sin ella.
+- **La acción** dice cómo va: «Hacer la planilla» entra directo a la revisión con la quincena y la fecha de pago puestas (la revisión no guarda nada), «Seguir» abre el borrador e «Imprimir», la hoja de la que ya está hecha.
+- **Solo cantidades**, nunca nombres ni importes. La ve quien puede hacer la planilla y ver los importes, con Planilla encendida.
+- En la lista de Planillas cada una se nombra en palabras («Segunda quincena de diciembre») con las fechas debajo; el código (2026-12-Q2) queda en la ficha y en el papel.
+
 ### Clientes de Rutas (28/11/2026)
 
 Rutas › «Clientes» (`rutas/clientes`), en lugar de «Pedidos»: el historial de las salas para cobrar y para ver qué se le dejó. Mismo permiso que los pedidos (`rutas.pedidos.ver`). Dos pestañas: **Clientes**, la de entrada, y **Todos los pedidos**, la lista de siempre en su misma dirección (`rutas/pedidos`, con `?salida=` y `mandado_el`).

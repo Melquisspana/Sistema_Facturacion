@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Enums\AmbienteHacienda;
 use App\Enums\EstadoDte;
+use App\Enums\ModuloSistema;
 use App\Enums\TipoDte;
 use App\Models\Dte;
 use App\Models\Exportacion;
 use App\Services\Alertas\Avisador;
 use App\Services\Cobros\BandejaCobros;
 use App\Services\Dte\DteTransmisionService;
+use App\Services\Planilla\QuincenaQueToca;
 use App\Services\Rutas\AvisoRutas;
 use App\Services\Rutas\EntregasCcf;
 use App\Services\Sistema\DiagnosticoSistemaService;
@@ -114,7 +116,31 @@ class DashboardController extends Controller
             // Los avisos que siguen abiertos, con el permiso de Salud del sistema (hoy, solo el
             // Administrador). Sin permiso no se leen.
             'avisosAbiertos' => $usuario->can('sistema.salud') ? $this->avisosAbiertos() : null,
+            // Desde dos días de trabajo antes del pago y hasta que se genera, solo para quien
+            // puede hacer la planilla y ver los importes. Sin permiso no se calcula.
+            'planillaQueToca' => $usuario->can('planilla.gestionar') && $usuario->can('planilla.salarios') && ModuloSistema::Planilla->activo()
+                ? $this->planillaQueToca()
+                : null,
         ]);
+    }
+
+    /**
+     * La planilla que hay que hacer ya, o null. No se guarda en caché: generada, se quita en
+     * el acto. Si falla (o Planilla no está instalada), el Inicio carga igual sin la tarjeta.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function planillaQueToca(): ?array
+    {
+        try {
+            $toca = app(QuincenaQueToca::class)->buscar();
+
+            return $toca !== null && $toca['avisar'] ? $toca : null;
+        } catch (Throwable $e) {
+            Log::warning('No se pudo calcular la planilla que toca del Inicio.', ['error' => $e->getMessage()]);
+
+            return null;
+        }
     }
 
     /** Si la caché falla, el Inicio carga igual sin la caja; la falla queda en el registro. */

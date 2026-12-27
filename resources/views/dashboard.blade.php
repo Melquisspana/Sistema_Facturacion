@@ -73,6 +73,11 @@
 
             @include('dashboard.avisos-abiertos')
 
+            {{-- La planilla que toca, ya decidida por el controlador (null si no hay que avisar). --}}
+            @if ($planillaQueToca)
+                @include('planilla.partials.la-que-toca', ['toca' => $planillaQueToca, 'enInicio' => true])
+            @endif
+
             {{-- El mes es la cifra principal; hoy y los DTE son secundarios. --}}
             @if ($veFacturacion)
                 <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">

@@ -10,13 +10,17 @@ use App\Models\User;
 use App\Services\Planilla\AltaEmpleado;
 use App\Services\Planilla\AnularPlanilla;
 use App\Services\Planilla\GenerarPlanilla;
+use App\Services\Planilla\QuincenaQueToca;
 use App\Services\Planilla\RegistrarAnticipo;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -226,5 +230,94 @@ class PlanillaQueTocaEnPantallaTest extends TestCase
             ->assertRedirect(route('planilla.create'));
         $this->followingRedirects()->from(route('dashboard'))->get($direccion)->assertOk()
             ->assertSee('No se puede volver a hacer');
+    }
+
+    // ─────────────────────── En el Inicio ───────────────────────
+
+    public function test_en_el_inicio_sale_desde_dos_dias_de_trabajo_antes_y_hasta_que_se_genera(): void
+    {
+        $this->adelanto();
+
+        $this->travelTo('2026-12-28 10:00:00');
+        $this->assertNull($this->tarjeta($this->actingAs($this->actor)->get(route('dashboard'))->assertOk()), 'Un día antes de avisar, nada.');
+
+        $this->travelTo('2026-12-29 10:00:00');
+        $tarjeta = $this->tarjeta($this->actingAs($this->actor)->get(route('dashboard'))->assertOk());
+        $texto = $this->texto($tarjeta);
+        $this->assertStringContainsString('Toca la planilla de la segunda quincena de diciembre', $texto);
+        $this->assertStringContainsString('Se paga el jueves 31/12/2026', $texto);
+        $this->assertStringContainsString('1 persona tiene adelanto por descontar', $texto);
+        $this->assertStringNotContainsString('Ana', $texto);
+        $this->assertStringNotContainsString('37.00', $texto);
+        // Con el dedo: 44 px de alto, y directo a la revisión.
+        $this->assertStringContainsString('min-h-11', $tarjeta->getElementsByTagName('a')->item(0)->getAttribute('class'));
+        [$accion, $direccion] = $this->enlace($tarjeta);
+        $this->assertSame('Hacer la planilla', $accion);
+        $this->get($direccion)->assertOk()->assertSee('Se va a generar');
+        $this->assertSame(0, Planilla::count());
+
+        // A medias sigue a la vista, y lleva a terminarla.
+        $borrador = $this->generar();
+        $this->assertSame(['Seguir', route('planilla.preparar', $borrador)],
+            $this->enlace($this->tarjeta($this->actingAs($this->actor)->get(route('dashboard')))));
+
+        // Generada, se quita en el acto.
+        $borrador->forceFill(['estado' => 'confirmada'])->save();
+        $this->assertNull($this->tarjeta($this->actingAs($this->actor)->get(route('dashboard'))->assertOk()));
+    }
+
+    public function test_en_el_inicio_sigue_si_se_pasa_el_dia_de_pago(): void
+    {
+        $this->travelTo('2026-12-15 10:00:00');
+        $this->generar('2026-12-01');
+        $this->travelTo('2027-01-02 10:00:00');
+
+        $this->assertStringContainsString('Falta la planilla de la segunda quincena de diciembre',
+            $this->texto($this->tarjeta($this->actingAs($this->actor)->get(route('dashboard'))->assertOk())));
+    }
+
+    public function test_en_el_inicio_solo_la_ve_quien_puede_hacerla_y_ver_los_importes(): void
+    {
+        $consultas = 0;
+        $this->app->resolving(QuincenaQueToca::class, function () use (&$consultas) {
+            $consultas++;
+        });
+
+        foreach ([
+            'sin sueldos' => [PermisoSistema::PlanillaVer, PermisoSistema::PlanillaGestionar],
+            'sin hacer planillas' => [PermisoSistema::PlanillaVer, PermisoSistema::PlanillaSalarios],
+            'sin planilla' => [],
+        ] as $caso => $permisos) {
+            $quien = $this->usuario(array_map(fn ($p) => $p->value, [PermisoSistema::DashboardVer, PermisoSistema::DteVer, ...$permisos]));
+
+            $this->assertNull($this->tarjeta($this->actingAs($quien)->get(route('dashboard'))->assertOk()), $caso);
+        }
+
+        $this->assertSame(0, $consultas, 'A quien no la ve, ni se le calcula.');
+    }
+
+    public function test_con_planilla_apagada_no_sale_en_el_inicio(): void
+    {
+        config(['planilla.enabled' => false]);
+
+        $this->assertNull($this->tarjeta($this->actingAs($this->actor)->get(route('dashboard'))->assertOk()));
+    }
+
+    public function test_si_falla_al_calcularla_el_inicio_carga_igual(): void
+    {
+        $this->app->bind(QuincenaQueToca::class, fn () => throw new RuntimeException('Falla de prueba'));
+        Log::spy();
+
+        $respuesta = $this->actingAs($this->actor)->get(route('dashboard'))->assertOk()->assertSee('Accesos rápidos');
+
+        $this->assertNull($this->tarjeta($respuesta));
+        Log::shouldHaveReceived('warning')->withArgs(fn ($mensaje) => str_contains($mensaje, 'planilla que toca'))->once();
+    }
+
+    public function test_con_las_tablas_de_planilla_sin_instalar_el_inicio_carga_igual(): void
+    {
+        Schema::withoutForeignKeyConstraints(fn () => Schema::drop('planillas'));
+
+        $this->assertNull($this->tarjeta($this->actingAs($this->actor)->get(route('dashboard'))->assertOk()));
     }
 }
