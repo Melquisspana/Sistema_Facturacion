@@ -48,7 +48,7 @@ use Illuminate\Support\Facades\Schema;
  *     debe —y entonces alguien tiene que decirlo— o no se debe. Adivinarlo es
  *     inventar deuda.
  *
- * Caso concreto, el que motivó esta regla: Auto Fácil y el seguro del N400 vencen el
+ * Caso concreto, el que motivó esta regla: la cuota y el seguro de un vehículo vencen el
  * día 10 y se cargaron el 15 de septiembre. La mensualidad del 10 de septiembre NO
  * aparece como deuda de septiembre. La primera que se proyecta es la del 10 de
  * octubre. Lo que quedó del lado de atrás se informa aparte y sin cifra, en
