@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Planilla\AltaEmpleado;
 use App\Services\Planilla\GenerarPlanilla;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -119,5 +120,31 @@ class PantallasDePlanillaMasSimplesTest extends TestCase
 
             $this->assertMatchesRegularExpression('#<a href="'.preg_quote(route('planilla.index'), '#').'"[^>]*>Cancelar</a>#', $html);
         }
+    }
+
+    /** Una dirección armada con listas en vez de textos es un dato malo más: se dice y no se guarda nada. */
+    #[TestWith(['tipo_periodo'])]
+    #[TestWith(['fecha'])]
+    #[TestWith(['clase'])]
+    #[TestWith(['moneda'])]
+    #[TestWith(['fecha_pago'])]
+    #[TestWith(['empleado'])]
+    public function test_un_dato_que_llega_como_lista_se_responde_como_cualquier_dato_malo(string $campo): void
+    {
+        $datos = ['tipo_periodo' => 'quincenal', 'fecha' => '2026-12-01', 'clase' => 'regular', 'moneda' => 'USD', 'fecha_pago' => '2026-12-15'];
+        $this->actingAs($this->actor)->from(route('planilla.create'));
+
+        foreach ([['x'], [['x']]] as $lista) {
+            $malo = [$campo => $lista] + $datos;
+
+            $this->get(route('planilla.revisar', $malo))->assertRedirect()->assertSessionHasErrors($campo);
+            $this->post(route('planilla.store'), $malo)->assertRedirect()->assertSessionHasErrors($campo);
+            // Vuelve al formulario, que se abre y lo dice.
+            $this->followingRedirects()->get(route('planilla.revisar', $malo))->assertOk()
+                ->assertViewIs('planilla.create')->assertSee('role="alert"', false);
+            $this->followRedirects = false;
+        }
+
+        $this->assertSame(0, Planilla::count());
     }
 }

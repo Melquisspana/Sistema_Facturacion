@@ -286,7 +286,7 @@ final class PrepararPlanilla
      */
     public function bloquearPersona(array $datos): ?PlanillaEmpleado
     {
-        $clase = (string) ($datos['clase'] ?? '');
+        $clase = $this->texto($datos, 'clase');
 
         if ($clase === 'aguinaldo') {
             $this->bloquearPersonasDelAguinaldo();
@@ -321,9 +321,9 @@ final class PrepararPlanilla
      */
     private function candidatos(array $datos): array
     {
-        $clase = (string) ($datos['clase'] ?? '');
-        $tipo = (string) ($datos['tipo_periodo'] ?? '');
-        $fecha = (string) ($this->prestaciones->es($clase) ? ($datos['fecha_pago'] ?? '') : ($datos['fecha'] ?? ''));
+        $clase = $this->texto($datos, 'clase');
+        $tipo = $this->texto($datos, 'tipo_periodo');
+        $fecha = $this->texto($datos, $this->prestaciones->es($clase) ? 'fecha_pago' : 'fecha');
 
         if (! array_key_exists($clase, Planilla::CLASES) || ! array_key_exists($tipo, Planilla::TIPOS_PERIODO)
             || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $fecha) !== 1 || ! checkdate((int) substr($fecha, 5, 2), (int) substr($fecha, 8, 2), (int) substr($fecha, 0, 4))) {
@@ -334,6 +334,17 @@ final class PrepararPlanilla
         $planilla = (new Planilla)->forceFill(['clase' => $clase, 'tipo_periodo' => $tipo, 'desde' => $periodo['desde'], 'hasta' => $periodo['hasta']]);
 
         return $this->entranEn(PlanillaEmpleado::query(), $planilla)->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /**
+     * Un dato sin validar, como texto. Una lista en su lugar no es ninguno: la rechaza después
+     * la validación de {@see abrir()}.
+     *
+     * @param  array<string, mixed>  $datos
+     */
+    private function texto(array $datos, string $campo): string
+    {
+        return is_scalar($datos[$campo] ?? null) ? (string) $datos[$campo] : '';
     }
 
     /**
