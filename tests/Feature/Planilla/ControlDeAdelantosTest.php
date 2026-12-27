@@ -553,23 +553,26 @@ class ControlDeAdelantosTest extends TestCase
         $this->assertSame(0, Activity::where('description', 'like', 'borró un adelanto%')->count());
     }
 
-    public function test_enlazado_a_un_pago_vigente_no_se_borra_y_revertido_ese_pago_si(): void
+    /** Se anotó mal, pero el pago está bien: revertirlo diría que ese dinero no se entregó. */
+    public function test_enlazado_a_un_pago_bueno_se_borra_y_el_pago_queda_para_enlazarlo_bien(): void
     {
         config(['gastos.enabled' => true]);
         $pago = $this->pagoA('Ana Ficticio', '60.00');
-        $anticipo = app(RegistrarAnticipo::class)->registrar($this->actor, $this->ana, [
-            'fecha' => '2026-11-10', 'importe' => '60.00', 'moneda' => 'USD', 'pago_id' => $pago->id,
+        // Le faltó un cero al escribirlo.
+        $mal = app(RegistrarAnticipo::class)->registrar($this->actor, $this->ana, [
+            'fecha' => '2026-11-10', 'importe' => '6.00', 'moneda' => 'USD', 'pago_id' => $pago->id,
         ]);
+        $ofrecidos = fn () => $this->actingAs($this->actor)->get(route('planilla.anticipos'))->assertOk()
+            ->viewData('candidatosPorEmpleado')[$this->ana->id]->pluck('id')->all();
+        $this->assertSame([], $ofrecidos());
 
-        $porQue = 'No se puede borrar: salió por el pago #'.$pago->id.' de Gastos. Primero hay que revertir ese pago.';
-        $this->assertStringContainsString($porQue, $this->pagina());
-        $this->borrar($anticipo)->assertSessionHasErrors(['borrar' => $porQue]);
-        $this->assertModelExists($anticipo);
+        $this->borrar($mal)->assertSessionHasNoErrors();
 
-        app(RegistrarPago::class)->revertir($this->actor, $pago, 'Se pagó de la caja equivocada.');
-
-        $this->borrar($anticipo)->assertSessionHasNoErrors();
-        $this->assertModelMissing($anticipo);
+        $this->assertModelMissing($mal);
+        $this->assertNull($pago->fresh()->revertido_at);
+        $this->assertSame([$pago->id], $ofrecidos());
+        $this->dar(['fecha' => '2026-11-10', 'importe' => '60.00', 'pago_id' => (string) $pago->id])->assertSessionHasNoErrors();
+        $this->assertSame([$pago->id, '60.00'], [PlanillaAnticipo::sole()->pago_id, (string) PlanillaAnticipo::sole()->importe]);
     }
 
     private function pagoA(string $beneficiario, string $importe): Pago

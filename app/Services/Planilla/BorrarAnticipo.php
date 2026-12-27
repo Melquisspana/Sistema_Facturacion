@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
  * No es una forma de perdonarlo ni de anotar que lo devolvió: un adelanto se paga siempre
  * descontándolo en una planilla. Por eso solo se borra el que ningún descuento menciona, ni
  * en un borrador ni en una planilla anulada (al borrarlo, ese descuento quedaría sin decir
- * de qué era), y el que no salió por un pago de Gastos que sigue valiendo.
+ * de qué era). Si salió por un pago de Gastos, el pago no se toca y se puede volver a enlazar.
  *
  * Queda constancia de quién, por qué y de todo lo borrado.
  */
@@ -32,8 +32,6 @@ final class BorrarAnticipo
             $porEstado->has('borrador') => 'No se puede borrar: está puesto en el borrador de «'
                 .$porEstado['borrador']->detalle->planilla->nombreEnPalabras().'». Sacalo de ahí primero.',
             $porEstado->isNotEmpty() => 'No se puede borrar: lo menciona una planilla anulada.',
-            $anticipo->pago_id !== null && ! $anticipo->pagoRevertido() => 'No se puede borrar: salió por el pago #'
-                .$anticipo->pago_id.' de Gastos. Primero hay que revertir ese pago.',
             default => null,
         };
     }
