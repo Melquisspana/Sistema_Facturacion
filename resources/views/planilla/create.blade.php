@@ -91,11 +91,6 @@
                     @endcan
                 </p>
 
-                <div>
-                    <label for="observaciones" class="block text-sm font-medium text-gray-700">Observaciones</label>
-                    <textarea id="observaciones" name="observaciones" rows="2" maxlength="2000" class="block w-full rounded-md border-gray-300 text-sm shadow-sm">{{ old('observaciones') }}</textarea>
-                </div>
-
                 <p class="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
                     Entra cada persona activa con su sueldo y sus descuentos de ley. Antes de crear nada te
                     mostramos cuántas personas son y el total, para que lo confirmes una sola vez.

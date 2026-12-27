@@ -41,15 +41,6 @@
                 @include('planilla.partials.la-que-toca')
             @endif
 
-            <p class="rounded-md border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-gray-600">
-                ISSS, AFP y renta son una propuesta que se puede corregir.
-                La indemnización se calcula desde la baja de la persona, en su ficha. <strong>No calcula</strong> aporte patronal ni horas extra.
-                @if ($verImportes && auth()->user()->can('planilla.gestionar'))
-                    El recálculo de renta de junio y diciembre usa la
-                    <a href="{{ route('planilla.renta.index') }}" class="font-medium text-indigo-700 underline">renta antes del sistema</a>.
-                @endif
-            </p>
-
             @unless ($verImportes)
                 <p class="rounded-md border border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-900">
                     Ves el estado de cada planilla, pero no los importes: eso exige el permiso de salarios.
@@ -93,7 +84,11 @@
                                                     {{ $p->periodoEnPalabras() }}@if ($p->fecha_pago) · Pago el {{ $p->fecha_pago->format('d/m/Y') }}@endif
                                                 </p>
                                             @else
-                                                <a href="{{ route('planilla.show', $p) }}" class="font-medium text-indigo-600 hover:underline">{{ $p->periodo }}</a>
+                                                {{-- En palabras; el código (2026-12-Q2) queda en la ficha y en el papel. El
+                                                     aguinaldo y la Quincena 25, con su año, como en la hoja. --}}
+                                                <a href="{{ route('planilla.show', $p) }}" class="font-medium text-indigo-600 hover:underline">{{ $p->esAguinaldoOQuincena25()
+                                                    ? Planilla::CLASES[$p->clase].' '.($p->fecha_pago ?? $p->hasta)->year
+                                                    : $periodos->para($p->tipo_periodo, $p->desde->toImmutable())['nombre'] }}</a>
                                                 <p class="text-xs text-gray-500">{{ $p->periodoEnPalabras() }}</p>
                                             @endif
                                         </td>
@@ -124,6 +119,11 @@
                 </div>
 
                 {{ $planillas->links() }}
+            @endif
+
+            @if ($verImportes && auth()->user()->can('planilla.gestionar'))
+                {{-- La usa el recálculo de renta de junio y diciembre. --}}
+                <a href="{{ route('planilla.renta.index') }}" class="inline-flex min-h-11 items-center text-sm text-gray-500 underline hover:text-gray-700">Renta antes del sistema</a>
             @endif
         </div>
     </div>

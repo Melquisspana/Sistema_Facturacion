@@ -38,9 +38,9 @@ use Illuminate\Validation\ValidationException;
 class PlanillaController extends Controller
 {
     /** Lo que define qué planilla se genera. Viaja de la revisión a «Generar» tal cual. */
-    private const DATOS_DEL_PERIODO = ['tipo_periodo', 'fecha', 'clase', 'moneda', 'fecha_pago', 'observaciones', 'empleado'];
+    private const DATOS_DEL_PERIODO = ['tipo_periodo', 'fecha', 'clase', 'moneda', 'fecha_pago', 'empleado'];
 
-    public function index(Request $request, TotalesPlanilla $totales, VacacionesAnuales $vacaciones, QuincenaQueToca $queToca)
+    public function index(Request $request, TotalesPlanilla $totales, VacacionesAnuales $vacaciones, QuincenaQueToca $queToca, PeriodoPlanilla $periodos)
     {
         $verImportes = $request->user()->can('planilla.salarios');
 
@@ -55,6 +55,7 @@ class PlanillaController extends Controller
             'planillas' => $planillas,
             'verImportes' => $verImportes,
             'totales' => $totales,
+            'periodos' => $periodos,
             // Solo cuántas personas, sin importes: lo ve todo el que entra a Planilla.
             'vacaciones' => $vacaciones->pendientes(CarbonImmutable::now()),
             // Lo que pide la revisión a la que lleva: hacer planillas y ver los importes.

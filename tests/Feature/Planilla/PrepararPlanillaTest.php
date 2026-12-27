@@ -397,7 +397,7 @@ class PrepararPlanillaTest extends TestCase
         $mirón = $this->usuario([PermisoSistema::PlanillaVer->value]);
 
         $respuesta = $this->actingAs($mirón)->get(route('planilla.index'))->assertOk();
-        $respuesta->assertSee('2026-09-Q1');
+        $respuesta->assertSee('Primera quincena de septiembre');
         $respuesta->assertDontSee('225.00');
 
         // Y no puede abrir la preparación, que es donde viven los importes.
@@ -439,11 +439,13 @@ class PrepararPlanillaTest extends TestCase
         $respuesta->assertSee('Ana Muestra');
     }
 
-    public function test_la_planilla_dice_que_calcula_y_que_no_en_cada_pantalla(): void
+    /** En la lista ya no (26/12/2026): lo dice el papel, que es lo que se firma. */
+    public function test_el_papel_dice_que_calcula_la_planilla_y_que_no(): void
     {
         $u = $this->gestor();
 
-        $this->actingAs($u)->get(route('planilla.index'))->assertOk()->assertSee('una propuesta que se', false)->assertSee('aporte patronal', false);
+        $this->actingAs($u)->get(route('planilla.impresos', $this->planilla($u)))->assertOk()
+            ->assertSee('ISSS, AFP y renta son una', false)->assertSee('aporte patronal', false);
     }
 
     // ─────────────────── Lo que se corrigió del formulario ───────────────────
