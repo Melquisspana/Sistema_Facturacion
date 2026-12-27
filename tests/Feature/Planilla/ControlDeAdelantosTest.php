@@ -83,10 +83,10 @@ class ControlDeAdelantosTest extends TestCase
     }
 
     /** Una quincena en borrador que descuenta ese importe de ese adelanto. */
-    private function enBorrador(PlanillaAnticipo $anticipo, string $importe, string $fecha = '2026-11-16'): Planilla
+    private function enBorrador(PlanillaAnticipo $anticipo, string $importe, string $fecha = '2026-11-16', string $clase = 'regular', string $tipo = 'quincenal'): Planilla
     {
         $planilla = app(PrepararPlanilla::class)->abrir($this->actor, [
-            'tipo_periodo' => 'quincenal', 'fecha' => $fecha, 'clase' => 'regular', 'moneda' => $anticipo->moneda, 'fecha_pago' => null,
+            'tipo_periodo' => $tipo, 'fecha' => $fecha, 'clase' => $clase, 'moneda' => $anticipo->moneda, 'fecha_pago' => null,
         ]);
 
         return app(PrepararPlanilla::class)->guardarLineas($this->actor, $planilla, [[
@@ -97,9 +97,9 @@ class ControlDeAdelantosTest extends TestCase
         ]]);
     }
 
-    private function descontado(PlanillaAnticipo $anticipo, string $importe, string $fecha = '2026-11-16'): Planilla
+    private function descontado(PlanillaAnticipo $anticipo, string $importe, string $fecha = '2026-11-16', string $clase = 'regular', string $tipo = 'quincenal'): Planilla
     {
-        return app(ConfirmarPlanilla::class)->confirmar($this->actor, $this->enBorrador($anticipo, $importe, $fecha)->fresh());
+        return app(ConfirmarPlanilla::class)->confirmar($this->actor, $this->enBorrador($anticipo, $importe, $fecha, $clase, $tipo)->fresh());
     }
 
     /** Lo que se lee en la página, sin etiquetas y con los espacios juntos. */
@@ -181,6 +181,32 @@ class ControlDeAdelantosTest extends TestCase
             ->assertSee('href="'.route('planilla.show', $primera).'"', false)
             ->assertSee('href="'.route('planilla.show', $segunda).'"', false)
             ->assertSee('href="'.route('planilla.anticipos.comprobante', $anticipo).'"', false);
+    }
+
+    /** Con las mismas fechas que la quincena, sin esto se leería como el mismo descuento dos veces. */
+    public function test_una_planilla_fuera_de_calendario_se_distingue_de_la_quincena_de_esas_fechas(): void
+    {
+        $anticipo = $this->adelanto($this->ana, '100.00');
+        $this->descontado($anticipo, '60.00', '2026-12-16');
+        $this->descontado($anticipo, '10.00', '2026-12-16', 'extraordinaria');
+
+        $pagina = $this->pagina();
+        $this->assertStringContainsString('Se descontó: Segunda quincena de diciembre de 2026 − $60.00', $pagina);
+        $this->assertStringContainsString('Se descontó: Segunda quincena de diciembre de 2026 · Fuera de calendario − $10.00', $pagina);
+
+        // Y si es un borrador el que no deja borrarlo, cuál de los dos es.
+        $otro = $this->adelanto($this->bruno, '30.00');
+        $this->enBorrador($otro, '30.00', '2026-12-01', 'extraordinaria');
+        $this->borrar($otro)->assertSessionHasErrors(['borrar' => 'No se puede borrar: está puesto en el borrador de «Primera quincena de diciembre · Fuera de calendario». Sacalo de ahí primero.']);
+    }
+
+    /** La semana 53 de 2026 termina el 3 de enero de 2027. */
+    public function test_la_semana_que_cruza_el_fin_de_anio_lleva_su_anio(): void
+    {
+        $this->travelTo('2027-01-05 10:00:00');
+        $this->descontado($this->adelanto($this->ana, '60.00'), '20.00', '2026-12-28', tipo: 'semanal');
+
+        $this->assertStringContainsString('Se descontó: Semana 53 de 2026 − $20.00', $this->pagina());
     }
 
     public function test_lo_que_estaba_en_una_planilla_anulada_se_dice_y_no_resta(): void

@@ -2,6 +2,7 @@
 
 namespace App\Services\Planilla;
 
+use App\Models\Planilla\Planilla;
 use App\Models\Planilla\PlanillaAnticipo;
 use App\Models\Planilla\PlanillaConcepto;
 use App\Models\User;
@@ -26,11 +27,12 @@ final class BorrarAnticipo
     public function impedimento(PlanillaAnticipo $anticipo): ?string
     {
         $porEstado = $anticipo->conceptos->keyBy(fn (PlanillaConcepto $c) => $c->detalle->planilla->estado);
+        $borrador = $porEstado->get('borrador')?->detalle->planilla;
 
         return match (true) {
             $porEstado->has('confirmada') => 'No se puede borrar: ya se descontó en una planilla.',
-            $porEstado->has('borrador') => 'No se puede borrar: está puesto en el borrador de «'
-                .$porEstado['borrador']->detalle->planilla->nombreEnPalabras().'». Sacalo de ahí primero.',
+            $borrador !== null => 'No se puede borrar: está puesto en el borrador de «'.$borrador->nombreEnPalabras()
+                .($borrador->clase === 'extraordinaria' ? ' · '.Planilla::CLASES[$borrador->clase] : '').'». Sacalo de ahí primero.',
             $porEstado->isNotEmpty() => 'No se puede borrar: lo menciona una planilla anulada.',
             default => null,
         };

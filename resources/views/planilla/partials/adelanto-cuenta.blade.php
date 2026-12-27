@@ -2,14 +2,18 @@
      Recibe `$a` (con conSaldos()), `$empleado`, `$puedeDar` e `$impedimentos` (por qué no se
      puede borrar cada uno: el botón sale solo si se puede). --}}
 @php
+    use App\Models\Planilla\Planilla;
     use App\Services\Gastos\Dinero;
 
     $queda = $a->pendiente();
     $revertido = $a->pagoRevertido();
     $conGastos = \App\Enums\ModuloSistema::Gastos->activo();
     $descuentos = $a->conceptos->sortBy(fn ($c) => $c->detalle->planilla->desde);
-    // «Primera quincena de enero de 2027»: acá se ven planillas de varios años juntas.
-    $nombre = fn ($p) => $p->nombreEnPalabras().($p->esIndividual() || $p->esAguinaldoOQuincena25() ? '' : ' de '.$p->hasta->year);
+    // «Primera quincena de enero de 2027 · Fuera de calendario»: acá se ven planillas de varios
+    // años juntas, y dos de las mismas fechas. El año sale del código: una semana puede cruzarlo.
+    $nombre = fn ($p) => $p->nombreEnPalabras()
+        .($p->esIndividual() || $p->esAguinaldoOQuincena25() ? '' : ' de '.substr($p->periodo, 0, 4))
+        .($p->clase === 'extraordinaria' ? ' · '.Planilla::CLASES[$p->clase] : '');
 @endphp
 <li class="space-y-1 px-4 py-3 text-sm text-gray-600">
     <p class="flex justify-between gap-3 font-medium text-gray-900">
