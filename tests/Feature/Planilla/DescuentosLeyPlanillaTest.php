@@ -360,11 +360,14 @@ class DescuentosLeyPlanillaTest extends TestCase
     public function test_una_extraordinaria_con_las_mismas_fechas_solo_avisa(): void
     {
         $this->persona('Bea', false, 'FICTICIO-2');
-        $this->abrir();
+        $quincena = $this->abrir();
         $extra = $this->abrir('quincenal', 'extraordinaria');
 
         $this->assertStringNotContainsString('fechas que se cruzan', implode(' ', app(PrepararPlanilla::class)->reparosParaConfirmar($extra->fresh())));
-        $this->assertStringContainsString('ya está en la planilla', implode(' ', app(PrepararPlanilla::class)->avisosParaConfirmar($extra->fresh(), true)));
+        // La otra, en palabras como el título de la revisión, y de cuál de las dos se habla.
+        $avisos = fn (Planilla $p) => app(PrepararPlanilla::class)->avisosParaConfirmar($p->fresh(), true);
+        $this->assertContains('Bea Ficticia ya está en la planilla «Primera quincena de noviembre» de esas mismas fechas.', $avisos($extra));
+        $this->assertContains('Bea Ficticia ya está en la planilla «Primera quincena de noviembre · Fuera de calendario» de esas mismas fechas.', $avisos($quincena));
     }
 
     public function test_una_planilla_anulada_no_cuenta_como_cruce(): void

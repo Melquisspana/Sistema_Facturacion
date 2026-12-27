@@ -557,7 +557,7 @@ class PlanillaQueTocaProbadorTest extends TestCase
         // La mensual no cuenta como la quincenal: la tarjeta sigue, pero la revisión frena y dice por qué.
         $this->assertNotNull($this->tarjeta());
         $this->tocar('Hacer la planilla');
-        $this->pantalla->assertSeeText('Ana Ficticia: ya está en la planilla 2026-12 con fechas que se cruzan con esta.')->assertDontSee('Sí, generar la planilla');
+        $this->pantalla->assertSeeText('Ana Ficticia: ya está en la planilla «Mes de diciembre» con fechas que se cruzan con esta.')->assertDontSee('Sí, generar la planilla');
     }
 
     // ─────────────────────── Los botones de al lado ───────────────────────

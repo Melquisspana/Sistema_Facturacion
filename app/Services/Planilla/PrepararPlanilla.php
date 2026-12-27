@@ -1370,7 +1370,12 @@ final class PrepararPlanilla
             ->whereNotIn('p.clase', PrestacionAnual::CLASES)
             ->whereDate('p.desde', '<=', $planilla->hasta->toDateString())
             ->whereDate('p.hasta', '>=', $planilla->desde->toDateString())
-            ->get(['d.nombre_snapshot', 'p.periodo', 'p.clase']);
+            ->get(['d.nombre_snapshot', 'p.tipo_periodo', 'p.desde', 'p.clase'])
+            // La otra, en palabras como el título: «Segunda quincena de diciembre · Fuera de calendario».
+            ->each(function (object $cruce): void {
+                $cruce->planilla = $this->periodos->para($cruce->tipo_periodo, CarbonImmutable::parse($cruce->desde))['nombre']
+                    .($cruce->clase === 'extraordinaria' ? ' · '.Planilla::CLASES[$cruce->clase] : '');
+            });
     }
 
     /**
@@ -1397,7 +1402,7 @@ final class PrepararPlanilla
 
         foreach ($this->cruces($planilla) as $cruce) {
             if (! $regular || $cruce->clase !== 'regular') {
-                $avisos[] = $cruce->nombre_snapshot.' ya está en la planilla '.$cruce->periodo.' de esas mismas fechas.';
+                $avisos[] = $cruce->nombre_snapshot.' ya está en la planilla «'.$cruce->planilla.'» de esas mismas fechas.';
             }
         }
 
@@ -1577,7 +1582,7 @@ final class PrepararPlanilla
             // Una extraordinaria existe para pagar fuera de calendario: eso se avisa. Dos
             // regulares con las mismas fechas son la misma persona cobrando dos veces.
             if ($planilla->clase === 'regular' && $cruce->clase === 'regular') {
-                $reparos[] = $cruce->nombre_snapshot.': ya está en la planilla '.$cruce->periodo.' con fechas que se cruzan con esta.';
+                $reparos[] = $cruce->nombre_snapshot.': ya está en la planilla «'.$cruce->planilla.'» con fechas que se cruzan con esta.';
             }
         }
 
