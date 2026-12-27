@@ -534,7 +534,7 @@ class CandadosPlanillaTest extends TestCase
             app(RegistrarPago::class)->revertir($u, $pago, 'Me equivoqué al registrar la salida de caja.');
             $this->fail('Revertir tenía que rechazarse: el anticipo ya está descontado.');
         } catch (ValidationException $e) {
-            $this->assertStringContainsString('anticipo', mb_strtolower($e->getMessage()));
+            $this->assertStringContainsString('adelanto', mb_strtolower($e->getMessage()));
         }
 
         // Y no se movió nada: el dinero sigue declarado como salido.

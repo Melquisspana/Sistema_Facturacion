@@ -380,7 +380,7 @@ class AguinaldoEnBorradorTest extends TestCase
         $this->assertSame('borrador', $planilla->estado);
 
         $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
-            ->assertOk()->assertSee('tiene un anticipo por descontar');
+            ->assertOk()->assertSee('tiene un adelanto por descontar');
     }
 
     public function test_armarlo_dos_veces_deja_uno_solo_y_la_revision_lleva_a_la_ficha(): void

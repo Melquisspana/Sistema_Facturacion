@@ -816,8 +816,8 @@ final class PrepararPlanilla
             // Arts. 1 y 4; Instructivo 01/2026 del MTPS, 4.1).
             if ($q25 && array_filter($conceptos, fn (array $c) => $c['tipo'] === 'descuento' && $conImporte($c)) !== []) {
                 throw ValidationException::withMessages([
-                    'lineas' => 'La Quincena 25 se paga entera: la ley no deja descontarle nada, ni anticipos ni préstamos.'
-                        .' El anticipo se descuenta en la quincena que sigue.',
+                    'lineas' => 'La Quincena 25 se paga entera: la ley no deja descontarle nada, ni adelantos ni préstamos.'
+                        .' El adelanto se descuenta en la quincena que sigue.',
                 ]);
             }
 
@@ -1470,7 +1470,7 @@ final class PrepararPlanilla
 
             if ($saldo > 0) {
                 // El importe solo lo ve quien ve importes.
-                $pendientes[] = $detalle->nombre_snapshot.': tiene un anticipo por descontar'
+                $pendientes[] = $detalle->nombre_snapshot.': tiene un adelanto por descontar'
                     .($verImportes ? ' de '.$planilla->moneda.' '.Dinero::mostrar($saldo) : '').'.';
             }
         }
@@ -1689,7 +1689,7 @@ final class PrepararPlanilla
 
                 if (blank($concepto->destino)) {
                     $reparos[] = $detalle->nombre_snapshot.': falta decir qué es el descuento «'
-                        .$concepto->concepto.'»: un anticipo ya pagado, algo que se le entrega a un tercero, u otro.';
+                        .$concepto->concepto.'»: un adelanto ya pagado, algo que se le entrega a un tercero, u otro.';
 
                     continue;
                 }
@@ -1704,7 +1704,7 @@ final class PrepararPlanilla
                     // se puede descontar otra vez la quincena que viene y nada lo impide.
                     if ($concepto->planilla_anticipo_id === null) {
                         $reparos[] = $detalle->nombre_snapshot.': el descuento «'.$concepto->concepto
-                            .'» dice ser un anticipo pero no está vinculado a ninguno. Registrá el anticipo y elegilo, '
+                            .'» dice ser un adelanto pero no está vinculado a ninguno. Registrá el adelanto y elegilo, '
                             .'para que se controle cuánto queda por recuperar.';
 
                         continue;
@@ -1724,7 +1724,7 @@ final class PrepararPlanilla
                     $disponible = $anticipo->pendiente() + $this->yaAplicado($concepto->id);
 
                     if ($recupera > $disponible) {
-                        $reparos[] = $detalle->nombre_snapshot.': del anticipo del '
+                        $reparos[] = $detalle->nombre_snapshot.': del adelanto del '
                             .$anticipo->fecha->format('d/m/Y').' quedan '.Dinero::decimal($disponible)
                             .' por recuperar, y este descuento intenta recuperar '.Dinero::decimal($recupera).'.';
                     }
@@ -1822,7 +1822,7 @@ final class PrepararPlanilla
      */
     public function motivoContraAnticipo(PlanillaAnticipo $anticipo, int $empleadoId, string $moneda): ?string
     {
-        $del = 'El anticipo del '.$anticipo->fecha->format('d/m/Y');
+        $del = 'El adelanto del '.$anticipo->fecha->format('d/m/Y');
 
         if ((int) $anticipo->planilla_empleado_id !== $empleadoId) {
             return $del.' es de otra persona: solo se le descuenta a quien lo recibió.';

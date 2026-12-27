@@ -41,14 +41,14 @@ class PlanillaConcepto extends Model
      * descuento es dinero que la persona ya recibió, y muchos no lo son.
      */
     public const DESTINOS = [
-        'anticipo' => 'Anticipo que ya se le pagó',
+        'anticipo' => 'Adelanto que ya se le pagó',
         'tercero' => 'Se le entrega a alguien más',
         'otro' => 'Otro descuento acordado',
     ];
 
     /** Ayuda corta de cada destino, para mostrarla junto a la opción. */
     public const DESTINOS_AYUDA = [
-        'anticipo' => 'Dinero que ya salió antes. Hay que decir cuál anticipo era.',
+        'anticipo' => 'Dinero que ya salió antes. Hay que decir cuál adelanto era.',
         'tercero' => 'La empresa se lo debe a alguien más. Hay que decir a quién.',
         'otro' => 'Ni dinero ya entregado ni deuda con nadie de fuera.',
     ];
@@ -98,7 +98,7 @@ class PlanillaConcepto extends Model
     {
         return match (true) {
             $this->generaDeudaConTercero() => 'se entrega a '.$this->tercero,
-            $this->esAnticipo() => 'anticipo ya pagado'
+            $this->esAnticipo() => 'adelanto ya pagado'
                 .($this->anticipo ? ' del '.$this->anticipo->fecha->format('d/m/Y') : '')
                 .(filled($this->referencia) ? ' · '.$this->referencia : ''),
             $this->destino === 'otro' => 'descuento acordado',

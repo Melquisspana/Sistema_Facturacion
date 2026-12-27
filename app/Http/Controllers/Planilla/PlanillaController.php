@@ -139,7 +139,7 @@ class PlanillaController extends Controller
                 ? 'La Quincena 25 quedó armada en borrador: todavía no se debe nada. Imprimila para revisarla.'
                     .' Para cambiar montos o generarla: «Cambiar montos o generar».'
                 : 'El aguinaldo quedó armado en borrador: todavía no se debe nada. Imprimilo para revisarlo.'
-                    .' Para cambiar montos, descontar un anticipo o generarlo: «Cambiar montos o generar».');
+                    .' Para cambiar montos, descontar un adelanto o generarlo: «Cambiar montos o generar».');
         }
 
         // Con algo que revisar no se confirmó: se termina en «Preparar».

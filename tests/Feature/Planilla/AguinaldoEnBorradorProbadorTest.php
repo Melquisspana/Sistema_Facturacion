@@ -459,7 +459,7 @@ class AguinaldoEnBorradorProbadorTest extends TestCase
         $this->actingAs($this->actor)->get(route('planilla.impresos', $planilla))
             ->assertOk()->assertSeeInOrder(['Ana Ficticia', '258.91', '50.00', '208.91']);
         $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
-            ->assertOk()->assertDontSee('MENOS que lo de ley')->assertDontSee('tiene un anticipo por descontar');
+            ->assertOk()->assertDontSee('MENOS que lo de ley')->assertDontSee('tiene un adelanto por descontar');
 
         $this->generarDesdePreparar($this->actor, $planilla, [$this->linea($this->ana, '258.91', $descuento)])->assertSessionHasNoErrors();
         $this->assertSame('208.91', $this->deudaDe($planilla, $this->ana));

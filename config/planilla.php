@@ -111,6 +111,6 @@ return [
 
     'ingresos_sugeridos' => ['Bono', 'Comisión', 'Viáticos', 'Horas adicionales', 'Ajuste a favor'],
 
-    'descuentos_sugeridos' => ['Anticipo', 'Préstamo', 'Ausencia', 'Ajuste en contra'],
+    'descuentos_sugeridos' => ['Adelanto', 'Préstamo', 'Ausencia', 'Ajuste en contra'],
 
 ];

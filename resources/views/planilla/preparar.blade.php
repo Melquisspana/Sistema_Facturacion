@@ -310,7 +310,7 @@
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('bolsa', 'terceros'))"></dd>
                         </div>
                         <div class="flex items-baseline justify-between gap-4 pl-4 text-xs text-gray-500">
-                            <dt>Anticipos ya pagados</dt>
+                            <dt>Adelantos ya pagados</dt>
                             <dd class="whitespace-nowrap tabular-nums" x-text="m(suma('bolsa', 'anticipos'))"></dd>
                         </div>
                         <div class="flex items-baseline justify-between gap-4 pl-4 text-xs text-gray-500">
@@ -391,7 +391,7 @@
                                           class="rounded-full border border-amber-300 px-2 py-0.5 text-[0.65rem] font-medium text-amber-800"
                                           x-text="etiquetaPeriodo(l)"></span>
                                     <span x-show="bolsa(l, 'anticipos') > 0" x-cloak
-                                          class="rounded-full border border-violet-300 px-2 py-0.5 text-[0.65rem] font-medium text-violet-800">anticipo</span>
+                                          class="rounded-full border border-violet-300 px-2 py-0.5 text-[0.65rem] font-medium text-violet-800">adelanto</span>
                                     <span x-show="bolsa(l, 'terceros') > 0" x-cloak
                                           class="rounded-full border border-sky-300 px-2 py-0.5 text-[0.65rem] font-medium text-sky-800">a un tercero</span>
                                     <span x-show="bolsa(l, 'pendientes') > 0" x-cloak
@@ -619,10 +619,10 @@
                                                          porque decidir «cuánto descontar» sin ver el saldo es
                                                          adivinar. --}}
                                                     <div x-show="x.destino === 'anticipo'" x-cloak class="mt-2">
-                                                        <label :for="'ant-'+i+'-'+j" class="block text-xs text-gray-500">¿Cuál anticipo?</label>
+                                                        <label :for="'ant-'+i+'-'+j" class="block text-xs text-gray-500">¿Cuál adelanto?</label>
                                                         <select :id="'ant-'+i+'-'+j" :name="'lineas['+i+'][conceptos]['+j+'][planilla_anticipo_id]'"
                                                                 x-model="x.planilla_anticipo_id" class="{{ $campo }}">
-                                                            <option value="">Elegir anticipo…</option>
+                                                            <option value="">Elegir adelanto…</option>
                                                             <template x-for="a in (anticipos[l.planilla_empleado_id] || [])" :key="a.id">
                                                                 <option :value="a.id" x-text="a.etiqueta"></option>
                                                             </template>
@@ -653,7 +653,7 @@
 
                                                         <p x-show="(anticipos[l.planilla_empleado_id] || []).length === 0" x-cloak
                                                            class="mt-1 text-xs text-amber-700">
-                                                            Esta persona no tiene anticipos con saldo.
+                                                            Esta persona no tiene adelantos con saldo.
                                                             <a href="{{ route('planilla.anticipos') }}" class="underline">Registrar uno</a>.
                                                         </p>
                                                         <input :id="'ref-'+i+'-'+j" type="text" maxlength="180"

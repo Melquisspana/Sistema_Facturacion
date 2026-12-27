@@ -313,7 +313,7 @@ class PlataConfirmarPlanillaTest extends TestCase
         } catch (ValidationException $e) {
             $this->assertStringContainsString('revertido', $e->getMessage());
             // Con veinte personas hay que saber qué línea corregir.
-            $this->assertStringContainsString('Ana Prueba: El anticipo del 02/09/2026', $e->getMessage());
+            $this->assertStringContainsString('Ana Prueba: El adelanto del 02/09/2026', $e->getMessage());
         }
     }
 

@@ -146,7 +146,7 @@ class Quincena25EnBorradorTest extends TestCase
         $respuesta->assertSessionHasNoErrors()
             ->assertRedirect(route('planilla.show', $planilla))
             ->assertSessionHas('planilla.aviso', fn ($aviso) => str_contains($aviso, 'La Quincena 25 quedó armada en borrador')
-                && ! str_contains($aviso, 'anticipo'));
+                && ! str_contains($aviso, 'adelanto'));
         $this->assertSame('borrador', $planilla->estado);
 
         $detalle = $this->detalleDe($planilla, $this->ana);
@@ -363,7 +363,7 @@ class Quincena25EnBorradorTest extends TestCase
             foreach ([['accion' => 'guardar'], []] as $extra) {
                 $this->actingAs($this->actor)->put(route('planilla.guardar', $planilla), $extra + ['lineas' => [$this->linea($this->ana, '204.40', [$descuento])]])
                     ->assertSessionHasErrors('lineas');
-                $this->assertStringContainsString('La Quincena 25 se paga entera: la ley no deja descontarle nada, ni anticipos ni préstamos.', $this->errores('lineas'));
+                $this->assertStringContainsString('La Quincena 25 se paga entera: la ley no deja descontarle nada, ni adelantos ni préstamos.', $this->errores('lineas'));
             }
         }
 
@@ -380,7 +380,7 @@ class Quincena25EnBorradorTest extends TestCase
         $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
             ->assertOk()
             ->assertDontSee('Se entregan a terceros')
-            ->assertDontSee('Anticipos ya pagados')
+            ->assertDontSee('Adelantos ya pagados')
             ->assertDontSee('Otros descuentos')
             ->assertDontSee('lo que se entrega a terceros')
             // El total de descuentos, el suyo y el de cada persona, solo si quedó uno de un
@@ -393,7 +393,7 @@ class Quincena25EnBorradorTest extends TestCase
 
         $this->generarDesdePreparar($this->actor, $planilla, [$this->linea($this->ana, '204.40')])->assertSessionHasNoErrors();
         $this->actingAs($this->actor)->get(route('planilla.show', $planilla))
-            ->assertOk()->assertSee('Dinero desembolsado')->assertDontSee('Incluye los anticipos que se descontaron');
+            ->assertOk()->assertSee('Dinero desembolsado')->assertDontSee('Incluye los adelantos que se descontaron');
     }
 
     public function test_un_borrador_de_antes_con_un_descuento_no_se_genera(): void
@@ -418,12 +418,12 @@ class Quincena25EnBorradorTest extends TestCase
         ]);
 
         $this->actingAs($this->actor)->get(route('planilla.revisar', $this->q25()))
-            ->assertOk()->assertSee('Armar la Quincena 25 en borrador')->assertDontSee('anticipo por descontar');
+            ->assertOk()->assertSee('Armar la Quincena 25 en borrador')->assertDontSee('adelanto por descontar');
         $planilla = $this->armar();
 
         // No invita a descontarlo: la ley no lo deja.
         $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
-            ->assertOk()->assertDontSee('tiene un anticipo por descontar');
+            ->assertOk()->assertDontSee('tiene un adelanto por descontar');
 
         $this->generarDesdePreparar($this->actor, $planilla, [$this->linea($this->ana, '204.40')])->assertSessionHasNoErrors();
         $this->assertSame('confirmada', $planilla->fresh()->estado);
@@ -436,7 +436,7 @@ class Quincena25EnBorradorTest extends TestCase
         $quincena = Planilla::where('clase', 'regular')->sole();
         $this->assertSame('borrador', $quincena->estado);
         $this->actingAs($this->actor)->get(route('planilla.preparar', $quincena))
-            ->assertOk()->assertSee('tiene un anticipo por descontar');
+            ->assertOk()->assertSee('tiene un adelanto por descontar');
     }
 
     // ── Avisos y frenos ────────────────────────────────────────────────────

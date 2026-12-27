@@ -76,7 +76,7 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         $this->actingAs($this->actor)->get(route('planilla.revisar', $this->periodo('2026-10-01')))
             ->assertOk()
             ->assertSee('Ana Ficticia')
-            ->assertSee('tiene un anticipo por descontar de USD 50.00')
+            ->assertSee('tiene un adelanto por descontar de USD 50.00')
             ->assertSee('Queda en borrador')
             ->assertSee('Seguir a revisar la planilla')
             ->assertDontSee('Sí, generar la planilla');
@@ -106,7 +106,7 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         // La pantalla de preparar abre, avisa y ofrece ese anticipo.
         $this->actingAs($this->actor)->get(route('planilla.preparar', $planilla))
             ->assertOk()
-            ->assertSee('tiene un anticipo por descontar de USD 50.00')
+            ->assertSee('tiene un adelanto por descontar de USD 50.00')
             ->assertSee('quedan 50.00');
 
         $this->generarDesdePreparar($this->actor, $planilla, [[
@@ -120,6 +120,34 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         // 225.00 de la quincena menos los 50.00 que ya se le habían entregado.
         $this->assertSame('175.00', (string) PlanillaDetalle::where('planilla_id', $planilla->id)->sole()->a_pagar);
         $this->assertSame(0, $anticipo->fresh()->pendiente());
+    }
+
+    /** En pantalla se dice siempre «adelanto»: «anticipo» queda solo en los nombres de adentro. */
+    public function test_de_la_revision_a_la_ficha_se_dice_adelanto_y_nunca_anticipo(): void
+    {
+        $this->anticipo();
+        $sinAnticipo = function (string $html): void {
+            // Lo que se lee: sin el menú, el código de la página, las direcciones ni los atributos.
+            $texto = strip_tags((string) preg_replace('#<(script|style|aside|nav)\b.*?</\1>#s', '', $html));
+            $this->assertDoesNotMatchRegularExpression('/anticipo/iu', $texto);
+            $this->assertMatchesRegularExpression('/adelanto/iu', $texto);
+        };
+        $this->actingAs($this->actor);
+
+        $sinAnticipo($this->get(route('planilla.revisar', $this->periodo('2026-10-01')))->assertOk()->getContent());
+        $this->post(route('planilla.store'), $this->periodo('2026-10-01'));
+        $planilla = Planilla::sole();
+        $sinAnticipo($this->get(route('planilla.preparar', $planilla))->assertOk()->getContent());
+        $sinAnticipo($this->get(route('planilla.show', $planilla))->assertOk()->getContent());
+
+        // Lo que frena, también.
+        $this->put(route('planilla.guardar', $planilla), ['lineas' => [['planilla_empleado_id' => $this->ana->id, 'salario' => '225.00', 'conceptos' => [
+            ['tipo' => 'descuento', 'concepto' => 'Recibo', 'importe' => '10.00', 'destino' => 'anticipo'],
+            ['tipo' => 'descuento', 'concepto' => 'Otro', 'importe' => '10.00'],
+        ]]]])->assertSessionHasErrors('reparos');
+        foreach (session('errors')->get('reparos') as $reparo) {
+            $this->assertDoesNotMatchRegularExpression('/anticipo/iu', $reparo);
+        }
     }
 
     /** Con dos, descontar uno no apaga el aviso del otro. */
@@ -157,7 +185,7 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         ]])->assertSessionHasNoErrors();
 
         $this->actingAs($this->actor)->get(route('planilla.revisar', $this->periodo('2026-10-16')))
-            ->assertOk()->assertSee('Sí, generar la planilla')->assertDontSee('anticipo por descontar');
+            ->assertOk()->assertSee('Sí, generar la planilla')->assertDontSee('adelanto por descontar');
 
         $respuesta = $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo('2026-10-16'));
 

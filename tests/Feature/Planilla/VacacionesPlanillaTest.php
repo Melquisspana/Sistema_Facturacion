@@ -870,7 +870,7 @@ class VacacionesPlanillaTest extends TestCase
 
         $this->actingAs($this->actor)->delete(route('planilla.destroy', $planilla))
             ->assertRedirect(route('planilla.index'))
-            ->assertSessionHas('planilla.aviso', 'Pago de vacaciones de Ana Ficticia borrado con todo lo que había creado. Los anticipos que descontaba volvieron a tener su saldo.');
+            ->assertSessionHas('planilla.aviso', 'Pago de vacaciones de Ana Ficticia borrado con todo lo que había creado. Los adelantos que descontaba volvieron a tener su saldo.');
 
         $this->assertSame(0, Planilla::count());
         $this->assertSame(['Ana Ficticia'], $this->porPagar('2026-11-20'));

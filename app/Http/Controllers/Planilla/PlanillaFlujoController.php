@@ -83,7 +83,7 @@ class PlanillaFlujoController extends Controller
         $borrar->borrar($request->user(), $planilla);
 
         return redirect()->route('planilla.index')->with('planilla.aviso', $nombre
-            .' con todo lo que había creado. Los anticipos que descontaba volvieron a tener su saldo.');
+            .' con todo lo que había creado. Los adelantos que descontaba volvieron a tener su saldo.');
     }
 
     public function anular(Request $request, Planilla $planilla, AnularPlanilla $anular)
@@ -93,7 +93,7 @@ class PlanillaFlujoController extends Controller
         return redirect()
             ->route('planilla.show', $planilla)
             ->with('planilla.aviso', ($planilla->esVacaciones() ? 'Pago de vacaciones anulado'
-                : ($planilla->esIndemnizacion() ? $planilla->nombreDelPago().($planilla->clase === IndemnizacionBaja::CLASES['renuncia'] ? ' anulada' : ' anulado') : 'Planilla anulada')).'. Las obligaciones se extinguieron con un ajuste interno —no se emitió ninguna nota de crédito— y los anticipos volvieron a quedar pendientes.');
+                : ($planilla->esIndemnizacion() ? $planilla->nombreDelPago().($planilla->clase === IndemnizacionBaja::CLASES['renuncia'] ? ' anulada' : ' anulado') : 'Planilla anulada')).'. Las obligaciones se extinguieron con un ajuste interno —no se emitió ninguna nota de crédito— y los adelantos volvieron a quedar pendientes.');
     }
 
     /**
