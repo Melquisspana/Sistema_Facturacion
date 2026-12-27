@@ -41,8 +41,9 @@ final class GenerarPlanilla
      * aguinaldo o una Quincena 25 sin reparos ({@see quedaEnBorrador()}).
      *
      * @param  array<string, mixed>  $datos
+     * @param  bool  $cambiarAntes  «Cambiar algo antes»: la misma, pero en borrador si nada la frena
      */
-    public function generar(User $usuario, array $datos): Planilla
+    public function generar(User $usuario, array $datos, bool $cambiarAntes = false): Planilla
     {
         // Lo mismo que pide confirmar. Va antes de crear nada: sin importes no se puede
         // abrir «Preparar», y quedaría un borrador que esa persona no puede terminar.
@@ -50,7 +51,7 @@ final class GenerarPlanilla
 
         // Con los candados en el orden de {@see PrepararPlanilla::bloquearFichas()}: tres
         // intentos ante un interbloqueo, y de nuevo si cambiaron las personas en medio.
-        return $this->preparar->conCandados(function () use ($usuario, $datos) {
+        return $this->preparar->conCandados(function () use ($usuario, $datos, $cambiarAntes) {
             // Lo primero de la transacción, antes de leer nada (MySQL, REPEATABLE READ): las
             // fichas de quienes van a estar en la planilla, antes que la planilla.
             $this->preparar->bloquearPersona($datos);
@@ -62,7 +63,7 @@ final class GenerarPlanilla
 
             $planilla->load('detalles.conceptos', 'detalles.empleado');
 
-            if ($this->quedaEnBorrador($planilla)) {
+            if ($this->quedaEnBorrador($planilla, cambiarAntes: $cambiarAntes)) {
                 return $planilla;
             }
 
@@ -116,17 +117,18 @@ final class GenerarPlanilla
 
     /**
      * Si «Generar» deja el borrador en vez de confirmar: hay algo que decidir en «Preparar»,
-     * o es un aguinaldo o una Quincena 25 que se puede confirmar. Con un reparo sigue a
-     * confirmar, que lo frena y no deja nada: un borrador que no se puede terminar no sirve.
+     * o es un aguinaldo, una Quincena 25 o una que se pidió cambiar antes, y se puede
+     * confirmar. Con un reparo sigue a confirmar, que lo frena y no deja nada: un borrador que
+     * no se puede terminar no sirve.
      *
-     * Los reparos se miran solo en esas dos: una quincena no hace ninguna consulta de más.
+     * Los reparos se miran solo en esas: generar una quincena no hace ninguna consulta de más.
      *
      * @param  array<int, string>|null  $reparos  los ya calculados, si los hay
      */
-    private function quedaEnBorrador(Planilla $planilla, ?array $reparos = null): bool
+    private function quedaEnBorrador(Planilla $planilla, ?array $reparos = null, bool $cambiarAntes = false): bool
     {
         return $this->preparar->pendientesDeRevisar($planilla, false) !== []
-            || ($planilla->esAguinaldoOQuincena25() && ($reparos ?? $this->preparar->reparosParaConfirmar($planilla)) === []);
+            || (($cambiarAntes || $planilla->esAguinaldoOQuincena25()) && ($reparos ?? $this->preparar->reparosParaConfirmar($planilla)) === []);
     }
 
     public function yaExiste(Planilla $planilla): string

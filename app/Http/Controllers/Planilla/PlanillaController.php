@@ -130,7 +130,9 @@ class PlanillaController extends Controller
 
     public function store(Request $request, GenerarPlanilla $generar)
     {
-        $planilla = $generar->generar($request->user(), $request->only(self::DATOS_DEL_PERIODO));
+        // «Cambiar algo antes» manda lo mismo que «Sí, generar», pero la deja en borrador.
+        $cambiarAntes = $request->input('accion') === 'preparar';
+        $planilla = $generar->generar($request->user(), $request->only(self::DATOS_DEL_PERIODO), $cambiarAntes);
 
         // El aguinaldo y la Quincena 25 se arman siempre en borrador: a la ficha, que es donde se imprime.
         if ($planilla->borrador() && $planilla->esAguinaldoOQuincena25()) {
@@ -144,8 +146,9 @@ class PlanillaController extends Controller
 
         // Con algo que revisar no se confirmó: se termina en «Preparar».
         if ($planilla->borrador()) {
-            return redirect()->route('planilla.preparar', $planilla)->with('planilla.aviso',
-                ($planilla->esIndividual() ? 'El pago' : $planilla->nombreEnPalabras().': la planilla')
+            return redirect()->route('planilla.preparar', $planilla)->with('planilla.aviso', $cambiarAntes
+                ? $planilla->nombreEnPalabras().': quedó en borrador. Cambiá lo que haga falta y generala desde acá.'
+                : ($planilla->esIndividual() ? 'El pago' : $planilla->nombreEnPalabras().': la planilla')
                 .' quedó en borrador. Mirá los avisos de abajo, poné los descuentos o corregí los importes, y generá desde acá.');
         }
 

@@ -384,6 +384,7 @@ Una tarjeta con **una sola acción** (`planilla/partials/la-que-toca`) dice qué
 - En la lista de Planillas cada una se nombra en palabras («Segunda quincena de diciembre») con las fechas debajo; el código (2026-12-Q2) queda en la ficha y en el papel. La revisión, «Preparar», los impresos y sus avisos la nombran igual (`Planilla::nombreEnPalabras()`).
 - **Se dice «adelanto»**, nunca «anticipo», que queda solo en los nombres de adentro.
 - **Descontar un adelanto** (Melqui, 26/12/2026): en «Preparar», debajo del nombre de la persona, una línea por cada adelanto con saldo («Adelanto del 12/12 · quedan 40.00») con su botón secundario «Descontar todo» de 44 px. Pone el descuento por todo lo que queda y abre el detalle, donde se puede bajar. Si no se toca, no se descuenta. La línea se va cuando ese adelanto ya está puesto. No sale en la Quincena 25.
+- **Al pie de la revisión** (`planilla/generar`): «Cancelar», «Cambiar algo antes» y «Sí, generar la planilla», que es el principal. «Cambiar algo antes» la deja en borrador y abre «Preparar»; solo sale si nada la frena y no hay nada por revisar. Al tocar uno se apagan los dos, para que un doble toque no caiga en «ya existe».
 
 ### Clientes de Rutas (28/11/2026)
 

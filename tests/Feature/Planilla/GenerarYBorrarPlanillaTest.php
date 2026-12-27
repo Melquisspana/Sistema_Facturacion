@@ -124,6 +124,68 @@ class GenerarYBorrarPlanillaTest extends TestCase
         $this->assertSame(0, Gasto::count());
     }
 
+    /** «Cambiar algo antes»: la misma quincena, pero en borrador, para un extra o un ajuste. */
+    public function test_cambiar_algo_antes_la_deja_en_borrador_y_se_genera_desde_preparar(): void
+    {
+        $this->actingAs($this->actor)->get(route('planilla.revisar', $this->periodo('2026-10-01')))
+            ->assertOk()->assertSee('Cambiar algo antes')->assertSee('Sí, generar la planilla')
+            ->assertSee('<input type="hidden" name="accion" value="preparar">', false)
+            // Al tocar uno se apagan los dos (se prueba en un navegador).
+            ->assertSeeInOrder([':disabled="enviando"', 'Cambiar algo antes', ':disabled="enviando"', 'Sí, generar la planilla'], false);
+
+        $respuesta = $this->post(route('planilla.store'), $this->periodo('2026-10-01') + ['accion' => 'preparar']);
+
+        $planilla = Planilla::sole();
+        $respuesta->assertSessionHasNoErrors()->assertRedirect(route('planilla.preparar', $planilla))
+            ->assertSessionHas('planilla.aviso', 'Primera quincena de octubre: quedó en borrador. Cambiá lo que haga falta y generala desde acá.');
+        $this->assertSame('borrador', $planilla->estado);
+        $this->assertSame(0, Gasto::count(), 'Mientras tanto no se debe nada.');
+        $this->get(route('planilla.preparar', $planilla))->assertOk()->assertSee('quedó en borrador')->assertSee('Ana Ficticia');
+
+        $linea = ['planilla_empleado_id' => $this->ana->id, 'salario' => '204.40', 'conceptos' => [['tipo' => 'ingreso', 'concepto' => 'Bono', 'importe' => '10.00']]];
+        $this->put(route('planilla.guardar', $planilla), ['lineas' => [$linea]])->assertSessionHasNoErrors();
+        // La confirmación viene de «Preparar»: «Cancelar» ya vuelve ahí.
+        $this->get(route('planilla.confirmar.revisar', $planilla))->assertOk()->assertSee('Sí, generar la planilla')->assertDontSee('Cambiar algo antes');
+        $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasNoErrors();
+        $this->assertSame('confirmada', $planilla->fresh()->estado);
+    }
+
+    public function test_cambiar_algo_antes_no_se_ofrece_ni_deja_nada_si_algo_la_frena(): void
+    {
+        app(RegistrarEmpleado::class)->registrar($this->actor, ['nombre' => 'Beto Sinsueldo', 'cargo' => 'Bodega']);
+
+        $this->actingAs($this->actor)->get(route('planilla.revisar', $this->periodo('2026-10-01')))
+            ->assertOk()->assertDontSee('Cambiar algo antes');
+        $this->post(route('planilla.store'), $this->periodo('2026-10-01') + ['accion' => 'preparar'])->assertSessionHasErrors('reparos');
+
+        $this->assertSame(0, Planilla::count(), 'Ni siquiera queda un borrador.');
+    }
+
+    /** El aguinaldo y la Quincena 25 ya se arman en borrador, y con un adelanto se pasa por «Preparar» igual. */
+    public function test_cambiar_algo_antes_es_solo_para_la_que_se_genera_de_una_vez(): void
+    {
+        $this->actingAs($this->actor);
+        $this->get(route('planilla.revisar', ['tipo_periodo' => 'mensual', 'fecha_pago' => '2026-12-14', 'clase' => 'aguinaldo'] + $this->periodo('2026-12-14')))
+            ->assertOk()->assertSee('Armar el aguinaldo en borrador')->assertDontSee('Cambiar algo antes');
+
+        app(RegistrarAnticipo::class)->registrar($this->actor, $this->ana, ['fecha' => '2026-09-28', 'importe' => '20.00', 'moneda' => 'USD', 'referencia' => 'recibo de prueba']);
+        $this->get(route('planilla.revisar', $this->periodo('2026-10-01')))
+            ->assertOk()->assertSee('Seguir a revisar la planilla')->assertDontSee('Cambiar algo antes');
+    }
+
+    public function test_cambiar_algo_antes_pide_los_mismos_permisos_que_generar(): void
+    {
+        $datos = $this->periodo('2026-10-01') + ['accion' => 'preparar'];
+
+        foreach ([PermisoSistema::PlanillaGestionar, PermisoSistema::PlanillaSalarios] as $falta) {
+            $otro = User::factory()->create(['activo' => true]);
+            $otro->syncPermissions(array_diff(PermisoSistema::todos(), [$falta->value]));
+            $this->actingAs($otro)->post(route('planilla.store'), $datos)->assertForbidden();
+        }
+
+        $this->assertSame(0, Planilla::count());
+    }
+
     public function test_un_periodo_ya_generado_no_se_genera_dos_veces(): void
     {
         $planilla = $this->generar('2026-10-01');

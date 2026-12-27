@@ -155,27 +155,44 @@
 
             {{-- La misma pantalla confirma un período nuevo (`planilla.store`, con los datos del
                  período) y un borrador que viene de «Preparar» (`accion`, con la huella de lo
-                 que se ve acá: si cambió al confirmar, no se genera). --}}
-            <form method="POST" action="{{ $accion ?? route('planilla.store') }}"
-                  class="flex flex-col gap-3 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
-                @csrf
-                @foreach ($ocultos ?? $datos as $campo => $valor)
-                    <input type="hidden" name="{{ $campo }}" value="{{ $valor }}">
-                @endforeach
+                 que se ve acá: si cambió al confirmar, no se genera).
+
+                 Al tocar uno se apagan los dos: con doble toque, el segundo caía en «ya existe» en
+                 vez de en la hoja. Al volver con «atrás» se prenden de nuevo. --}}
+            <div x-data="{ enviando: false }" @submit="enviando ? $event.preventDefault() : enviando = true" @pageshow.window="enviando = false"
+                 class="flex flex-col gap-3 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
                 <a href="{{ $volver ?? ($planilla->esVacaciones() ? route('planilla.vacaciones')
                     : ($planilla->esIndemnizacion() ? route('planilla.empleados.indemnizacion', $planilla->individual_de)
                     : route('planilla.index'))) }}" class="{{ $secundario }}">Cancelar</a>
-                @if ($por_preparar)
-                    <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
-                        {{ $armaAguinaldo ? ($q25 ? 'Armar la Quincena 25 en borrador' : 'Armar el aguinaldo en borrador')
-                            : ($planilla->esIndividual() ? 'Seguir a revisar el pago' : 'Seguir a revisar la planilla') }}
-                    </button>
-                @elseif ($reparos === [])
-                    <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700">
-                        {{ $planilla->esIndividual() ? 'Sí, generar el pago' : 'Sí, generar la planilla' }}
-                    </button>
+                {{-- Para un extra o un ajuste sin que haya nada que lo pida: la misma, en borrador.
+                     Va en su propio formulario: apagado, un botón no manda su `name`. --}}
+                @if (! isset($accion) && ! $por_preparar && $reparos === [] && ! $planilla->esIndividual())
+                    <form method="POST" action="{{ route('planilla.store') }}">
+                        @csrf
+                        @foreach ($datos as $campo => $valor)
+                            <input type="hidden" name="{{ $campo }}" value="{{ $valor }}">
+                        @endforeach
+                        <input type="hidden" name="accion" value="preparar">
+                        <button type="submit" :disabled="enviando" class="{{ $secundario }} w-full disabled:opacity-50">Cambiar algo antes</button>
+                    </form>
                 @endif
-            </form>
+                @if ($por_preparar || $reparos === [])
+                    <form method="POST" action="{{ $accion ?? route('planilla.store') }}">
+                        @csrf
+                        @foreach ($ocultos ?? $datos as $campo => $valor)
+                            <input type="hidden" name="{{ $campo }}" value="{{ $valor }}">
+                        @endforeach
+                        <button type="submit" :disabled="enviando" class="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-indigo-600 px-5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                            @if ($por_preparar)
+                                {{ $armaAguinaldo ? ($q25 ? 'Armar la Quincena 25 en borrador' : 'Armar el aguinaldo en borrador')
+                                    : ($planilla->esIndividual() ? 'Seguir a revisar el pago' : 'Seguir a revisar la planilla') }}
+                            @else
+                                {{ $planilla->esIndividual() ? 'Sí, generar el pago' : 'Sí, generar la planilla' }}
+                            @endif
+                        </button>
+                    </form>
+                @endif
+            </div>
         </div>
     </div>
 </x-app-layout>
