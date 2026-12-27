@@ -86,8 +86,12 @@
             @endif
 
             @if ($noDeben->isNotEmpty())
-                <details class="space-y-2">
-                    <summary class="flex min-h-11 cursor-pointer items-center text-sm font-medium text-gray-600">Quienes ya no deben ({{ $noDeben->count() }})</summary>
+                {{-- En flex el navegador no dibuja el triangulito: «Ver» / «Ocultar» dice que se abre. --}}
+                <details class="space-y-2" x-data="{ abierto: false }" @toggle="abierto = $el.open">
+                    <summary class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-gray-600">
+                        Quienes ya no deben ({{ $noDeben->count() }})
+                        <span class="text-sm text-indigo-600 underline" x-text="abierto ? 'Ocultar' : 'Ver'">Ver</span>
+                    </summary>
                     <ul class="space-y-2">
                         @foreach ($noDeben as $persona)
                             @include('planilla.partials.adelantos-de-persona')

@@ -240,8 +240,9 @@ class ControlDeAdelantosTest extends TestCase
         $pagina = $this->pagina();
 
         // El de Ana, dentro de su fila, detrás del que debe; Bruno no debe nada: al final, plegado.
+        // «Ver» es la única señal de que se abre: con la línea en flex no sale el triangulito.
         $this->assertStringContainsString('Te deben $60.00 1 persona', $pagina);
-        $this->assertMatchesRegularExpression('/Ana Ficticio Debe \$60\.00 .*Queda por descontar \$60\.00 .*Los que ya no debe \(1\) Se le dio el 05\/10\/2026 \$20\.00 .*Ya se descontó todo \$0\.00 .*Quienes ya no deben \(1\) Bruno Ficticio No debe/', $pagina);
+        $this->assertMatchesRegularExpression('/Ana Ficticio Debe \$60\.00 .*Queda por descontar \$60\.00 .*Los que ya no debe \(1\) Ver Se le dio el 05\/10\/2026 \$20\.00 .*Ya se descontó todo \$0\.00 .*Quienes ya no deben \(1\) Ver Bruno Ficticio No debe/', $pagina);
         $this->assertSame(2, substr_count((string) $this->get(route('planilla.anticipos'))->getContent(), '<details'));
     }
 

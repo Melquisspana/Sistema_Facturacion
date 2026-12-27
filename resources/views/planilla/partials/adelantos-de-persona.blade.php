@@ -40,8 +40,11 @@
             </ul>
         @endif
         @if ($porDescontar->isNotEmpty() && $saldados->isNotEmpty())
-            <details class="border-t border-gray-100">
-                <summary class="flex min-h-11 cursor-pointer items-center px-4 text-sm text-gray-600">Los que ya no debe ({{ $saldados->count() }})</summary>
+            <details class="border-t border-gray-100" x-data="{ abierto: false }" @toggle="abierto = $el.open">
+                <summary class="flex min-h-11 cursor-pointer items-center gap-2 px-4 text-sm text-gray-600">
+                    Los que ya no debe ({{ $saldados->count() }})
+                    <span class="text-sm text-indigo-600 underline" x-text="abierto ? 'Ocultar' : 'Ver'">Ver</span>
+                </summary>
         @endif
         @if ($saldados->isNotEmpty())
             <ul class="divide-y divide-gray-100">
