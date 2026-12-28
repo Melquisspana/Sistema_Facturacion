@@ -126,7 +126,7 @@ final class AcumuladoRenta
     {
         abort_unless($usuario->activo && $usuario->can('planilla.gestionar') && $usuario->can('planilla.salarios'), 403);
 
-        $importe = ['required', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D'];
+        $importe = ['bail', 'required', 'not_regex:/^\s*-/', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D'];
         $datos = Validator::make($datos, [
             'planilla_empleado_id' => ['required', 'integer', Rule::exists('planilla_empleados', 'id')],
             'anio' => ['required', 'integer', 'min:2025', 'max:'.now()->year],
@@ -135,6 +135,8 @@ final class AcumuladoRenta
             'renta_retenida' => $importe,
             'observaciones' => ['nullable', 'string', 'max:500'],
         ], [
+            'gravado.not_regex' => 'Lo gravado no puede ser menor que cero.',
+            'renta_retenida.not_regex' => 'La renta no puede ser menor que cero.',
             'gravado.regex' => 'Escribí lo gravado con hasta dos decimales, sin comas.',
             'renta_retenida.regex' => 'Escribí la renta con hasta dos decimales, sin comas.',
         ])->validate();

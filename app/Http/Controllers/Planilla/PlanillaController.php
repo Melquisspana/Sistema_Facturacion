@@ -102,7 +102,7 @@ class PlanillaController extends Controller
     }
 
     /** La única confirmación antes de generar: qué se crea, para cuántas personas y por cuánto. */
-    public function revisar(Request $request, GenerarPlanilla $generar, TotalesPlanilla $totales)
+    public function revisar(Request $request, GenerarPlanilla $generar, PrepararPlanilla $preparar, TotalesPlanilla $totales)
     {
         abort_unless($request->user()->can('planilla.gestionar'), 403);
 
@@ -126,7 +126,11 @@ class PlanillaController extends Controller
                 ->with('planilla.aviso', $generar->yaExiste($revision['existente']));
         }
 
-        return view('planilla.generar', $revision + ['datos' => $datos, 'totales' => $totales]);
+        return view('planilla.generar', $revision + [
+            'datos' => $datos,
+            'totales' => $totales,
+            'contraPagarHoy' => $preparar->motivoContraPagarHoy($revision['planilla']),
+        ]);
     }
 
     public function store(Request $request, GenerarPlanilla $generar)
@@ -328,11 +332,14 @@ class PlanillaController extends Controller
      * misma cuenta que confirma ({@see ConfirmarPlanilla::revisar()}). Mismo aspecto que la
      * revisión de «Generar» al abrir un período.
      */
-    public function revisarBorrador(Request $request, Planilla $planilla, ConfirmarPlanilla $confirmar, TotalesPlanilla $totales)
+    public function revisarBorrador(Request $request, Planilla $planilla, ConfirmarPlanilla $confirmar, PrepararPlanilla $preparar, TotalesPlanilla $totales)
     {
         abort_unless($request->user()->can('planilla.gestionar') && $request->user()->can('planilla.salarios'), 403);
 
         if (! $planilla->borrador()) {
+            // Se generó desde otra pestaña: el aviso que venía para acá se lee en la ficha.
+            $request->session()->reflash();
+
             return redirect()->route('planilla.show', $planilla);
         }
 
@@ -345,7 +352,19 @@ class PlanillaController extends Controller
             'accion' => route('planilla.confirmar', $planilla),
             'ocultos' => ['huella' => $revision['huella']],
             'volver' => route('planilla.preparar', $planilla),
+            'contraPagarHoy' => $preparar->motivoContraPagarHoy($planilla),
         ]);
+    }
+
+    /** «Poner la de hoy», en la confirmación de un borrador cuya fecha de pago ya pasó. */
+    public function pagarHoy(Request $request, Planilla $planilla, PrepararPlanilla $preparar)
+    {
+        abort_unless($request->user()->can('planilla.salarios'), 403);
+
+        $planilla = $preparar->pagarHoy($request->user(), $planilla);
+
+        return redirect()->route('planilla.confirmar.revisar', $planilla)
+            ->with('planilla.aviso', 'La fecha de pago quedó en '.CarbonImmutable::parse($planilla->fecha_pago)->format('d/m/Y').'.');
     }
 
     /** «Sí, generar»: confirma lo que se mostró, o nada si cambió entre medio. */

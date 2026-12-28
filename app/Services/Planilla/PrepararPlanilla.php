@@ -11,6 +11,7 @@ use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\User;
 use App\Services\Gastos\Dinero;
 use App\Services\Gastos\SaldosGastos;
+use App\Support\HoraNegocio;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -417,11 +418,13 @@ final class PrepararPlanilla
             return $nombres->take(5)->implode(', ').($nombres->count() > 5 ? ' y otros' : '');
         };
 
+        $cual = 'la planilla «'.$anuladas->first()?->nombreConAnio().'»';
+
         // Un pago a una anulada supone que se revirtió el ajuste de la anulación: al
         // revertir el pago, la deuda vuelve a quedar pendiente. Por eso se piden los dos pasos.
         if ($conPagos !== []) {
             throw ValidationException::withMessages([
-                'periodo' => 'No se puede volver a hacer: la planilla '.$periodo['periodo'].' anulada tiene pagos sin revertir ('.$quienes($conPagos).'). '
+                'periodo' => 'No se puede volver a hacer: '.$cual.' anulada tiene pagos sin revertir ('.$quienes($conPagos).'). '
                     .'Revertí primero esos pagos, cada uno con su motivo, y en Gastos dejá esas deudas otra vez en cero con un ajuste, '
                     .'como quedaron al anularla. Después volvé a generarla.',
             ]);
@@ -429,7 +432,7 @@ final class PrepararPlanilla
 
         if ($pendientes !== []) {
             throw ValidationException::withMessages([
-                'periodo' => 'No se puede volver a hacer: la planilla '.$periodo['periodo'].' anulada tiene deudas pendientes en Gastos ('.$quienes($pendientes).'), '
+                'periodo' => 'No se puede volver a hacer: '.$cual.' anulada tiene deudas pendientes en Gastos ('.$quienes($pendientes).'), '
                     .'porque se revirtió el ajuste que las dejó en cero al anularla. '
                     .'Dejalas otra vez en cero con un ajuste, con su motivo, y después volvé a generarla.',
             ]);
@@ -743,6 +746,85 @@ final class PrepararPlanilla
     private function fechaDePago(Planilla $planilla): CarbonImmutable
     {
         return CarbonImmutable::parse(($planilla->fecha_pago ?? $planilla->hasta)->toDateString());
+    }
+
+    /**
+     * Pone la fecha de hoy como fecha de pago de un borrador que se terminó tarde. La pide una
+     * persona, nunca sola: puede ser que de verdad se haya pagado ese día. No toca ningún importe.
+     */
+    public function pagarHoy(User $usuario, Planilla $planilla): Planilla
+    {
+        $this->autorizar($usuario);
+
+        return DB::transaction(function () use ($usuario, $planilla) {
+            $planilla = Planilla::whereKey($planilla->id)->lockForUpdate()->firstOrFail();
+            $this->exigirBorrador($planilla);
+
+            $hoy = HoraNegocio::hoy();
+            $antes = blank($planilla->fecha_pago) ? null : CarbonImmutable::parse($planilla->fecha_pago);
+
+            // Un doble toque manda el pedido dos veces: el segundo ya no cambia nada ni se anota.
+            if ($antes?->toDateString() === $hoy->toDateString()) {
+                return $planilla;
+            }
+
+            if ($motivo = $this->motivoContraPagarHoy($planilla)) {
+                throw ValidationException::withMessages(['fecha_pago' => $motivo]);
+            }
+
+            $planilla->update(['fecha_pago' => $hoy->toDateString()]);
+
+            activity('planilla')->performedOn($planilla)->causedBy($usuario)
+                ->log('cambió la fecha de pago del '.($antes?->format('d/m/Y') ?? '—').' al '.$hoy->format('d/m/Y'));
+
+            return $planilla;
+        });
+    }
+
+    /**
+     * Por qué esta planilla no puede pasar a pagarse hoy, si no puede. La usa también la
+     * pantalla, para no ofrecer lo que después se rechaza.
+     *
+     * En una quincena o una mensual la fecha de pago solo va en el papel. Las prestaciones se
+     * calcularon para el mes de esa fecha (el año de servicio, lo ya cotizado), y las vacaciones
+     * con el sueldo de ese día. Al aguinaldo y la Quincena 25 el monto se lo comparan los avisos
+     * ({@see avisosDePrestacion()}).
+     */
+    public function motivoContraPagarHoy(Planilla $planilla): ?string
+    {
+        if (! $this->prestaciones->es($planilla->clase)) {
+            return null;
+        }
+
+        $hoy = HoraNegocio::fechaHoy();
+        $pago = $this->fechaDePago($planilla);
+
+        // Primero esto: si hoy ya no se puede pagar, borrarla para hacerla de nuevo no sirve.
+        try {
+            $this->prestaciones->exigirFechaDePago($planilla->clase, $hoy, $pago);
+        } catch (ValidationException $e) {
+            return $e->getMessage();
+        }
+
+        // La que se está revisando sin guardar se calcula de nuevo con la fecha que se le ponga.
+        if ($planilla->wasRecentlyCreated) {
+            return null;
+        }
+
+        if ($pago->format('Y-m') !== substr($hoy, 0, 7)) {
+            return 'Este borrador es de un pago de otro mes: para pagarlo hoy, borralo y hacelo de nuevo.';
+        }
+
+        if ($planilla->esVacaciones()) {
+            $personas = PlanillaEmpleado::whereKey($planilla->detalles()->pluck('planilla_empleado_id'))->get();
+
+            if ($this->sueldos->mensualesEn($personas, $pago->toDateString()) !== $this->sueldos->mensualesEn($personas, $hoy)) {
+                return 'Las vacaciones se pagan con el sueldo del día de pago, y cambió después del '.$pago->format('d/m/Y')
+                    .': para pagarlas hoy, borralas y hacelas de nuevo.';
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -1482,15 +1564,14 @@ final class PrepararPlanilla
             }
 
             // Del que ya está puesto en la línea no queda nada que avisar; de los demás, sí.
-            $saldo = $this->anticipos->disponibles($empleado)
+            $faltan = $this->anticipos->disponibles($empleado)
                 ->whereNotIn('id', $detalle->conceptos->where('destino', 'anticipo')->pluck('planilla_anticipo_id'))
-                ->filter(fn (PlanillaAnticipo $a) => $this->motivoContraAnticipo($a, (int) $empleado->id, $planilla->moneda) === null)
-                ->sum(fn (PlanillaAnticipo $a) => $a->pendiente());
+                ->filter(fn (PlanillaAnticipo $a) => $this->motivoContraAnticipo($a, (int) $empleado->id, $planilla->moneda) === null);
 
-            if ($saldo > 0) {
+            if ($faltan->isNotEmpty()) {
                 // El importe solo lo ve quien ve importes.
-                $pendientes[] = $detalle->nombre_snapshot.': tiene un adelanto por descontar'
-                    .($verImportes ? ' de '.$planilla->moneda.' '.Dinero::mostrar($saldo) : '').'.';
+                $pendientes[] = $detalle->nombre_snapshot.': tiene '.($faltan->count() === 1 ? 'un adelanto' : $faltan->count().' adelantos').' por descontar'
+                    .($verImportes ? ' de '.$planilla->moneda.' '.Dinero::mostrar($faltan->sum(fn (PlanillaAnticipo $a) => $a->pendiente())) : '').'.';
             }
         }
 
@@ -1729,6 +1810,14 @@ final class PrepararPlanilla
                         continue;
                     }
 
+                    // El mismo adelanto puede estar en dos renglones: cuenta la suma, y se dice una vez.
+                    $renglones = $detalle->conceptos->filter(fn (PlanillaConcepto $c) => $c->esDescuento() && $c->destino === 'anticipo'
+                        && (int) $c->planilla_anticipo_id === (int) $concepto->planilla_anticipo_id);
+
+                    if (! $renglones->first()->is($concepto)) {
+                        continue;
+                    }
+
                     $anticipo = $concepto->anticipo;
 
                     // Se vuelve a mirar al confirmar: el pago pudo revertirse con el borrador guardado.
@@ -1738,14 +1827,16 @@ final class PrepararPlanilla
                         continue;
                     }
 
-                    $recupera = Dinero::centavos((string) $concepto->importe);
-                    // Lo ya aplicado por ESTE concepto no cuenta como pendiente ajeno.
-                    $disponible = $anticipo->pendiente() + $this->yaAplicado($concepto->id);
+                    $recupera = $renglones->sum(fn (PlanillaConcepto $c) => Dinero::centavos((string) $c->importe));
+                    // Lo ya aplicado por ESTOS conceptos no cuenta como pendiente ajeno.
+                    $disponible = $anticipo->pendiente() + $renglones->sum(fn (PlanillaConcepto $c) => $this->yaAplicado($c->id));
 
                     if ($recupera > $disponible) {
-                        $reparos[] = $detalle->nombre_snapshot.': del adelanto del '
-                            .$anticipo->fecha->format('d/m/Y').' quedan '.Dinero::decimal($disponible)
-                            .' por recuperar, y este descuento intenta recuperar '.Dinero::decimal($recupera).'.';
+                        $del = 'del adelanto del '.$anticipo->fecha->format('d/m/Y').' quedan '.Dinero::decimal($disponible);
+
+                        $reparos[] = $detalle->nombre_snapshot.': '.($renglones->count() === 1
+                            ? $del.' por recuperar, y este descuento intenta recuperar '.Dinero::decimal($recupera).'.'
+                            : $del.' por descontar, y está en '.$renglones->count().' renglones que suman '.Dinero::decimal($recupera).'. Quitá uno o bajá el monto.');
                     }
                 }
             }
@@ -1760,10 +1851,14 @@ final class PrepararPlanilla
      */
     private function validar(array $lineas): array
     {
-        $datos = Validator::make(['lineas' => array_values($lineas)], [
+        $lineas = array_values($lineas);
+        // El signo va aparte, y primero: «-5.00» está bien escrito, pero es menos que cero.
+        $monto = ['not_regex:/^\s*-/', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D'];
+
+        $datos = Validator::make(['lineas' => $lineas], [
             'lineas' => ['present', 'array', 'max:500'],
             'lineas.*.planilla_empleado_id' => ['required', 'integer', Rule::exists('planilla_empleados', 'id')],
-            'lineas.*.salario' => ['required', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D'],
+            'lineas.*.salario' => ['bail', 'required', ...$monto],
             // Período particular: se guarda e imprime, no calcula nada. `after_or_equal`
             // impide el disparate de «trabajó del 15 al 8», que en el papel firmado
             // sería imposible de explicar.
@@ -1774,16 +1869,18 @@ final class PrepararPlanilla
             'lineas.*.conceptos.*.tipo' => ['required', Rule::in(array_keys(PlanillaConcepto::TIPOS))],
             'lineas.*.conceptos.*.ley' => ['nullable', Rule::in(['isss', 'afp', 'renta'])],
             'lineas.*.conceptos.*.concepto' => ['required', 'string', 'max:150'],
-            'lineas.*.conceptos.*.importe' => ['nullable', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D'],
+            'lineas.*.conceptos.*.importe' => ['bail', 'nullable', ...$monto],
             'lineas.*.conceptos.*.destino' => ['nullable', Rule::in(array_keys(PlanillaConcepto::DESTINOS))],
             'lineas.*.conceptos.*.tercero' => ['nullable', 'string', 'max:180'],
             'lineas.*.conceptos.*.referencia' => ['nullable', 'string', 'max:180'],
             'lineas.*.conceptos.*.planilla_anticipo_id' => ['nullable', 'integer', Rule::exists('planilla_anticipos', 'id')],
         ], [
-            'lineas.*.salario.required' => 'Cada persona necesita el salario del período.',
+            'lineas.*.salario.required' => ':attribute está vacío. Escribí cuánto se le paga.',
             'lineas.*.conceptos.*.concepto.required' => 'Escribí de qué es el ingreso o el descuento.',
             'lineas.*.conceptos.*.planilla_anticipo_id.exists' => 'Ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.',
-        ])->validate();
+            'not_regex' => ':attribute no puede ser menor que cero.',
+            'regex' => ':attribute no se entiende. Escribilo solo con números y hasta dos decimales, como 12.50.',
+        ], $this->montosEnPalabras($lineas))->validate();
 
         // La misma persona no puede entrar dos veces en la misma planilla. Lo impide
         // además el índice único; acá se avisa con un mensaje que se entiende.
@@ -1795,6 +1892,35 @@ final class PrepararPlanilla
         }
 
         return $datos['lineas'];
+    }
+
+    /**
+     * Cómo se nombra cada monto en los avisos, con la persona delante: «Juana Prueba: el
+     * descuento «Uniforme»» en vez de «lineas.1.conceptos.1.importe».
+     *
+     * @param  array<int, mixed>  $lineas  sin validar
+     * @return array<string, string>
+     */
+    private function montosEnPalabras(array $lineas): array
+    {
+        $quien = fn ($linea): int => is_numeric($id = data_get($linea, 'planilla_empleado_id')) ? (int) $id : 0;
+        $nombres = PlanillaEmpleado::whereKey(array_map($quien, $lineas))->pluck('nombre', 'id');
+        $montos = [];
+
+        foreach ($lineas as $i => $linea) {
+            $de = $nombres->get($quien($linea), 'Una persona');
+            $montos["lineas.$i.salario"] = $de.': el pago del período';
+
+            foreach ((array) data_get($linea, 'conceptos') as $j => $concepto) {
+                $descuento = data_get($concepto, 'tipo') === 'descuento';
+                $nombre = data_get($concepto, 'concepto');
+                $montos["lineas.$i.conceptos.$j.importe"] = $de.': '.(is_string($nombre) && $nombre !== ''
+                    ? ($descuento ? 'el descuento' : 'el monto de').' «'.$nombre.'»'
+                    : ($descuento ? 'un descuento sin nombre' : 'un extra sin nombre'));
+            }
+        }
+
+        return $montos;
     }
 
     private function exigirBorrador(Planilla $planilla): void

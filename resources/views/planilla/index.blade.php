@@ -84,7 +84,7 @@
                                                     {{ $p->periodoEnPalabras() }}@if ($p->fecha_pago) · Pago el {{ $p->fecha_pago->format('d/m/Y') }}@endif
                                                 </p>
                                             @else
-                                                {{-- En palabras; el código (2026-12-Q2) queda en la ficha y en el papel. --}}
+                                                {{-- En palabras; el código (2026-12-Q2) queda solo en el número del recibo. --}}
                                                 <a href="{{ route('planilla.show', $p) }}" class="whitespace-nowrap font-medium text-indigo-600 hover:underline">{{ $p->nombreEnPalabras() }}</a>
                                                 <p class="text-xs text-gray-500">{{ $p->periodoEnPalabras() }}</p>
                                             @endif

@@ -11,6 +11,7 @@
     $aguinaldo = $planilla->esAguinaldoOQuincena25();
     $armaAguinaldo = $aguinaldo && ! isset($accion);
     $q25 = $planilla->clase === 'quincena25';
+    $hoy = \App\Support\HoraNegocio::hoy();
 @endphp
 
 <x-app-layout>
@@ -26,6 +27,10 @@
 
     <div class="px-4 py-5 sm:px-6">
         <div class="mx-auto max-w-3xl space-y-3">
+            {{-- Solo el de «Poner la de hoy», que vuelve a la confirmación de un borrador. --}}
+            @if (isset($accion) && session('planilla.aviso'))
+                <div class="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800" role="status">{{ session('planilla.aviso') }}</div>
+            @endif
             @if ($errors->any())
                 <div class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700" role="alert">
                     <p class="font-medium">No se generó nada.</p>
@@ -98,6 +103,27 @@
                     </p>
                 @endunless
             </section>
+            @endif
+
+            {{-- La que se abrió a tiempo y se termina tarde conserva la fecha vieja, y así sale en el
+                 papel. Solo avisa: puede ser que de verdad se haya pagado ese día. --}}
+            @if ($planilla->fecha_pago !== null && $planilla->fecha_pago->toDateString() < $hoy->toDateString())
+                <div class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
+                    <p class="font-medium">La fecha de pago es el {{ $planilla->fecha_pago->format('d/m/Y') }}, que ya pasó.</p>
+                    <p>Es la que sale en el papel que se firma. Si se pagó ese día, dejala así.</p>
+                    @if ($contraPagarHoy !== null)
+                        <p>{{ $contraPagarHoy }}</p>
+                    @elseif (! isset($accion))
+                        {{-- Todavía no se guardó nada: la misma revisión, con la fecha de hoy. --}}
+                        <a href="{{ route('planilla.revisar', ['fecha_pago' => $hoy->toDateString()] + $datos) }}" class="{{ $secundario }} mt-2">Poner la de hoy ({{ $hoy->format('d/m/Y') }})</a>
+                    @else
+                        <form method="POST" action="{{ route('planilla.fecha-pago', $planilla) }}" class="mt-2">
+                            @csrf
+                            @method('PUT')
+                            <button type="submit" class="{{ $secundario }}">Poner la de hoy ({{ $hoy->format('d/m/Y') }})</button>
+                        </form>
+                    @endif
+                </div>
             @endif
 
             @if ($avisos !== [])

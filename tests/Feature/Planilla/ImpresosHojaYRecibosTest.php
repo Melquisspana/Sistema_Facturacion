@@ -82,6 +82,15 @@ class ImpresosHojaYRecibosTest extends TestCase
         $this->assertSame([1, 0], $this->hojas($this->imprimir('otra-cosa')));
     }
 
+    /** La hoja mide más que un teléfono: se desliza en su cuadro, no la página. En el papel, igual. */
+    public function test_en_el_celular_la_hoja_se_desliza_dentro_de_su_cuadro(): void
+    {
+        [$pantalla, $papel] = explode('@media print', $this->imprimir(), 2);
+
+        $this->assertMatchesRegularExpression('/@media screen \{\s*\.hoja-impresa \{ overflow-x: auto; \}\s*\}/', $pantalla);
+        $this->assertStringNotContainsString('overflow', str($papel)->before('</style>')->toString());
+    }
+
     public function test_las_tres_opciones_estan_a_la_vista(): void
     {
         $respuesta = $this->actingAs($this->actor)->get(route('planilla.impresos', $this->planilla))->assertOk();

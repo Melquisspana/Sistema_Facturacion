@@ -44,7 +44,9 @@
     // En el aguinaldo el monto va en su propio campo: la columna de extras queda vacía.
     $extras = $vacaciones ? Planilla::CLASES[$planilla->clase] : ($aguinaldo ? '' : 'Extras');
 
-    $disponiblesJs = $disponibles->map(fn ($e) => [
+    // Sin `toBase()`, cuando no queda nadie por agregar sigue siendo una colección de modelos, y sumarle
+    // abajo a quien se quitó la hace caer.
+    $disponiblesJs = $disponibles->toBase()->map(fn ($e) => [
         'id' => $e->id, 'nombre' => $e->nombre, 'cargo' => $e->cargo,
         'salario' => $propuestos[$e->id]['salario'] ?? '',
         'habitual' => $habitualesDisponibles[$e->id] ?? '',
@@ -52,14 +54,16 @@
         'periodo_hasta' => $propuestos[$e->id]['periodo_hasta'] ?? '',
     ])->values();
 
-    // Si algo frenó «Guardar», no se guardó nada (con un reparo sí: ese se guarda igual). En el
-    // aguinaldo y la Quincena 25 las filas vuelven con lo escrito, para no tener que escribirlo
-    // otra vez: llevan un monto por persona y nada que el servidor recalcule. Solo personas que
+    // Si algo frenó «Guardar», no se guardó nada (con un reparo sí: ese se guarda igual). Las
+    // filas vuelven con lo escrito, para no tener que escribirlo otra vez. Solo personas que
     // están en la planilla o se pueden agregar; lo demás se descarta.
     $noSeGuardo = $errors->any() && ! $errors->has('reparos');
-    $escritas = $noSeGuardo && $aguinaldo && is_array(old('lineas'))
-        ? collect(old('lineas'))->filter(fn ($l) => is_array($l) && is_scalar($l['planilla_empleado_id'] ?? null))
+    $escritas = $noSeGuardo && $planilla->borrador() && is_array(old('lineas'))
+        ? collect(old('lineas'))->values()->filter(fn ($l) => is_array($l) && is_scalar($l['planilla_empleado_id'] ?? null))
+            // Un pedido armado a mano puede traer una lista donde va un texto.
+            ->map(fn (array $l) => array_filter($l, fn ($v, $campo) => is_scalar($v) || $campo === 'conceptos', ARRAY_FILTER_USE_BOTH))
         : null;
+    $abiertas = [];
 
     if ($escritas !== null) {
         $guardadas = $lineasIniciales->keyBy('planilla_empleado_id');
@@ -67,22 +71,30 @@
         $escritas = $escritas->filter(fn (array $l) => $guardadas->has((int) $l['planilla_empleado_id']) || $porAgregar->has((int) $l['planilla_empleado_id']))
             ->unique(fn (array $l) => (int) $l['planilla_empleado_id']);
         $ids = $escritas->map(fn (array $l) => (int) $l['planilla_empleado_id'])->all();
+        // Con algo mal en el detalle, esa fila vuelve abierta: cerrada parece que se perdió.
+        $abiertas = $escritas->keys()->filter(fn (int $i) => $errors->hasAny(["lineas.$i.conceptos.*", "lineas.$i.periodo_*"]))->keys()->all();
 
-        $lineasIniciales = $escritas->map(function (array $l) use ($guardadas, $porAgregar) {
+        $lineasIniciales = $escritas->map(function (array $l) use ($guardadas, $porAgregar, $aguinaldo) {
             $id = (int) $l['planilla_empleado_id'];
             $antes = $guardadas->get($id);
             $quien = $antes ?? $porAgregar->get($id);
+            // De ISSS, AFP y renta solo viaja el importe: lo que propuso el sistema y a quién va, de lo guardado.
+            $propuesto = collect($antes['conceptos'] ?? [])->where('ley', '!=', '')->keyBy('ley');
 
             return [
                 'planilla_empleado_id' => $id, 'nombre' => $quien['nombre'], 'cargo' => $quien['cargo'],
-                'salario' => '0.00', 'periodo_desde' => '', 'periodo_hasta' => '', 'habitual' => $quien['habitual'],
+                'salario' => $aguinaldo ? '0.00' : (string) ($l['salario'] ?? ''),
+                'periodo_desde' => (string) ($l['periodo_desde'] ?? ''), 'periodo_hasta' => (string) ($l['periodo_hasta'] ?? ''),
+                'habitual' => $quien['habitual'],
                 'propuesto' => $antes !== null ? $antes['propuesto']
                     : ['salario' => $quien['salario'], 'periodo_desde' => $quien['periodo_desde'], 'periodo_hasta' => $quien['periodo_hasta']],
                 'observaciones' => (string) ($l['observaciones'] ?? ''),
-                'conceptos' => collect($l['conceptos'] ?? [])->filter(fn ($x) => is_array($x))->map(fn (array $x) => [
+                'conceptos' => collect($l['conceptos'] ?? [])->filter(fn ($x) => is_array($x))->map(fn (array $x) => array_filter($x, 'is_scalar'))->map(fn (array $x) => [
                     'tipo' => (string) ($x['tipo'] ?? ''), 'concepto' => (string) ($x['concepto'] ?? ''),
-                    'importe' => (string) ($x['importe'] ?? ''), 'ley' => (string) ($x['ley'] ?? ''), 'calculado' => '',
-                    'destino' => (string) ($x['destino'] ?? ''), 'tercero' => (string) ($x['tercero'] ?? ''),
+                    'importe' => (string) ($x['importe'] ?? ''), 'ley' => (string) ($x['ley'] ?? ''),
+                    'calculado' => $propuesto[$x['ley'] ?? '']['calculado'] ?? '',
+                    'destino' => (string) ($x['destino'] ?? $propuesto[$x['ley'] ?? '']['destino'] ?? ''),
+                    'tercero' => (string) ($x['tercero'] ?? $propuesto[$x['ley'] ?? '']['tercero'] ?? ''),
                     'referencia' => (string) ($x['referencia'] ?? ''), 'planilla_anticipo_id' => (string) ($x['planilla_anticipo_id'] ?? ''),
                 ])->values(),
             ];
@@ -167,22 +179,24 @@
                       fuera: @js($fueraDeLaQuincena25),
                       nuevo: '',
                       // Qué filas tienen el detalle abierto. Arranca vacío: la quincena
-                      // normal no necesita abrir ninguna.
-                      abiertos: [],
+                      // normal no necesita abrir ninguna. Al volver de un error, las que tienen algo mal ahí.
+                      abiertos: @js($abiertas),
                       abierto(i) { return this.abiertos.includes(i); },
                       alterna(i) {
                           const k = this.abiertos.indexOf(i);
                           if (k === -1) { this.abiertos.push(i); } else { this.abiertos.splice(k, 1); }
                       },
                       // La coma separa los miles («1,250.00», «1,250») o los decimales («12,50»).
-                      n(v) {
+                      sinMiles(v) {
                           let s = String(v ?? '').trim();
                           if (s.includes('.') || /^[1-9]\d{0,2}(,\d{3})+$/.test(s)) { s = s.replaceAll(',', ''); }
-                          const x = parseFloat(s.replace(',', '.'));
-                          return isNaN(x) ? 0 : x;
+                          return s.replace(',', '.');
                       },
+                      n(v) { const x = parseFloat(this.sinMiles(v)); return isNaN(x) ? 0 : x; },
                       m(v) { return v.toFixed(2); },
-                      fmt(v) { const s = String(v ?? '').trim(); return s === '' ? '' : this.n(s).toFixed(2); },
+                      // Lo que no se entiende se deja como se escribió, igual que en «Dar un adelanto»: lo
+                      // frena el servidor y dice de quién es. «5O.00», con la letra O, no es 5.00.
+                      fmt(v) { return /^-?(?=\.?\d)\d*(\.\d{0,2})?$/.test(this.sinMiles(v)) ? this.n(v).toFixed(2) : String(v ?? '').trim(); },
                       otrosIngresos(l) { return l.conceptos.filter(x => x.tipo === 'ingreso').reduce((s, x) => s + this.n(x.importe), 0); },
                       totalIngresos(l) { return this.n(l.salario) + this.otrosIngresos(l); },
                       bolsa(l, cual) {

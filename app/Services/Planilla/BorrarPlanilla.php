@@ -69,7 +69,7 @@ final class BorrarPlanilla
             $motivos[] = 'Solo se puede borrar la última planilla, y después de esta está '
                 .($siguiente->esIndividual()
                     ? ($siguiente->clase === IndemnizacionBaja::CLASES['renuncia'] ? 'la ' : 'el ').lcfirst($siguiente->nombreDelPago())
-                    : 'la '.$siguiente->periodo).'.';
+                    : '«'.$siguiente->nombreConAnio().'»').'.';
         }
 
         $gastos = $this->gastos($planilla);

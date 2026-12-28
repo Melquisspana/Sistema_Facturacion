@@ -117,11 +117,12 @@ class PantallasDePlanillaMasSimplesTest extends TestCase
         }
     }
 
-    public function test_el_codigo_sigue_en_la_ficha_y_en_el_papel(): void
+    public function test_el_codigo_queda_solo_en_el_numero_del_recibo(): void
     {
         $planilla = $this->generar('quincenal', '2026-11-16');
 
-        $this->actingAs($this->actor)->get(route('planilla.show', $planilla))->assertOk()->assertSee('2026-11-Q2');
+        $this->actingAs($this->actor)->get(route('planilla.show', $planilla))->assertOk()
+            ->assertSee('Segunda quincena de noviembre')->assertDontSee('2026-11-Q2');
         $this->actingAs($this->actor)->get(route('planilla.impresos', ['planilla' => $planilla, 'formato' => 'recibo']))
             ->assertOk()->assertSee('2026-11-Q2-001');
     }

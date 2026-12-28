@@ -142,6 +142,12 @@
     }
     .hi-sello small { display: block; font-weight: 500; font-size: 6.6pt; letter-spacing: .03em; text-transform: none; margin-top: .6mm; }
 
+    /* En el celular la hoja no entra: se desliza dentro de su cuadro y la página queda quieta.
+       Solo en pantalla: el papel sale igual. */
+    @media screen {
+        .hoja-impresa { overflow-x: auto; }
+    }
+
     @media print {
         @page { size: letter; margin: 10mm; }
         body { background: #fff !important; }

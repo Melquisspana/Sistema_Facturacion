@@ -218,9 +218,11 @@ class AnticipoPorDescontarAlGenerarTest extends TestCase
         $this->assertSame([$primero->id => ['28/09', '40.25'], $segundo->id => ['28/09', '20.25']],
             $adelantos->sortKeys()->map(fn (array $a) => [$a['fecha'], $a['pendiente']])->all());
 
-        // El mismo dos veces no pasa, aunque cada renglón solo alcance: el servidor los suma.
+        // El mismo dos veces no pasa, aunque cada renglón solo alcance: el servidor los suma, al
+        // guardar y otra vez al generar.
         $repetido = $descontar($adelantos[$segundo->id]);
-        $this->generarDesdePreparar($this->actor, $siguiente, $linea([$repetido, $repetido]))->assertSessionHasErrors();
+        $this->put(route('planilla.guardar', $siguiente), ['lineas' => $linea([$repetido, $repetido])])->assertSessionHasErrors('reparos');
+        $this->confirmarLoRevisado($this->actor, $siguiente)->assertSessionHasErrors();
         $this->assertSame('borrador', $siguiente->fresh()->estado);
         $this->assertSame(2025, $segundo->fresh()->pendiente());
 

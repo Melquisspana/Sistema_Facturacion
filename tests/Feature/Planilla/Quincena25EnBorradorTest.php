@@ -695,7 +695,7 @@ class Quincena25EnBorradorTest extends TestCase
 
         // Otra vez «Armar»: no pisa lo escrito.
         $this->actingAs($this->actor)->post(route('planilla.store'), $this->q25())
-            ->assertSessionHasErrors(['periodo' => 'Ya hay un borrador de 2027-01 que quedó de antes. Terminalo o borralo.']);
+            ->assertSessionHasErrors(['periodo' => 'Ya hay un borrador de «Quincena 25 2027» que quedó de antes. Terminalo o borralo.']);
         $this->assertSame(1, Planilla::count());
         $this->assertSame('250.00', $this->aPagarDe($planilla, $this->ana));
 

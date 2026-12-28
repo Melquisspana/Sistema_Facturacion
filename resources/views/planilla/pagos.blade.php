@@ -5,6 +5,8 @@
     $c = 'block w-full rounded border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500';
     $boton = 'inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50';
     $hoy = now()->toDateString();
+    // Al volver de un error, el renglón que se mandó conserva lo escrito; los demás, su propuesta.
+    $escrito = fn (string $fila, string $campo, $propuesto) => old('fila') === $fila && is_scalar(old($campo)) ? old($campo) : $propuesto;
     $insignia = [
         'pendiente' => 'bg-amber-50 text-amber-800', 'parcial' => 'bg-sky-50 text-sky-800',
         'pagado' => 'bg-emerald-50 text-emerald-800', 'sin_obligacion' => 'bg-gray-100 text-gray-500',
@@ -16,7 +18,7 @@
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h1 class="text-xl font-semibold leading-tight text-gray-800">Pagos · {{ $planilla->esIndividual() ? $planilla->nombreDelPago() : $planilla->periodo }}</h1>
+                <h1 class="text-xl font-semibold leading-tight text-gray-800">Pagos · {{ $planilla->nombreEnPalabras() }}</h1>
                 <p class="text-sm text-gray-500">{{ $planilla->periodoEnPalabras() }}</p>
             </div>
             <a href="{{ route('planilla.show', $planilla) }}" class="{{ $boton }}">Volver a la planilla</a>
@@ -164,20 +166,21 @@
                                 <form method="POST" action="{{ route('planilla.pagar.persona', $detalle) }}" class="mt-2 grid gap-2 border-t border-gray-100 pt-2 sm:grid-cols-5">
                                     @csrf
                                     <input type="hidden" name="clave" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                                    <input type="hidden" name="fila" value="{{ $fila = 'persona-'.$detalle->id }}">
                                     <div>
                                         <label class="block text-xs text-gray-500" for="imp-{{ $detalle->id }}">Importe</label>
                                         <input id="imp-{{ $detalle->id }}" name="importe" type="text" inputmode="decimal"
-                                               value="{{ Dinero::decimal($e['pendiente']) }}" class="{{ $c }} min-h-11 text-right tabular-nums">
+                                               value="{{ $escrito($fila, 'importe', Dinero::decimal($e['pendiente'])) }}" class="{{ $c }} min-h-11 text-right tabular-nums">
                                     </div>
                                     <div>
                                         <label class="block text-xs text-gray-500" for="fec-{{ $detalle->id }}">Fecha</label>
-                                        <input id="fec-{{ $detalle->id }}" name="fecha" type="date" value="{{ $hoy }}" class="{{ $c }} min-h-11">
+                                        <input id="fec-{{ $detalle->id }}" name="fecha" type="date" value="{{ $escrito($fila, 'fecha', $hoy) }}" class="{{ $c }} min-h-11">
                                     </div>
                                     <div>
                                         <label class="block text-xs text-gray-500" for="met-{{ $detalle->id }}">Cómo</label>
                                         <select id="met-{{ $detalle->id }}" name="metodo" class="{{ $c }} min-h-11">
                                             @foreach (config('gastos.metodos') as $clave => $texto)
-                                                <option value="{{ $clave }}">{{ $texto }}</option>
+                                                <option value="{{ $clave }}" @selected($escrito($fila, 'metodo', null) === $clave)>{{ $texto }}</option>
                                             @endforeach
                                         </select>
                                     </div>
@@ -185,7 +188,7 @@
                                         <label class="block text-xs text-gray-500" for="pag-{{ $detalle->id }}">Quién paga</label>
                                         <select id="pag-{{ $detalle->id }}" name="pagado_por" class="{{ $c }} min-h-11">
                                             @foreach ($usuarios as $u)
-                                                <option value="{{ $u->id }}" @selected($u->id === auth()->id())>{{ $u->name }}</option>
+                                                <option value="{{ $u->id }}" @selected($u->id === (int) $escrito($fila, 'pagado_por', auth()->id()))>{{ $u->name }}</option>
                                             @endforeach
                                         </select>
                                     </div>
@@ -218,16 +221,17 @@
                                     <form method="POST" action="{{ route('planilla.pagar.tercero', $t) }}" class="mt-2 grid gap-2 sm:grid-cols-5">
                                         @csrf
                                         <input type="hidden" name="clave" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
-                                        <input name="importe" type="text" inputmode="decimal" value="{{ Dinero::decimal($e['pendiente']) }}" class="{{ $c }} min-h-11 text-right tabular-nums" aria-label="Importe">
-                                        <input name="fecha" type="date" value="{{ $hoy }}" class="{{ $c }} min-h-11" aria-label="Fecha">
+                                        <input type="hidden" name="fila" value="{{ $fila = 'tercero-'.$t->id }}">
+                                        <input name="importe" type="text" inputmode="decimal" value="{{ $escrito($fila, 'importe', Dinero::decimal($e['pendiente'])) }}" class="{{ $c }} min-h-11 text-right tabular-nums" aria-label="Importe">
+                                        <input name="fecha" type="date" value="{{ $escrito($fila, 'fecha', $hoy) }}" class="{{ $c }} min-h-11" aria-label="Fecha">
                                         <select name="metodo" class="{{ $c }} min-h-11" aria-label="Cómo se paga">
                                             @foreach (config('gastos.metodos') as $clave => $texto)
-                                                <option value="{{ $clave }}">{{ $texto }}</option>
+                                                <option value="{{ $clave }}" @selected($escrito($fila, 'metodo', null) === $clave)>{{ $texto }}</option>
                                             @endforeach
                                         </select>
                                         <select name="pagado_por" class="{{ $c }} min-h-11" aria-label="Quién paga">
                                             @foreach ($usuarios as $u)
-                                                <option value="{{ $u->id }}" @selected($u->id === auth()->id())>{{ $u->name }}</option>
+                                                <option value="{{ $u->id }}" @selected($u->id === (int) $escrito($fila, 'pagado_por', auth()->id()))>{{ $u->name }}</option>
                                             @endforeach
                                         </select>
                                         <div class="flex items-end">

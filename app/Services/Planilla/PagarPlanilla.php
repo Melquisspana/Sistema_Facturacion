@@ -115,7 +115,7 @@ final class PagarPlanilla
     public function pagarPersona(User $usuario, PlanillaDetalle $detalle, array $datos): Pago
     {
         $this->autorizar($usuario);
-        $this->validar($datos, conImporte: true);
+        $this->validar($datos, $detalle->nombre_snapshot);
         $gasto = $this->obligacionDe($detalle);
 
         return DB::transaction(function () use ($usuario, $gasto, $datos) {
@@ -139,7 +139,7 @@ final class PagarPlanilla
     public function pagarTercero(User $usuario, PlanillaObligacionTercero $obligacion, array $datos): Pago
     {
         $this->autorizar($usuario);
-        $this->validar($datos, conImporte: true);
+        $this->validar($datos, $obligacion->tercero);
 
         if ($obligacion->gasto === null) {
             throw ValidationException::withMessages(['pago' => 'Esta obligación todavía no tiene su gasto.']);
@@ -176,7 +176,7 @@ final class PagarPlanilla
     {
         $this->autorizar($usuario);
         // El importe de cada persona es su pendiente; lo demás se revisa ANTES de crear el lote.
-        $this->validar($datos, conImporte: false);
+        $this->validar($datos);
 
         if (! $planilla->confirmada()) {
             throw ValidationException::withMessages([
@@ -390,12 +390,19 @@ final class PagarPlanilla
      * {@see RegistrarPago}; la clave es opcional porque, si no viene, se genera.
      *
      * @param  array<string, mixed>  $datos
+     * @param  ?string  $aQuien  a quién se le paga ese importe; en un lote no viene ninguno
      */
-    private function validar(array $datos, bool $conImporte): void
+    private function validar(array $datos, ?string $aQuien = null): void
     {
-        $reglas = Arr::except(RegistrarPago::reglas(), $conImporte ? ['clave'] : ['clave', 'importe']);
+        $reglas = Arr::except(RegistrarPago::reglas(), $aQuien !== null ? ['clave'] : ['clave', 'importe']);
+        // La pantalla tiene un importe por persona: el aviso dice de quién es.
+        $mal = $aQuien.': el importe tiene que ser mayor que cero, solo con números y hasta dos decimales.';
 
-        Validator::make($datos, ['clave' => ['nullable', 'uuid']] + $reglas, [], [
+        if ($aQuien !== null) {
+            array_unshift($reglas['importe'], 'bail');
+        }
+
+        Validator::make($datos, ['clave' => ['nullable', 'uuid']] + $reglas, ['importe.*' => $mal], [
             'fecha' => 'fecha del pago', 'metodo' => 'método de pago', 'pagado_por' => 'quién pagó',
         ])->validate();
     }
