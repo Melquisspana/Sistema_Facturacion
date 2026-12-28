@@ -760,8 +760,11 @@ final class PrepararPlanilla
             $planilla = Planilla::whereKey($planilla->id)->lockForUpdate()->firstOrFail();
             $this->exigirBorrador($planilla);
 
+            $hoy = HoraNegocio::hoy();
+            $antes = blank($planilla->fecha_pago) ? null : CarbonImmutable::parse($planilla->fecha_pago);
+
             // Un doble toque manda el pedido dos veces: el segundo ya no cambia nada ni se anota.
-            if ($planilla->fecha_pago?->toDateString() === HoraNegocio::fechaHoy()) {
+            if ($antes?->toDateString() === $hoy->toDateString()) {
                 return $planilla;
             }
 
@@ -769,11 +772,10 @@ final class PrepararPlanilla
                 throw ValidationException::withMessages(['fecha_pago' => $motivo]);
             }
 
-            $antes = $planilla->fecha_pago?->format('d/m/Y') ?? '—';
-            $planilla->update(['fecha_pago' => HoraNegocio::fechaHoy()]);
+            $planilla->update(['fecha_pago' => $hoy->toDateString()]);
 
             activity('planilla')->performedOn($planilla)->causedBy($usuario)
-                ->log('cambió la fecha de pago del '.$antes.' al '.$planilla->fecha_pago->format('d/m/Y'));
+                ->log('cambió la fecha de pago del '.($antes?->format('d/m/Y') ?? '—').' al '.$hoy->format('d/m/Y'));
 
             return $planilla;
         });

@@ -364,7 +364,7 @@ class PlanillaController extends Controller
         $planilla = $preparar->pagarHoy($request->user(), $planilla);
 
         return redirect()->route('planilla.confirmar.revisar', $planilla)
-            ->with('planilla.aviso', 'La fecha de pago quedó en '.$planilla->fecha_pago->format('d/m/Y').'.');
+            ->with('planilla.aviso', 'La fecha de pago quedó en '.CarbonImmutable::parse($planilla->fecha_pago)->format('d/m/Y').'.');
     }
 
     /** «Sí, generar»: confirma lo que se mostró, o nada si cambió entre medio. */

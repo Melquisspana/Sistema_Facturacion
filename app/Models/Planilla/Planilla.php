@@ -197,7 +197,7 @@ class Planilla extends Model
     public function nombreConAnio(): string
     {
         return $this->nombreEnPalabras()
-            .($this->esIndividual() || $this->esAguinaldoOQuincena25() ? '' : ' de '.substr((string) $this->periodo, 0, 4));
+            .($this->esIndividual() || $this->esAguinaldoOQuincena25() ? '' : ' de '.substr((string) $this->getAttribute('periodo'), 0, 4));
     }
 
     /**
