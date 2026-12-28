@@ -250,4 +250,29 @@ class DetallesDePlanillaTest extends TestCase
         $this->assertSame('Segunda quincena de enero de 2027: planilla borrada con todo lo que había creado. Los adelantos que descontaba volvieron a tener su saldo.',
             $borrar(Planilla::latest('id')->firstOrFail()));
     }
+
+    // ── 4. El mismo adelanto en dos renglones ─────────────────────────────
+
+    public function test_el_mismo_adelanto_en_dos_renglones_que_se_pasan_se_avisa_al_guardar(): void
+    {
+        $de50 = $this->adelanto($this->juana, '50.00');
+        $de20 = $this->adelanto($this->juana, '20.00');
+        $planilla = $this->borrador();
+        $linea = fn (string $segundo) => [
+            ['planilla_empleado_id' => $this->juana->id, 'salario' => '225.00', 'conceptos' => [
+                ['tipo' => 'ingreso', 'concepto' => 'Bono de prueba', 'importe' => '15.00'],
+                $this->descuento($de50, '30.00'), $this->descuento($de50, $segundo), $this->descuento($de20, '20.00'),
+            ]],
+        ];
+        $aviso = 'del adelanto del 04/01/2027 quedan 50.00 por descontar, y está en 2 renglones que suman 60.00. Quitá uno o bajá el monto.';
+
+        // Cada renglón entra solo en lo que queda; juntos, no. Vuelve a «Preparar» con lo escrito.
+        $pantalla = $this->guardar($planilla, $linea('30.00'))->assertViewIs('planilla.preparar')->assertSee('Juana Prueba: '.$aviso);
+        $this->assertSame(['Juana Prueba: '.$aviso], $pantalla->viewData('errors')->all(), 'Se dice una sola vez.');
+        $this->assertSame([['Bono de prueba', '15.00'], ['Adelanto', '30.00'], ['Adelanto', '30.00'], ['Adelanto', '20.00']],
+            array_map(fn (array $c) => [$c['concepto'], $c['importe']], $this->filas($pantalla)[$this->juana->id]['conceptos']));
+
+        // Los que juntos entran no molestan: sigue a la confirmación.
+        $this->guardar($planilla, $linea('20.00'))->assertViewIs('planilla.generar')->assertDontSee('renglones que suman');
+    }
 }

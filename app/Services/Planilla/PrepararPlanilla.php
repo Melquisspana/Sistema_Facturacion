@@ -1730,6 +1730,14 @@ final class PrepararPlanilla
                         continue;
                     }
 
+                    // El mismo adelanto puede estar en dos renglones: cuenta la suma, y se dice una vez.
+                    $renglones = $detalle->conceptos->filter(fn (PlanillaConcepto $c) => $c->esDescuento() && $c->destino === 'anticipo'
+                        && (int) $c->planilla_anticipo_id === (int) $concepto->planilla_anticipo_id);
+
+                    if (! $renglones->first()->is($concepto)) {
+                        continue;
+                    }
+
                     $anticipo = $concepto->anticipo;
 
                     // Se vuelve a mirar al confirmar: el pago pudo revertirse con el borrador guardado.
@@ -1739,14 +1747,16 @@ final class PrepararPlanilla
                         continue;
                     }
 
-                    $recupera = Dinero::centavos((string) $concepto->importe);
-                    // Lo ya aplicado por ESTE concepto no cuenta como pendiente ajeno.
-                    $disponible = $anticipo->pendiente() + $this->yaAplicado($concepto->id);
+                    $recupera = $renglones->sum(fn (PlanillaConcepto $c) => Dinero::centavos((string) $c->importe));
+                    // Lo ya aplicado por ESTOS conceptos no cuenta como pendiente ajeno.
+                    $disponible = $anticipo->pendiente() + $renglones->sum(fn (PlanillaConcepto $c) => $this->yaAplicado($c->id));
 
                     if ($recupera > $disponible) {
-                        $reparos[] = $detalle->nombre_snapshot.': del adelanto del '
-                            .$anticipo->fecha->format('d/m/Y').' quedan '.Dinero::decimal($disponible)
-                            .' por recuperar, y este descuento intenta recuperar '.Dinero::decimal($recupera).'.';
+                        $del = 'del adelanto del '.$anticipo->fecha->format('d/m/Y').' quedan '.Dinero::decimal($disponible);
+
+                        $reparos[] = $detalle->nombre_snapshot.': '.($renglones->count() === 1
+                            ? $del.' por recuperar, y este descuento intenta recuperar '.Dinero::decimal($recupera).'.'
+                            : $del.' por descontar, y está en '.$renglones->count().' renglones que suman '.Dinero::decimal($recupera).'. Quitá uno o bajá el monto.');
                     }
                 }
             }
