@@ -1760,10 +1760,14 @@ final class PrepararPlanilla
      */
     private function validar(array $lineas): array
     {
-        $datos = Validator::make(['lineas' => array_values($lineas)], [
+        $lineas = array_values($lineas);
+        // El signo va aparte, y primero: «-5.00» está bien escrito, pero es menos que cero.
+        $monto = ['not_regex:/^\s*-/', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D'];
+
+        $datos = Validator::make(['lineas' => $lineas], [
             'lineas' => ['present', 'array', 'max:500'],
             'lineas.*.planilla_empleado_id' => ['required', 'integer', Rule::exists('planilla_empleados', 'id')],
-            'lineas.*.salario' => ['required', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D'],
+            'lineas.*.salario' => ['bail', 'required', ...$monto],
             // Período particular: se guarda e imprime, no calcula nada. `after_or_equal`
             // impide el disparate de «trabajó del 15 al 8», que en el papel firmado
             // sería imposible de explicar.
@@ -1774,16 +1778,18 @@ final class PrepararPlanilla
             'lineas.*.conceptos.*.tipo' => ['required', Rule::in(array_keys(PlanillaConcepto::TIPOS))],
             'lineas.*.conceptos.*.ley' => ['nullable', Rule::in(['isss', 'afp', 'renta'])],
             'lineas.*.conceptos.*.concepto' => ['required', 'string', 'max:150'],
-            'lineas.*.conceptos.*.importe' => ['nullable', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/D'],
+            'lineas.*.conceptos.*.importe' => ['bail', 'nullable', ...$monto],
             'lineas.*.conceptos.*.destino' => ['nullable', Rule::in(array_keys(PlanillaConcepto::DESTINOS))],
             'lineas.*.conceptos.*.tercero' => ['nullable', 'string', 'max:180'],
             'lineas.*.conceptos.*.referencia' => ['nullable', 'string', 'max:180'],
             'lineas.*.conceptos.*.planilla_anticipo_id' => ['nullable', 'integer', Rule::exists('planilla_anticipos', 'id')],
         ], [
-            'lineas.*.salario.required' => 'Cada persona necesita el salario del período.',
+            'lineas.*.salario.required' => ':attribute está vacío. Escribí cuánto se le paga.',
             'lineas.*.conceptos.*.concepto.required' => 'Escribí de qué es el ingreso o el descuento.',
             'lineas.*.conceptos.*.planilla_anticipo_id.exists' => 'Ese adelanto ya no está, lo borraron desde otra pantalla. Quitá ese descuento.',
-        ])->validate();
+            'not_regex' => ':attribute no puede ser menor que cero.',
+            'regex' => ':attribute no se entiende. Escribilo solo con números y hasta dos decimales, como 12.50.',
+        ], $this->montosEnPalabras($lineas))->validate();
 
         // La misma persona no puede entrar dos veces en la misma planilla. Lo impide
         // además el índice único; acá se avisa con un mensaje que se entiende.
@@ -1795,6 +1801,35 @@ final class PrepararPlanilla
         }
 
         return $datos['lineas'];
+    }
+
+    /**
+     * Cómo se nombra cada monto en los avisos, con la persona delante: «Juana Prueba: el
+     * descuento «Uniforme»» en vez de «lineas.1.conceptos.1.importe».
+     *
+     * @param  array<int, mixed>  $lineas  sin validar
+     * @return array<string, string>
+     */
+    private function montosEnPalabras(array $lineas): array
+    {
+        $quien = fn ($linea): int => is_numeric($id = data_get($linea, 'planilla_empleado_id')) ? (int) $id : 0;
+        $nombres = PlanillaEmpleado::whereKey(array_map($quien, $lineas))->pluck('nombre', 'id');
+        $montos = [];
+
+        foreach ($lineas as $i => $linea) {
+            $de = $nombres->get($quien($linea), 'Una persona');
+            $montos["lineas.$i.salario"] = $de.': el pago del período';
+
+            foreach ((array) data_get($linea, 'conceptos') as $j => $concepto) {
+                $descuento = data_get($concepto, 'tipo') === 'descuento';
+                $nombre = data_get($concepto, 'concepto');
+                $montos["lineas.$i.conceptos.$j.importe"] = $de.': '.(is_string($nombre) && $nombre !== ''
+                    ? ($descuento ? 'el descuento' : 'el monto de').' «'.$nombre.'»'
+                    : ($descuento ? 'un descuento sin nombre' : 'un extra sin nombre'));
+            }
+        }
+
+        return $montos;
     }
 
     private function exigirBorrador(Planilla $planilla): void

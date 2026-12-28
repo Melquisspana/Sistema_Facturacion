@@ -52,12 +52,11 @@
         'periodo_hasta' => $propuestos[$e->id]['periodo_hasta'] ?? '',
     ])->values();
 
-    // Si algo frenó «Guardar», no se guardó nada (con un reparo sí: ese se guarda igual). En el
-    // aguinaldo y la Quincena 25 las filas vuelven con lo escrito, para no tener que escribirlo
-    // otra vez: llevan un monto por persona y nada que el servidor recalcule. Solo personas que
+    // Si algo frenó «Guardar», no se guardó nada (con un reparo sí: ese se guarda igual). Las
+    // filas vuelven con lo escrito, para no tener que escribirlo otra vez. Solo personas que
     // están en la planilla o se pueden agregar; lo demás se descarta.
     $noSeGuardo = $errors->any() && ! $errors->has('reparos');
-    $escritas = $noSeGuardo && $aguinaldo && is_array(old('lineas'))
+    $escritas = $noSeGuardo && $planilla->borrador() && is_array(old('lineas'))
         ? collect(old('lineas'))->filter(fn ($l) => is_array($l) && is_scalar($l['planilla_empleado_id'] ?? null))
         : null;
 
@@ -68,21 +67,27 @@
             ->unique(fn (array $l) => (int) $l['planilla_empleado_id']);
         $ids = $escritas->map(fn (array $l) => (int) $l['planilla_empleado_id'])->all();
 
-        $lineasIniciales = $escritas->map(function (array $l) use ($guardadas, $porAgregar) {
+        $lineasIniciales = $escritas->map(function (array $l) use ($guardadas, $porAgregar, $aguinaldo) {
             $id = (int) $l['planilla_empleado_id'];
             $antes = $guardadas->get($id);
             $quien = $antes ?? $porAgregar->get($id);
+            // De ISSS, AFP y renta solo viaja el importe: lo que propuso el sistema y a quién va, de lo guardado.
+            $propuesto = collect($antes['conceptos'] ?? [])->where('ley', '!=', '')->keyBy('ley');
 
             return [
                 'planilla_empleado_id' => $id, 'nombre' => $quien['nombre'], 'cargo' => $quien['cargo'],
-                'salario' => '0.00', 'periodo_desde' => '', 'periodo_hasta' => '', 'habitual' => $quien['habitual'],
+                'salario' => $aguinaldo ? '0.00' : (string) ($l['salario'] ?? ''),
+                'periodo_desde' => (string) ($l['periodo_desde'] ?? ''), 'periodo_hasta' => (string) ($l['periodo_hasta'] ?? ''),
+                'habitual' => $quien['habitual'],
                 'propuesto' => $antes !== null ? $antes['propuesto']
                     : ['salario' => $quien['salario'], 'periodo_desde' => $quien['periodo_desde'], 'periodo_hasta' => $quien['periodo_hasta']],
                 'observaciones' => (string) ($l['observaciones'] ?? ''),
                 'conceptos' => collect($l['conceptos'] ?? [])->filter(fn ($x) => is_array($x))->map(fn (array $x) => [
                     'tipo' => (string) ($x['tipo'] ?? ''), 'concepto' => (string) ($x['concepto'] ?? ''),
-                    'importe' => (string) ($x['importe'] ?? ''), 'ley' => (string) ($x['ley'] ?? ''), 'calculado' => '',
-                    'destino' => (string) ($x['destino'] ?? ''), 'tercero' => (string) ($x['tercero'] ?? ''),
+                    'importe' => (string) ($x['importe'] ?? ''), 'ley' => (string) ($x['ley'] ?? ''),
+                    'calculado' => $propuesto[$x['ley'] ?? '']['calculado'] ?? '',
+                    'destino' => (string) ($x['destino'] ?? $propuesto[$x['ley'] ?? '']['destino'] ?? ''),
+                    'tercero' => (string) ($x['tercero'] ?? $propuesto[$x['ley'] ?? '']['tercero'] ?? ''),
                     'referencia' => (string) ($x['referencia'] ?? ''), 'planilla_anticipo_id' => (string) ($x['planilla_anticipo_id'] ?? ''),
                 ])->values(),
             ];
