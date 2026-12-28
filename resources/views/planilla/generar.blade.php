@@ -111,17 +111,17 @@
                 <div class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
                     <p class="font-medium">La fecha de pago es el {{ $planilla->fecha_pago->format('d/m/Y') }}, que ya pasó.</p>
                     <p>Es la que sale en el papel que se firma. Si se pagó ese día, dejala así.</p>
-                    @if (! isset($accion))
+                    @if ($contraPagarHoy !== null)
+                        <p>{{ $contraPagarHoy }}</p>
+                    @elseif (! isset($accion))
                         {{-- Todavía no se guardó nada: la misma revisión, con la fecha de hoy. --}}
                         <a href="{{ route('planilla.revisar', ['fecha_pago' => $hoy->toDateString()] + $datos) }}" class="{{ $secundario }} mt-2">Poner la de hoy ({{ $hoy->format('d/m/Y') }})</a>
-                    @elseif ($contraPagarHoy === null)
+                    @else
                         <form method="POST" action="{{ route('planilla.fecha-pago', $planilla) }}" class="mt-2">
                             @csrf
                             @method('PUT')
                             <button type="submit" class="{{ $secundario }}">Poner la de hoy ({{ $hoy->format('d/m/Y') }})</button>
                         </form>
-                    @else
-                        <p>{{ $contraPagarHoy }}</p>
                     @endif
                 </div>
             @endif

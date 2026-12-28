@@ -12,6 +12,7 @@ use App\Services\Planilla\AltaEmpleado;
 use App\Services\Planilla\PrepararPlanilla;
 use App\Services\Planilla\RegistrarAnticipo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\Models\Permission;
@@ -349,16 +350,39 @@ class DetallesDePlanillaTest extends TestCase
         $this->put(route('planilla.fecha-pago', $aguinaldo))->assertSessionHasNoErrors();
         $this->assertSame('2026-12-18', $aguinaldo->fresh()->fecha_pago->toDateString());
 
-        // Pasado el último día para pagarlo, o en otro mes, dice por qué y no ofrece el botón.
-        foreach (['2026-12-22' => 'Aguinaldo se paga del 01/10/2026 al 20/12/2026.',
-            '2027-01-04' => 'Este borrador es de un pago de otro mes: para pagarlo hoy, borralo y hacelo de nuevo.'] as $dia => $motivo) {
+        // Pasado el último día para pagarlo, dice hasta cuándo se podía y no ofrece el botón. Tampoco
+        // aconseja borrarlo para hacerlo de nuevo, ni al cambiar el año: hoy no dejaría.
+        $motivo = 'Aguinaldo se paga del 01/10/2026 al 20/12/2026.';
+        foreach (['2026-12-22', '2027-01-04'] as $dia) {
             $this->travelTo($dia.' 09:00:00');
             $this->get(route('planilla.confirmar.revisar', $aguinaldo))->assertOk()
-                ->assertSee('La fecha de pago es el 18/12/2026, que ya pasó.')->assertSee($motivo)->assertDontSee('Poner la de hoy');
+                ->assertSee('La fecha de pago es el 18/12/2026, que ya pasó.')->assertSee($motivo)->assertDontSee('Poner la de hoy')->assertDontSee('borralo');
             $this->put(route('planilla.fecha-pago', $aguinaldo))->assertSessionHasErrors(['fecha_pago' => $motivo]);
         }
 
         $this->assertSame('2026-12-18', $aguinaldo->fresh()->fecha_pago->toDateString());
+    }
+
+    /** Todavía a tiempo de pagarlo, pero en otro mes: ahí sí se puede hacer de nuevo. */
+    public function test_un_aguinaldo_de_otro_mes_se_hace_de_nuevo_si_todavia_se_puede_pagar(): void
+    {
+        $this->travelTo('2026-11-10 09:00:00');
+        $aguinaldo = $this->borrador(['clase' => 'aguinaldo', 'fecha' => '2026-11-12', 'fecha_pago' => '2026-11-12']);
+
+        $this->travelTo('2026-12-05 09:00:00');
+        $this->get(route('planilla.confirmar.revisar', $aguinaldo))->assertOk()
+            ->assertSee('Este borrador es de un pago de otro mes: para pagarlo hoy, borralo y hacelo de nuevo.')->assertDontSee('Poner la de hoy');
+    }
+
+    /** Borrar no se deshace, y el 3 de febrero no deja hacer otra: no se aconseja. */
+    public function test_una_quincena_25_pasada_no_aconseja_borrarla_para_pagarla_hoy(): void
+    {
+        $this->travelTo('2027-01-18 09:00:00');
+        $q25 = $this->borrador(['clase' => 'quincena25', 'fecha' => '2027-01-20', 'fecha_pago' => '2027-01-20']);
+
+        $this->travelTo('2027-02-03 09:00:00');
+        $this->get(route('planilla.confirmar.revisar', $q25))->assertOk()
+            ->assertSee('Quincena 25 se paga del 15/01/2027 al 25/01/2027.')->assertDontSee('borralo')->assertDontSee('Poner la de hoy');
     }
 
     // ── Lo que encontró el probador (27/12/2026) ──────────────────────────
@@ -379,6 +403,77 @@ class DetallesDePlanillaTest extends TestCase
         $this->guardar($aguinaldo, [
             ['planilla_empleado_id' => $this->juana->id, 'salario' => '0.00', 'conceptos' => [['tipo' => 'ingreso', 'concepto' => 'Aguinaldo 2026', 'importe' => '-1.00']]],
         ])->assertSee('Juana Prueba: el monto de «Aguinaldo 2026» no puede ser menor que cero.');
+    }
+
+    /** Pasado el último día para pagarlos, «la de hoy» lleva a un error y a empezar de nuevo. */
+    public function test_la_revision_de_una_nueva_no_ofrece_la_de_hoy_si_ese_dia_no_se_puede_pagar(): void
+    {
+        $casos = [
+            ['aguinaldo', '2026-12-20', '2026-12-27', 'Aguinaldo se paga del 01/10/2026 al 20/12/2026.'],
+            ['aguinaldo', '2026-12-20', '2027-01-04', 'Aguinaldo se paga del 01/10/2026 al 20/12/2026.'],
+            ['quincena25', '2027-01-20', '2027-02-03', 'Quincena 25 se paga del 15/01/2027 al 25/01/2027.'],
+        ];
+
+        foreach ($casos as [$clase, $pago, $dia, $motivo]) {
+            $this->travelTo($dia.' 09:00:00');
+            $this->actingAs($this->actor)->get(route('planilla.revisar', $this->periodo(['clase' => $clase, 'fecha' => $pago, 'fecha_pago' => $pago])))->assertOk()
+                ->assertSee('que ya pasó.')->assertSee($motivo)->assertDontSee('Poner la de hoy');
+        }
+
+        // En otro mes, pero todavía a tiempo, sí: se arma de nuevo con esa fecha.
+        $this->travelTo('2026-12-05 09:00:00');
+        $this->get(route('planilla.revisar', $this->periodo(['clase' => 'aguinaldo', 'fecha' => '2026-11-12', 'fecha_pago' => '2026-11-12'])))->assertOk()
+            ->assertSee('que ya pasó.')->assertSee('Poner la de hoy (05/12/2026)');
+    }
+
+    /**
+     * Las vacaciones se pagan con el sueldo vigente a la fecha de pago: con 450.00 son 292.50 y
+     * con 600.00, 390.00 (× 19.5 ÷ 30). Mover la fecha después de un aumento dejaría el monto viejo.
+     */
+    public function test_unas_vacaciones_no_pasan_a_hoy_si_en_el_medio_cambio_el_sueldo(): void
+    {
+        $vacaciones = ['tipo_periodo' => 'mensual', 'clase' => 'vacaciones', 'fecha' => '2027-01-12', 'fecha_pago' => '2027-01-12', 'empleado' => $this->juana->id];
+        $pago = $this->borrador($vacaciones);
+        $this->assertSame('292.50', (string) $pago->detalles()->sole()->a_pagar);
+
+        // Con el mismo sueldo se puede.
+        $this->travelTo('2027-01-14 09:00:00');
+        $this->get(route('planilla.confirmar.revisar', $pago))->assertOk()->assertSee('Poner la de hoy (14/01/2027)');
+
+        $this->post(route('planilla.empleados.sueldo', $this->juana), ['sueldo_mensual' => '600.00', 'vigente_desde' => '2027-01-16', 'motivo' => 'Aumento'])->assertSessionHasNoErrors();
+        $this->travelTo('2027-01-20 09:00:00');
+        $motivo = 'Las vacaciones se pagan con el sueldo del día de pago, y cambió después del 12/01/2027: para pagarlas hoy, borralas y hacelas de nuevo.';
+        $this->get(route('planilla.confirmar.revisar', $pago))->assertOk()->assertSee($motivo)->assertDontSee('Poner la de hoy');
+        $this->put(route('planilla.fecha-pago', $pago))->assertSessionHasErrors(['fecha_pago' => $motivo]);
+        $this->assertSame('2027-01-12', $pago->fresh()->fecha_pago->toDateString());
+
+        // Hechas de nuevo salen con el sueldo de hoy, y la revisión de una nueva sí ofrece la fecha.
+        $this->delete(route('planilla.destroy', $pago))->assertSessionHasNoErrors();
+        $this->get(route('planilla.revisar', $this->periodo($vacaciones)))->assertOk()->assertSee('Poner la de hoy (20/01/2027)');
+        $this->get(route('planilla.revisar', $this->periodo(['fecha_pago' => '2027-01-20'] + $vacaciones)))->assertOk()->assertSeeText('USD 390.00');
+    }
+
+    /** Un doble toque en el celular manda el pedido dos veces. */
+    public function test_tocar_dos_veces_la_de_hoy_deja_un_solo_renglon_en_la_bitacora(): void
+    {
+        $planilla = $this->borrador(['fecha_pago' => '2027-01-15']);
+        $this->travelTo('2027-01-28 09:00:00');
+        $this->put(route('planilla.fecha-pago', $planilla))->assertSessionHasNoErrors();
+        $this->put(route('planilla.fecha-pago', $planilla))->assertSessionHasNoErrors();
+
+        $this->assertSame(['cambió la fecha de pago del 15/01/2027 al 28/01/2027'],
+            DB::table('activity_log')->where('log_name', 'planilla')->where('description', 'like', 'cambió la fecha de pago%')->pluck('description')->all());
+    }
+
+    /** La confirmación quedó abierta y la planilla se generó en otra pestaña. */
+    public function test_la_de_hoy_sobre_una_ya_generada_dice_por_que_no_se_cambio(): void
+    {
+        $planilla = $this->borrador(['fecha_pago' => '2027-01-15']);
+        $this->travelTo('2027-01-28 09:00:00');
+        $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasNoErrors();
+
+        $this->from(route('planilla.confirmar.revisar', $planilla))->followingRedirects()->put(route('planilla.fecha-pago', $planilla))
+            ->assertOk()->assertSee('Esta planilla ya está confirmada y no se edita.');
     }
 
     /** No sale del navegador: es un pedido armado a mano. Antes volvía con su aviso, sin caerse. */

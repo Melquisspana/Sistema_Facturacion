@@ -102,7 +102,7 @@ class PlanillaController extends Controller
     }
 
     /** La única confirmación antes de generar: qué se crea, para cuántas personas y por cuánto. */
-    public function revisar(Request $request, GenerarPlanilla $generar, TotalesPlanilla $totales)
+    public function revisar(Request $request, GenerarPlanilla $generar, PrepararPlanilla $preparar, TotalesPlanilla $totales)
     {
         abort_unless($request->user()->can('planilla.gestionar'), 403);
 
@@ -126,7 +126,11 @@ class PlanillaController extends Controller
                 ->with('planilla.aviso', $generar->yaExiste($revision['existente']));
         }
 
-        return view('planilla.generar', $revision + ['datos' => $datos, 'totales' => $totales]);
+        return view('planilla.generar', $revision + [
+            'datos' => $datos,
+            'totales' => $totales,
+            'contraPagarHoy' => $preparar->motivoContraPagarHoy($revision['planilla']),
+        ]);
     }
 
     public function store(Request $request, GenerarPlanilla $generar)
@@ -333,6 +337,9 @@ class PlanillaController extends Controller
         abort_unless($request->user()->can('planilla.gestionar') && $request->user()->can('planilla.salarios'), 403);
 
         if (! $planilla->borrador()) {
+            // Se generó desde otra pestaña: el aviso que venía para acá se lee en la ficha.
+            $request->session()->reflash();
+
             return redirect()->route('planilla.show', $planilla);
         }
 

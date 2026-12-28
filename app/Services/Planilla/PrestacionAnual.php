@@ -41,8 +41,11 @@ final class PrestacionAnual
 
     /**
      * Comprueba que se pueda pagar en esa fecha. Se llama antes de abrir la planilla.
+     *
+     * @param  ?CarbonImmutable  $del  un pago de ese año, si se le quiere cambiar la fecha: el
+     *                                 aguinaldo de 2026 mirado en enero se pagaba hasta diciembre
      */
-    public function exigirFechaDePago(string $clase, ?string $fecha): void
+    public function exigirFechaDePago(string $clase, ?string $fecha, ?CarbonImmutable $del = null): void
     {
         if (blank($fecha)) {
             throw ValidationException::withMessages(['fecha_pago' => 'Indicá la fecha de pago.']);
@@ -55,16 +58,17 @@ final class PrestacionAnual
             return;
         }
 
-        $parametros = $this->parametros($clase, $pago);
+        $del ??= $pago;
+        $parametros = $this->parametros($clase, $del);
 
         if ($parametros === null) {
             throw ValidationException::withMessages([
-                'clase' => 'No hay parámetros de '.Planilla::CLASES[$clase].' para '.$pago->year.'. Hay que cargarlos en la configuración.',
+                'clase' => 'No hay parámetros de '.Planilla::CLASES[$clase].' para '.$del->year.'. Hay que cargarlos en la configuración.',
             ]);
         }
 
-        $desde = $pago->year.'-'.$parametros['pago_desde'];
-        $hasta = $pago->year.'-'.$parametros['pago_hasta'];
+        $desde = $del->year.'-'.$parametros['pago_desde'];
+        $hasta = $del->year.'-'.$parametros['pago_hasta'];
 
         if ($pago->toDateString() < $desde || $pago->toDateString() > $hasta) {
             throw ValidationException::withMessages([

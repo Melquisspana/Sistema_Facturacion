@@ -760,6 +760,11 @@ final class PrepararPlanilla
             $planilla = Planilla::whereKey($planilla->id)->lockForUpdate()->firstOrFail();
             $this->exigirBorrador($planilla);
 
+            // Un doble toque manda el pedido dos veces: el segundo ya no cambia nada ni se anota.
+            if ($planilla->fecha_pago?->toDateString() === HoraNegocio::fechaHoy()) {
+                return $planilla;
+            }
+
             if ($motivo = $this->motivoContraPagarHoy($planilla)) {
                 throw ValidationException::withMessages(['fecha_pago' => $motivo]);
             }
@@ -775,11 +780,13 @@ final class PrepararPlanilla
     }
 
     /**
-     * Por qué este borrador no puede pasar a pagarse hoy, si no puede. La usa también la
+     * Por qué esta planilla no puede pasar a pagarse hoy, si no puede. La usa también la
      * pantalla, para no ofrecer lo que después se rechaza.
      *
      * En una quincena o una mensual la fecha de pago solo va en el papel. Las prestaciones se
-     * calcularon para el mes de esa fecha (el año de servicio, lo ya cotizado).
+     * calcularon para el mes de esa fecha (el año de servicio, lo ya cotizado), y las vacaciones
+     * con el sueldo de ese día. Al aguinaldo y la Quincena 25 el monto se lo comparan los avisos
+     * ({@see avisosDePrestacion()}).
      */
     public function motivoContraPagarHoy(Planilla $planilla): ?string
     {
@@ -788,15 +795,31 @@ final class PrepararPlanilla
         }
 
         $hoy = HoraNegocio::fechaHoy();
+        $pago = $this->fechaDePago($planilla);
 
-        if ($this->fechaDePago($planilla)->format('Y-m') !== substr($hoy, 0, 7)) {
+        // Primero esto: si hoy ya no se puede pagar, borrarla para hacerla de nuevo no sirve.
+        try {
+            $this->prestaciones->exigirFechaDePago($planilla->clase, $hoy, $pago);
+        } catch (ValidationException $e) {
+            return $e->getMessage();
+        }
+
+        // La que se está revisando sin guardar se calcula de nuevo con la fecha que se le ponga.
+        if ($planilla->wasRecentlyCreated) {
+            return null;
+        }
+
+        if ($pago->format('Y-m') !== substr($hoy, 0, 7)) {
             return 'Este borrador es de un pago de otro mes: para pagarlo hoy, borralo y hacelo de nuevo.';
         }
 
-        try {
-            $this->prestaciones->exigirFechaDePago($planilla->clase, $hoy);
-        } catch (ValidationException $e) {
-            return $e->getMessage();
+        if ($planilla->esVacaciones()) {
+            $personas = PlanillaEmpleado::whereKey($planilla->detalles()->pluck('planilla_empleado_id'))->get();
+
+            if ($this->sueldos->mensualesEn($personas, $pago->toDateString()) !== $this->sueldos->mensualesEn($personas, $hoy)) {
+                return 'Las vacaciones se pagan con el sueldo del día de pago, y cambió después del '.$pago->format('d/m/Y')
+                    .': para pagarlas hoy, borralas y hacelas de nuevo.';
+            }
         }
 
         return null;
