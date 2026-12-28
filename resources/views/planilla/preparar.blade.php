@@ -44,7 +44,9 @@
     // En el aguinaldo el monto va en su propio campo: la columna de extras queda vacía.
     $extras = $vacaciones ? Planilla::CLASES[$planilla->clase] : ($aguinaldo ? '' : 'Extras');
 
-    $disponiblesJs = $disponibles->map(fn ($e) => [
+    // Sin `toBase()`, cuando no queda nadie por agregar sigue siendo una colección de modelos, y sumarle
+    // abajo a quien se quitó la hace caer.
+    $disponiblesJs = $disponibles->toBase()->map(fn ($e) => [
         'id' => $e->id, 'nombre' => $e->nombre, 'cargo' => $e->cargo,
         'salario' => $propuestos[$e->id]['salario'] ?? '',
         'habitual' => $habitualesDisponibles[$e->id] ?? '',
@@ -57,8 +59,11 @@
     // están en la planilla o se pueden agregar; lo demás se descarta.
     $noSeGuardo = $errors->any() && ! $errors->has('reparos');
     $escritas = $noSeGuardo && $planilla->borrador() && is_array(old('lineas'))
-        ? collect(old('lineas'))->filter(fn ($l) => is_array($l) && is_scalar($l['planilla_empleado_id'] ?? null))
+        ? collect(old('lineas'))->values()->filter(fn ($l) => is_array($l) && is_scalar($l['planilla_empleado_id'] ?? null))
+            // Un pedido armado a mano puede traer una lista donde va un texto.
+            ->map(fn (array $l) => array_filter($l, fn ($v, $campo) => is_scalar($v) || $campo === 'conceptos', ARRAY_FILTER_USE_BOTH))
         : null;
+    $abiertas = [];
 
     if ($escritas !== null) {
         $guardadas = $lineasIniciales->keyBy('planilla_empleado_id');
@@ -66,6 +71,8 @@
         $escritas = $escritas->filter(fn (array $l) => $guardadas->has((int) $l['planilla_empleado_id']) || $porAgregar->has((int) $l['planilla_empleado_id']))
             ->unique(fn (array $l) => (int) $l['planilla_empleado_id']);
         $ids = $escritas->map(fn (array $l) => (int) $l['planilla_empleado_id'])->all();
+        // Con algo mal en el detalle, esa fila vuelve abierta: cerrada parece que se perdió.
+        $abiertas = $escritas->keys()->filter(fn (int $i) => $errors->hasAny(["lineas.$i.conceptos.*", "lineas.$i.periodo_*"]))->keys()->all();
 
         $lineasIniciales = $escritas->map(function (array $l) use ($guardadas, $porAgregar, $aguinaldo) {
             $id = (int) $l['planilla_empleado_id'];
@@ -82,7 +89,7 @@
                 'propuesto' => $antes !== null ? $antes['propuesto']
                     : ['salario' => $quien['salario'], 'periodo_desde' => $quien['periodo_desde'], 'periodo_hasta' => $quien['periodo_hasta']],
                 'observaciones' => (string) ($l['observaciones'] ?? ''),
-                'conceptos' => collect($l['conceptos'] ?? [])->filter(fn ($x) => is_array($x))->map(fn (array $x) => [
+                'conceptos' => collect($l['conceptos'] ?? [])->filter(fn ($x) => is_array($x))->map(fn (array $x) => array_filter($x, 'is_scalar'))->map(fn (array $x) => [
                     'tipo' => (string) ($x['tipo'] ?? ''), 'concepto' => (string) ($x['concepto'] ?? ''),
                     'importe' => (string) ($x['importe'] ?? ''), 'ley' => (string) ($x['ley'] ?? ''),
                     'calculado' => $propuesto[$x['ley'] ?? '']['calculado'] ?? '',
@@ -172,8 +179,8 @@
                       fuera: @js($fueraDeLaQuincena25),
                       nuevo: '',
                       // Qué filas tienen el detalle abierto. Arranca vacío: la quincena
-                      // normal no necesita abrir ninguna.
-                      abiertos: [],
+                      // normal no necesita abrir ninguna. Al volver de un error, las que tienen algo mal ahí.
+                      abiertos: @js($abiertas),
                       abierto(i) { return this.abiertos.includes(i); },
                       alterna(i) {
                           const k = this.abiertos.indexOf(i);

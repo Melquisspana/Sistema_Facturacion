@@ -360,4 +360,56 @@ class DetallesDePlanillaTest extends TestCase
 
         $this->assertSame('2026-12-18', $aguinaldo->fresh()->fecha_pago->toDateString());
     }
+
+    // ── Lo que encontró el probador (27/12/2026) ──────────────────────────
+
+    /** Con todos ya en la planilla no queda nadie «para agregar»: es la quincena de siempre. */
+    public function test_quitar_a_alguien_y_un_monto_negativo_vuelve_con_lo_escrito(): void
+    {
+        $regular = $this->borrador();
+        $pantalla = $this->guardar($regular, [
+            ['planilla_empleado_id' => $this->juana->id, 'salario' => '-225.00', 'conceptos' => [['tipo' => 'ingreso', 'concepto' => 'Bono de prueba', 'importe' => '15.00']]],
+        ])->assertSee('Juana Prueba: el pago del período no puede ser menor que cero.');
+        $this->assertSame([$this->juana->id], array_keys($this->filas($pantalla)), 'Luis se había quitado: no vuelve solo.');
+        $this->assertSame('15.00', $this->filas($pantalla)[$this->juana->id]['conceptos'][0]['importe']);
+
+        // El aguinaldo pasa por lo mismo.
+        $this->travelTo('2026-12-10 09:00:00');
+        $aguinaldo = $this->borrador(['clase' => 'aguinaldo', 'fecha' => '2026-12-12', 'fecha_pago' => '2026-12-12']);
+        $this->guardar($aguinaldo, [
+            ['planilla_empleado_id' => $this->juana->id, 'salario' => '0.00', 'conceptos' => [['tipo' => 'ingreso', 'concepto' => 'Aguinaldo 2026', 'importe' => '-1.00']]],
+        ])->assertSee('Juana Prueba: el monto de «Aguinaldo 2026» no puede ser menor que cero.');
+    }
+
+    /** No sale del navegador: es un pedido armado a mano. Antes volvía con su aviso, sin caerse. */
+    public function test_un_pedido_armado_a_mano_vuelve_con_un_aviso_y_no_con_un_error_500(): void
+    {
+        $planilla = $this->borrador();
+        $this->guardar($planilla, [['planilla_empleado_id' => $this->juana->id, 'salario' => ['225.00']]])->assertSee('No se guardó nada');
+        $this->guardar($planilla, [['planilla_empleado_id' => $this->juana->id, 'salario' => '225.00', 'periodo_desde' => ['x'], 'observaciones' => ['x'],
+            'conceptos' => [array_fill_keys(['tipo', 'ley', 'concepto', 'importe', 'destino', 'tercero', 'referencia', 'planilla_anticipo_id'], ['x'])]]])->assertSee('No se guardó nada');
+    }
+
+    // ── Lo que encontraron las dos revisiones (27/12/2026) ────────────────
+
+    /** El detalle arranca cerrado: con el renglón mal adentro, parecía que se había perdido. */
+    public function test_la_persona_con_un_renglon_mal_vuelve_con_su_detalle_abierto(): void
+    {
+        $planilla = $this->borrador();
+        $abiertas = function (array $lineas) use ($planilla): string {
+            $this->assertSame(1, preg_match("/abiertos: JSON\.parse\('(.*?)'\),|abiertos: (\[.*?\]),/", (string) $this->guardar($planilla, $lineas)->getContent(), $partes));
+
+            return end($partes);
+        };
+        $bien = ['planilla_empleado_id' => $this->luis->id, 'salario' => '225.00'];
+        $mal = ['planilla_empleado_id' => $this->juana->id, 'salario' => '225.00', 'conceptos' => [['tipo' => 'ingreso', 'concepto' => 'Bono de prueba', 'importe' => '-15.00']]];
+
+        $this->assertSame('[1]', $abiertas([$bien, $mal]));
+        $this->assertSame('[0]', $abiertas([$mal, $bien]));
+        // La primera no existe y no vuelve: la fila de Juana queda en su lugar.
+        $this->assertSame('[0]', $abiertas([['planilla_empleado_id' => 999999, 'salario' => '1.00'], $mal, $bien]));
+        $this->assertSame('[1]', $abiertas([$bien, ['planilla_empleado_id' => $this->juana->id, 'salario' => '225.00', 'periodo_desde' => '2027-01-10', 'periodo_hasta' => '2027-01-05']]));
+        // El pago del período está a la vista: no hace falta abrir nada.
+        $this->assertSame('[]', $abiertas([$bien, ['planilla_empleado_id' => $this->juana->id, 'salario' => '-225.00']]));
+    }
 }
