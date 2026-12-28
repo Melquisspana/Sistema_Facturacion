@@ -187,14 +187,16 @@
                           if (k === -1) { this.abiertos.push(i); } else { this.abiertos.splice(k, 1); }
                       },
                       // La coma separa los miles («1,250.00», «1,250») o los decimales («12,50»).
-                      n(v) {
+                      sinMiles(v) {
                           let s = String(v ?? '').trim();
                           if (s.includes('.') || /^[1-9]\d{0,2}(,\d{3})+$/.test(s)) { s = s.replaceAll(',', ''); }
-                          const x = parseFloat(s.replace(',', '.'));
-                          return isNaN(x) ? 0 : x;
+                          return s.replace(',', '.');
                       },
+                      n(v) { const x = parseFloat(this.sinMiles(v)); return isNaN(x) ? 0 : x; },
                       m(v) { return v.toFixed(2); },
-                      fmt(v) { const s = String(v ?? '').trim(); return s === '' ? '' : this.n(s).toFixed(2); },
+                      // Lo que no se entiende se deja como se escribió, igual que en «Dar un adelanto»: lo
+                      // frena el servidor y dice de quién es. «5O.00», con la letra O, no es 5.00.
+                      fmt(v) { return /^-?(?=\.?\d)\d*(\.\d{0,2})?$/.test(this.sinMiles(v)) ? this.n(v).toFixed(2) : String(v ?? '').trim(); },
                       otrosIngresos(l) { return l.conceptos.filter(x => x.tipo === 'ingreso').reduce((s, x) => s + this.n(x.importe), 0); },
                       totalIngresos(l) { return this.n(l.salario) + this.otrosIngresos(l); },
                       bolsa(l, cual) {

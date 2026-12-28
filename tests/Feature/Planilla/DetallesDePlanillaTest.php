@@ -412,4 +412,22 @@ class DetallesDePlanillaTest extends TestCase
         // El pago del período está a la vista: no hace falta abrir nada.
         $this->assertSame('[]', $abiertas([$bien, ['planilla_empleado_id' => $this->juana->id, 'salario' => '-225.00']]));
     }
+
+    /**
+     * Al salir del campo la pantalla ordena el monto. «5O.00», con la letra O, quedaba en 5.00 y
+     * «quince» en 0.00: el servidor recibía otro monto y se pagaba de más sin decir nada.
+     */
+    public function test_la_pantalla_no_convierte_en_otro_numero_un_monto_que_no_se_entiende(): void
+    {
+        $pantalla = (string) $this->guardar($this->borrador(), [['planilla_empleado_id' => $this->juana->id, 'salario' => '-1.00']])->getContent();
+        $this->assertSame(1, preg_match('#fmt\(v\) \{[^}]*?(/\^\S+\$/)\.test\(this\.sinMiles\(v\)\)#', $pantalla, $partes), 'Ordena solo lo que se entiende.');
+
+        // Los montos ya sin comas, como los deja sinMiles(): «1.250,00» queda «1.25000».
+        foreach (['12', '12.5', '12.50', '12.', '.5', '-5', '0', '1250.00'] as $entiende) {
+            $this->assertSame(1, preg_match($partes[1], $entiende), $entiende);
+        }
+        foreach (['', '.', '-', '5O.00', 'quince', '1.25000', '15.00.3', '12.345', '1e3', '$12.50', '1 250.00', '12.50 x'] as $no) {
+            $this->assertSame(0, preg_match($partes[1], $no), $no);
+        }
+    }
 }
