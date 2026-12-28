@@ -1482,15 +1482,14 @@ final class PrepararPlanilla
             }
 
             // Del que ya está puesto en la línea no queda nada que avisar; de los demás, sí.
-            $saldo = $this->anticipos->disponibles($empleado)
+            $faltan = $this->anticipos->disponibles($empleado)
                 ->whereNotIn('id', $detalle->conceptos->where('destino', 'anticipo')->pluck('planilla_anticipo_id'))
-                ->filter(fn (PlanillaAnticipo $a) => $this->motivoContraAnticipo($a, (int) $empleado->id, $planilla->moneda) === null)
-                ->sum(fn (PlanillaAnticipo $a) => $a->pendiente());
+                ->filter(fn (PlanillaAnticipo $a) => $this->motivoContraAnticipo($a, (int) $empleado->id, $planilla->moneda) === null);
 
-            if ($saldo > 0) {
+            if ($faltan->isNotEmpty()) {
                 // El importe solo lo ve quien ve importes.
-                $pendientes[] = $detalle->nombre_snapshot.': tiene un adelanto por descontar'
-                    .($verImportes ? ' de '.$planilla->moneda.' '.Dinero::mostrar($saldo) : '').'.';
+                $pendientes[] = $detalle->nombre_snapshot.': tiene '.($faltan->count() === 1 ? 'un adelanto' : $faltan->count().' adelantos').' por descontar'
+                    .($verImportes ? ' de '.$planilla->moneda.' '.Dinero::mostrar($faltan->sum(fn (PlanillaAnticipo $a) => $a->pendiente())) : '').'.';
             }
         }
 

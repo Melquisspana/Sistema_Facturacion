@@ -9,6 +9,7 @@ use App\Models\Planilla\PlanillaDetalle;
 use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\User;
 use App\Services\Planilla\AltaEmpleado;
+use App\Services\Planilla\PrepararPlanilla;
 use App\Services\Planilla\RegistrarAnticipo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -184,5 +185,28 @@ class DetallesDePlanillaTest extends TestCase
             ->post(route('planilla.pagar.persona', $detalle), $datos + ['fila' => 'persona-'.$detalle->id])
             ->assertOk()->assertSee('Juana Prueba: el importe tiene que ser mayor que cero, solo con números y hasta dos decimales.')->assertDontSee('El formato de')
             ->assertSee('value="-50.00"', false)->assertSee('value="2027-01-08"', false);
+    }
+
+    // ── 2. Dos adelantos de la misma persona ──────────────────────────────
+
+    public function test_el_aviso_dice_cuantos_adelantos_tiene_y_su_total(): void
+    {
+        $this->adelanto($this->juana, '50.00');
+        $this->adelanto($this->juana, '20.25');
+        $this->adelanto($this->luis, '30.00');
+
+        // La revisión de antes de generar, y «Preparar».
+        $this->actingAs($this->actor)->get(route('planilla.revisar', $this->periodo()))->assertOk()
+            ->assertSeeText('Juana Prueba: tiene 2 adelantos por descontar de USD 70.25.')
+            ->assertSeeText('Luis Ejemplo: tiene un adelanto por descontar de USD 30.00.');
+        $planilla = $this->borrador();
+        $this->get(route('planilla.preparar', $planilla))->assertOk()
+            ->assertSeeText('Juana Prueba: tiene 2 adelantos por descontar de USD 70.25.');
+
+        // Quien no ve importes lee cuántos son, sin el monto.
+        $this->assertContains('Juana Prueba: tiene 2 adelantos por descontar.', app(PrepararPlanilla::class)->pendientesDeRevisar($planilla->load('detalles.conceptos', 'detalles.empleado'), false));
+
+        // La tarjeta «La que toca» cuenta personas, no adelantos: son dos.
+        $this->get(route('planilla.index'))->assertOk()->assertSeeText('2 personas tienen adelanto por descontar.');
     }
 }
