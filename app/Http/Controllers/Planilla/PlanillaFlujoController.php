@@ -79,7 +79,7 @@ class PlanillaFlujoController extends Controller
         // El nombre antes de borrar: después ya no quedan sus líneas.
         $nombre = $planilla->esIndividual()
             ? $planilla->nombreDelPago().($planilla->clase === IndemnizacionBaja::CLASES['renuncia'] ? ' borrada' : ' borrado')
-            : 'Planilla '.$planilla->periodo.' borrada';
+            : $planilla->nombreConAnio().': planilla borrada';
         $borrar->borrar($request->user(), $planilla);
 
         return redirect()->route('planilla.index')->with('planilla.aviso', $nombre

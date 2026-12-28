@@ -10,9 +10,8 @@
     $conGastos = \App\Enums\ModuloSistema::Gastos->activo();
     $descuentos = $a->conceptos->sortBy(fn ($c) => $c->detalle->planilla->desde);
     // «Primera quincena de enero de 2027 · Fuera de calendario»: acá se ven planillas de varios
-    // años juntas, y dos de las mismas fechas. El año sale del código: una semana puede cruzarlo.
-    $nombre = fn ($p) => $p->nombreEnPalabras()
-        .($p->esIndividual() || $p->esAguinaldoOQuincena25() ? '' : ' de '.substr($p->periodo, 0, 4))
+    // años juntas, y dos de las mismas fechas.
+    $nombre = fn ($p) => $p->nombreConAnio()
         .($p->clase === 'extraordinaria' ? ' · '.Planilla::CLASES[$p->clase] : '');
 @endphp
 <li class="space-y-1 px-4 py-3 text-sm text-gray-600">

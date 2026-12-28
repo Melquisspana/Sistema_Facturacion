@@ -48,7 +48,6 @@
                                 <input type="radio" name="fecha" value="{{ $p['desde'] }}" @checked($p['desde'] === $marcada['desde'])
                                        class="h-4 w-4 border-gray-300 text-indigo-600 focus:ring-indigo-500">
                                 <span>{{ $p['etiqueta'] }}</span>
-                                <span class="ml-auto text-xs text-gray-400">{{ $p['periodo'] }}</span>
                             </label>
                         @endforeach
                     </div>

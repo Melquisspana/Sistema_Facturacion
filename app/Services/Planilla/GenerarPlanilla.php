@@ -148,10 +148,10 @@ final class GenerarPlanilla
         }
 
         if ($planilla->borrador()) {
-            return 'Ya hay un borrador de '.$planilla->periodo.' que quedó de antes. Terminalo o borralo.';
+            return 'Ya hay un borrador de «'.$planilla->nombreConAnio().'» que quedó de antes. Terminalo o borralo.';
         }
 
-        return 'La planilla '.$planilla->periodo.' ya existe ('.mb_strtolower(Planilla::ESTADOS[$planilla->estado])
+        return 'La planilla «'.$planilla->nombreConAnio().'» ya existe ('.mb_strtolower(Planilla::ESTADOS[$planilla->estado])
             .'). Para hacerla de nuevo, primero hay que anularla o borrarla.';
     }
 }

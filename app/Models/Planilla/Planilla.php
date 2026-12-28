@@ -177,7 +177,7 @@ class Planilla extends Model
     }
 
     /**
-     * La misma en palabras, sin el código (que queda en la ficha y en el papel): «Primera quincena
+     * La misma en palabras, sin el código (que queda solo en el número del recibo): «Primera quincena
      * de enero», «Aguinaldo 2026», «Pago de vacaciones de Ana». Sin año, porque donde va están las
      * fechas; el aguinaldo y la Quincena 25 lo llevan, como en la hoja.
      */
@@ -188,6 +188,16 @@ class Planilla extends Model
             $this->esAguinaldoOQuincena25() => self::CLASES[$this->clase].' '.CarbonImmutable::parse($this->fecha_pago ?? $this->hasta)->year,
             default => app(PeriodoPlanilla::class)->para($this->tipo_periodo, CarbonImmutable::parse($this->desde))['nombre'],
         };
+    }
+
+    /**
+     * Con el año, para donde las fechas no están al lado: un aviso, o una lista con planillas de
+     * varios años. El año sale del código: una semana puede cruzarlo.
+     */
+    public function nombreConAnio(): string
+    {
+        return $this->nombreEnPalabras()
+            .($this->esIndividual() || $this->esAguinaldoOQuincena25() ? '' : ' de '.substr((string) $this->periodo, 0, 4));
     }
 
     /**

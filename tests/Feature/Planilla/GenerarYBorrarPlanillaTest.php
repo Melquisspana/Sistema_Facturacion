@@ -432,7 +432,7 @@ class GenerarYBorrarPlanillaTest extends TestCase
 
         $this->actingAs($this->actor)->get(route('planilla.index'))->assertOk()->assertDontSee('2026-10-Q1-A');
         $this->actingAs($this->actor)->get(route('planilla.show', $anulada))->assertOk()
-            ->assertSee('2026-10-Q1')->assertDontSee('2026-10-Q1-A')->assertSee('Anulada');
+            ->assertSee('Primera quincena de octubre')->assertDontSee('2026-10-Q1')->assertSee('Anulada');
 
         // Y se puede repetir: anular también la nueva y hacerla otra vez.
         app(AnularPlanilla::class)->anular($this->actor, $nueva, 'Otra vez el sueldo equivocado');
@@ -491,7 +491,7 @@ class GenerarYBorrarPlanillaTest extends TestCase
             'metodo' => 'efectivo', 'pagado_por' => $this->actor->id, 'sin_comprobante' => 'Abono en caja.',
         ], [['cuota_id' => $cuota->id, 'importe' => '50.00']]);
 
-        $mensaje = 'No se puede volver a hacer: la planilla 2026-10-Q1 anulada tiene pagos sin revertir (Ana Ficticia). '
+        $mensaje = 'No se puede volver a hacer: la planilla «Primera quincena de octubre de 2026» anulada tiene pagos sin revertir (Ana Ficticia). '
             .'Revertí primero esos pagos, cada uno con su motivo, y en Gastos dejá esas deudas otra vez en cero con un ajuste, '
             .'como quedaron al anularla. Después volvé a generarla.';
 
@@ -602,7 +602,7 @@ class GenerarYBorrarPlanillaTest extends TestCase
 
     private function mensajeDeudaPendiente(): string
     {
-        return 'No se puede volver a hacer: la planilla 2026-10-Q1 anulada tiene deudas pendientes en Gastos (Ana Ficticia), '
+        return 'No se puede volver a hacer: la planilla «Primera quincena de octubre de 2026» anulada tiene deudas pendientes en Gastos (Ana Ficticia), '
             .'porque se revirtió el ajuste que las dejó en cero al anularla. '
             .'Dejalas otra vez en cero con un ajuste, con su motivo, y después volvé a generarla.';
     }

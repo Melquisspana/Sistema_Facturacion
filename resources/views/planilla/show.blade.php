@@ -35,7 +35,7 @@
                     </p>
                 @else
                     <h1 class="text-xl font-semibold leading-tight text-gray-800">
-                        {{ Planilla::TIPOS_PERIODO[$planilla->tipo_periodo] }} · {{ $planilla->periodo }}@if ($planilla->clase !== 'regular') · {{ Planilla::CLASES[$planilla->clase] }}@endif
+                        {{ $planilla->nombreEnPalabras() }}@if ($planilla->clase === 'extraordinaria') · {{ Planilla::CLASES[$planilla->clase] }}@endif
                     </h1>
                     <p class="text-sm text-gray-500">{{ $planilla->periodoEnPalabras() }} · {{ Planilla::ESTADOS[$planilla->estado] }}</p>
                 @endif
@@ -363,7 +363,7 @@
                                 adelantos que descontaba vuelven a tener su saldo. Después se puede generar de nuevo.
                             </p>
                             <form method="POST" action="{{ route('planilla.destroy', $planilla) }}" class="mt-2"
-                                  onsubmit="return confirm(@js('¿Borrar '.($planilla->esIndividual() ? (str_starts_with($planilla->nombreDelPago(), 'Prestación') ? 'la ' : 'el ').lcfirst($planilla->nombreDelPago()) : 'la planilla '.$planilla->periodo).'? Se borra con todo lo que creó y no se puede deshacer.'))">
+                                  onsubmit="return confirm(@js('¿Borrar '.($planilla->esIndividual() ? (str_starts_with($planilla->nombreDelPago(), 'Prestación') ? 'la ' : 'el ').lcfirst($planilla->nombreDelPago()) : 'la planilla «'.$planilla->nombreConAnio().'»').'? Se borra con todo lo que creó y no se puede deshacer.'))">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit" class="inline-flex min-h-11 items-center rounded-md bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700">Borrar {{ $queEs }}</button>

@@ -388,12 +388,12 @@ class AguinaldoEnBorradorTest extends TestCase
         $planilla = $this->armar();
 
         $this->actingAs($this->actor)->post(route('planilla.store'), $this->aguinaldo())
-            ->assertSessionHasErrors(['periodo' => 'Ya hay un borrador de 2026-12 que quedó de antes. Terminalo o borralo.']);
+            ->assertSessionHasErrors(['periodo' => 'Ya hay un borrador de «Aguinaldo 2026» que quedó de antes. Terminalo o borralo.']);
         $this->assertSame(1, Planilla::count());
 
         $this->actingAs($this->actor)->get(route('planilla.revisar', $this->aguinaldo()))
             ->assertRedirect(route('planilla.show', $planilla))
-            ->assertSessionHas('planilla.aviso', fn ($aviso) => str_contains($aviso, 'Ya hay un borrador de 2026-12'));
+            ->assertSessionHas('planilla.aviso', fn ($aviso) => str_contains($aviso, 'Ya hay un borrador de «Aguinaldo 2026»'));
     }
 
     public function test_anulado_se_vuelve_a_armar_en_borrador_con_lo_de_ley_y_dice_su_version(): void

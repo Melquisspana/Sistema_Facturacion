@@ -417,11 +417,13 @@ final class PrepararPlanilla
             return $nombres->take(5)->implode(', ').($nombres->count() > 5 ? ' y otros' : '');
         };
 
+        $cual = 'la planilla «'.$anuladas->first()?->nombreConAnio().'»';
+
         // Un pago a una anulada supone que se revirtió el ajuste de la anulación: al
         // revertir el pago, la deuda vuelve a quedar pendiente. Por eso se piden los dos pasos.
         if ($conPagos !== []) {
             throw ValidationException::withMessages([
-                'periodo' => 'No se puede volver a hacer: la planilla '.$periodo['periodo'].' anulada tiene pagos sin revertir ('.$quienes($conPagos).'). '
+                'periodo' => 'No se puede volver a hacer: '.$cual.' anulada tiene pagos sin revertir ('.$quienes($conPagos).'). '
                     .'Revertí primero esos pagos, cada uno con su motivo, y en Gastos dejá esas deudas otra vez en cero con un ajuste, '
                     .'como quedaron al anularla. Después volvé a generarla.',
             ]);
@@ -429,7 +431,7 @@ final class PrepararPlanilla
 
         if ($pendientes !== []) {
             throw ValidationException::withMessages([
-                'periodo' => 'No se puede volver a hacer: la planilla '.$periodo['periodo'].' anulada tiene deudas pendientes en Gastos ('.$quienes($pendientes).'), '
+                'periodo' => 'No se puede volver a hacer: '.$cual.' anulada tiene deudas pendientes en Gastos ('.$quienes($pendientes).'), '
                     .'porque se revirtió el ajuste que las dejó en cero al anularla. '
                     .'Dejalas otra vez en cero con un ajuste, con su motivo, y después volvé a generarla.',
             ]);

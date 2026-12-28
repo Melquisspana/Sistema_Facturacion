@@ -395,7 +395,7 @@ class PlanillaQueTocaProbadorTest extends TestCase
         $this->pantalla = $revision;
         $this->tocar('Sí, generar la planilla');
 
-        $this->pantalla->assertOk()->assertViewIs('planilla.show')->assertSee('La planilla 2026-12-Q2 ya existe (confirmada)');
+        $this->pantalla->assertOk()->assertViewIs('planilla.show')->assertSee('La planilla «Segunda quincena de diciembre de 2026» ya existe (confirmada)');
         $this->assertSame(1, Planilla::count());
     }
 
@@ -420,7 +420,7 @@ class PlanillaQueTocaProbadorTest extends TestCase
         $this->tocar('Hacer la planilla')->tocar('Seguir a revisar la planilla');
         $this->pantalla = $inicioViejo;
         $this->tocar('Hacer la planilla');
-        $this->pantalla->assertOk()->assertViewIs('planilla.show')->assertSee('Ya hay un borrador de 2027-01-Q1');
+        $this->pantalla->assertOk()->assertViewIs('planilla.show')->assertSee('Ya hay un borrador de «Primera quincena de enero de 2027»');
         $this->assertSame(2, Planilla::count());
     }
 
@@ -584,6 +584,6 @@ class PlanillaQueTocaProbadorTest extends TestCase
         $this->tocar('Hoja para firmas');
         $this->pantalla->assertSee('Planilla para firma')->assertDontSee('Recibo de pago');
         $this->tocar('Volver');
-        $this->pantalla->assertViewIs('planilla.show')->assertSee('2026-12-Q2');
+        $this->pantalla->assertViewIs('planilla.show')->assertSee('Segunda quincena de diciembre');
     }
 }

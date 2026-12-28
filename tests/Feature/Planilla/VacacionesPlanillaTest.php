@@ -896,7 +896,7 @@ class VacacionesPlanillaTest extends TestCase
         $deAna = $this->generar('2026-11-20', $ana);
         app(GenerarPlanilla::class)->generar($this->actor, ['tipo_periodo' => 'quincenal', 'fecha' => '2026-11-16', 'clase' => 'regular', 'moneda' => 'USD']);
 
-        $this->assertContains('Solo se puede borrar la última planilla, y después de esta está la 2026-11-Q2.', app(BorrarPlanilla::class)->impedimentos($deAna));
+        $this->assertContains('Solo se puede borrar la última planilla, y después de esta está «Segunda quincena de noviembre de 2026».', app(BorrarPlanilla::class)->impedimentos($deAna));
         $this->actingAs($this->actor)->delete(route('planilla.destroy', $deAna));
         $this->assertNotNull(Planilla::find($deAna->id));
     }
@@ -930,7 +930,7 @@ class VacacionesPlanillaTest extends TestCase
             app(GenerarPlanilla::class)->generar($this->actor, $quincena);
             $this->fail('Tenía que rechazarla.');
         } catch (ValidationException $e) {
-            $this->assertStringContainsString('La planilla 2026-11-Q1 ya existe', $e->errors()['periodo'][0]);
+            $this->assertStringContainsString('La planilla «Primera quincena de noviembre de 2026» ya existe', $e->errors()['periodo'][0]);
         }
 
         // Y la base lo sigue garantizando, aunque alguien se saltara la comprobación.

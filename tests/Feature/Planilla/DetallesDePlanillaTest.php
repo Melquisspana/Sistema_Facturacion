@@ -209,4 +209,45 @@ class DetallesDePlanillaTest extends TestCase
         // La tarjeta «La que toca» cuenta personas, no adelantos: son dos.
         $this->get(route('planilla.index'))->assertOk()->assertSeeText('2 personas tienen adelanto por descontar.');
     }
+
+    // ── 3. La quincena en palabras, no con su código ──────────────────────
+
+    public function test_ninguna_pantalla_ni_aviso_muestra_el_codigo_de_la_quincena(): void
+    {
+        $this->actingAs($this->actor);
+        $sinCodigo = function (TestResponse $r): TestResponse {
+            // Lo que se lee: sin el código de la página ni los atributos.
+            $texto = strip_tags((string) preg_replace('#<(script|style)\b.*?</\1>#s', '', (string) $r->assertOk()->getContent()));
+            $this->assertDoesNotMatchRegularExpression('/20\d\d-\d\d-Q[12]/', $texto);
+
+            return $r;
+        };
+        $borrar = fn (Planilla $p) => $this->delete(route('planilla.destroy', $p))->assertSessionHasNoErrors()->getSession()->get('planilla.aviso');
+
+        $sinCodigo($this->get(route('planilla.create')))->assertSee('Primera quincena de enero de 2027 (01 al 15)');
+        $planilla = $this->borrador();
+        $sinCodigo($this->get(route('planilla.show', $planilla)))
+            ->assertSeeInOrder(['<h1', 'Primera quincena de enero', '</h1>', '01/01/2027 al 15/01/2027', 'Borrador'], false)
+            // La pregunta de antes de borrar va en un atributo.
+            ->assertSee('la planilla \u00abPrimera quincena de enero de 2027\u00bb?', false);
+        $this->get(route('planilla.revisar', $this->periodo()));
+        $this->assertSame('Ya hay un borrador de «Primera quincena de enero de 2027» que quedó de antes. Terminalo o borralo.', session('planilla.aviso'));
+        $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasNoErrors();
+        $this->get(route('planilla.revisar', $this->periodo()));
+        $this->assertSame('La planilla «Primera quincena de enero de 2027» ya existe (confirmada). Para hacerla de nuevo, primero hay que anularla o borrarla.', session('planilla.aviso'));
+
+        $sinCodigo($this->get(route('planilla.pagos', $planilla)))->assertSeeInOrder(['Pagos · Primera quincena de enero</h1>', '01/01/2027 al 15/01/2027'], false);
+        $sinCodigo($this->get(route('planilla.show', $planilla)));
+        $sinCodigo($this->get(route('planilla.impresos', $planilla)));
+        $sinCodigo($this->get(route('personal.empleados.show', 'p'.$this->juana->id)))->assertSee('Primera quincena de enero de 2027</a>', false);
+
+        // Con otra después no se borra, y dice cuál es.
+        $this->travelTo('2027-01-28 09:00:00');
+        $this->post(route('planilla.store'), $this->periodo(['fecha' => '2027-01-16']))->assertSessionHasNoErrors();
+        $this->delete(route('planilla.destroy', $planilla))->assertSessionHasErrors();
+        $this->assertStringContainsString('después de esta está «Segunda quincena de enero de 2027».', implode(' ', session('errors')->all()));
+
+        $this->assertSame('Segunda quincena de enero de 2027: planilla borrada con todo lo que había creado. Los adelantos que descontaba volvieron a tener su saldo.',
+            $borrar(Planilla::latest('id')->firstOrFail()));
+    }
 }

@@ -613,7 +613,7 @@ class IndemnizacionBajaTest extends TestCase
             ->assertDontSee('Firma y sello de la empleadora')->assertDontSee('Tiempo de servicio')
             ->assertDontSee('Detalle del cálculo')->assertDontSee('Recibo de indemnización');
         $this->actingAs($this->actor)->get(route('planilla.show', $quincena))->assertOk()
-            ->assertSee('Quincenal (dos por mes) · 2026-10-Q2');
+            ->assertSee('Segunda quincena de octubre')->assertSee('16/10/2026 al 31/10/2026');
 
         // Va después de la última quincena que cobró: se borra primero la indemnización.
         $this->assertSame($planilla->id, app(BorrarPlanilla::class)->posterior($quincena->fresh())?->id);
