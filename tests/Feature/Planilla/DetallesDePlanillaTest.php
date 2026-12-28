@@ -275,4 +275,89 @@ class DetallesDePlanillaTest extends TestCase
         // Los que juntos entran no molestan: sigue a la confirmación.
         $this->guardar($planilla, $linea('20.00'))->assertViewIs('planilla.generar')->assertDontSee('renglones que suman');
     }
+
+    // ── 5. La fecha de pago que ya pasó ───────────────────────────────────
+
+    public function test_un_borrador_terminado_tarde_avisa_que_su_fecha_de_pago_ya_paso(): void
+    {
+        $planilla = $this->borrador(['fecha_pago' => '2027-01-15']);
+        $aviso = 'La fecha de pago es el 15/01/2027, que ya pasó.';
+
+        // A tiempo, y el mismo día del pago, no dice nada.
+        foreach (['2027-01-12', '2027-01-15'] as $dia) {
+            $this->travelTo($dia.' 09:00:00');
+            $this->get(route('planilla.confirmar.revisar', $planilla))->assertOk()->assertDontSee('que ya pasó');
+        }
+
+        $this->travelTo('2027-01-28 09:00:00');
+        $this->get(route('planilla.confirmar.revisar', $planilla))->assertOk()
+            ->assertSee($aviso)->assertSee('Si se pagó ese día, dejala así.')->assertSee('Poner la de hoy (28/01/2027)');
+        // Mirar no la cambia: puede ser que de verdad se haya pagado ese día.
+        $this->assertSame('2027-01-15', $planilla->fresh()->fecha_pago->toDateString());
+
+        // Se deja así y se genera: el papel lleva esa.
+        $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasNoErrors();
+        $this->get(route('planilla.impresos', $planilla))->assertOk()->assertSee('Pagada el 15/01/2027');
+    }
+
+    public function test_la_fecha_de_pago_que_ya_paso_se_cambia_por_la_de_hoy_y_nada_mas(): void
+    {
+        $planilla = $this->borrador(['fecha_pago' => '2027-01-15']);
+        $antes = $planilla->detalles()->with('conceptos')->get()->toArray();
+        $this->travelTo('2027-01-28 09:00:00');
+
+        $this->followingRedirects()->put(route('planilla.fecha-pago', $planilla))
+            ->assertOk()->assertViewIs('planilla.generar')->assertSee('La fecha de pago quedó en 28/01/2027.')
+            ->assertSee('pago el 28/01/2027')->assertDontSee('que ya pasó');
+        $this->assertSame($antes, $planilla->detalles()->with('conceptos')->get()->toArray(), 'Ningún importe cambia.');
+        $this->assertDatabaseHas('activity_log', ['log_name' => 'planilla', 'subject_id' => $planilla->id, 'causer_id' => $this->actor->id,
+            'description' => 'cambió la fecha de pago del 15/01/2027 al 28/01/2027']);
+
+        $this->confirmarLoRevisado($this->actor, $planilla)->assertSessionHasNoErrors();
+        $this->get(route('planilla.impresos', $planilla))->assertOk()->assertSee('Pagada el 28/01/2027');
+
+        // Ya generada no se toca más, y sin poder hacer planillas tampoco.
+        $this->travelTo('2027-01-30 09:00:00');
+        $this->put(route('planilla.fecha-pago', $planilla))->assertSessionHasErrors('estado');
+        $this->assertSame('2027-01-28', $planilla->fresh()->fecha_pago->toDateString());
+        $this->actor->revokePermissionTo('planilla.gestionar');
+        $this->put(route('planilla.fecha-pago', $planilla))->assertForbidden();
+    }
+
+    /** Todavía no se guardó nada: se vuelve a la misma revisión con la fecha de hoy. */
+    public function test_la_revision_de_una_nueva_tambien_avisa_y_ofrece_la_de_hoy(): void
+    {
+        $this->travelTo('2027-01-28 09:00:00');
+        $this->actingAs($this->actor)->get(route('planilla.revisar', $this->periodo(['fecha_pago' => '2027-01-28'])))->assertOk()->assertDontSee('que ya pasó');
+        $this->get(route('planilla.revisar', $this->periodo()))->assertOk()->assertDontSee('que ya pasó');
+
+        $this->get(route('planilla.revisar', $this->periodo(['fecha_pago' => '2027-01-15'])))->assertOk()
+            ->assertSee('La fecha de pago es el 15/01/2027, que ya pasó.')
+            ->assertSee('href="'.e(route('planilla.revisar', $this->periodo(['fecha_pago' => '2027-01-28']))).'"', false);
+        $this->assertSame(0, Planilla::count());
+    }
+
+    /** El aguinaldo es del mes en que se paga: dentro de ese mes se mueve; en otro, se hace de nuevo. */
+    public function test_un_aguinaldo_solo_pasa_a_hoy_dentro_de_su_mes(): void
+    {
+        $this->travelTo('2026-12-10 09:00:00');
+        $this->actingAs($this->actor)->post(route('planilla.store'), $this->periodo(['clase' => 'aguinaldo', 'fecha' => '2026-12-12', 'fecha_pago' => '2026-12-12']))->assertSessionHasNoErrors();
+        $aguinaldo = Planilla::sole();
+
+        $this->travelTo('2026-12-18 09:00:00');
+        $this->get(route('planilla.confirmar.revisar', $aguinaldo))->assertOk()->assertSee('La fecha de pago es el 12/12/2026, que ya pasó.')->assertSee('Poner la de hoy (18/12/2026)');
+        $this->put(route('planilla.fecha-pago', $aguinaldo))->assertSessionHasNoErrors();
+        $this->assertSame('2026-12-18', $aguinaldo->fresh()->fecha_pago->toDateString());
+
+        // Pasado el último día para pagarlo, o en otro mes, dice por qué y no ofrece el botón.
+        foreach (['2026-12-22' => 'Aguinaldo se paga del 01/10/2026 al 20/12/2026.',
+            '2027-01-04' => 'Este borrador es de un pago de otro mes: para pagarlo hoy, borralo y hacelo de nuevo.'] as $dia => $motivo) {
+            $this->travelTo($dia.' 09:00:00');
+            $this->get(route('planilla.confirmar.revisar', $aguinaldo))->assertOk()
+                ->assertSee('La fecha de pago es el 18/12/2026, que ya pasó.')->assertSee($motivo)->assertDontSee('Poner la de hoy');
+            $this->put(route('planilla.fecha-pago', $aguinaldo))->assertSessionHasErrors(['fecha_pago' => $motivo]);
+        }
+
+        $this->assertSame('2026-12-18', $aguinaldo->fresh()->fecha_pago->toDateString());
+    }
 }

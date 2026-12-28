@@ -11,6 +11,7 @@ use App\Models\Planilla\PlanillaEmpleado;
 use App\Models\User;
 use App\Services\Gastos\Dinero;
 use App\Services\Gastos\SaldosGastos;
+use App\Support\HoraNegocio;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -745,6 +746,60 @@ final class PrepararPlanilla
     private function fechaDePago(Planilla $planilla): CarbonImmutable
     {
         return CarbonImmutable::parse(($planilla->fecha_pago ?? $planilla->hasta)->toDateString());
+    }
+
+    /**
+     * Pone la fecha de hoy como fecha de pago de un borrador que se terminó tarde. La pide una
+     * persona, nunca sola: puede ser que de verdad se haya pagado ese día. No toca ningún importe.
+     */
+    public function pagarHoy(User $usuario, Planilla $planilla): Planilla
+    {
+        $this->autorizar($usuario);
+
+        return DB::transaction(function () use ($usuario, $planilla) {
+            $planilla = Planilla::whereKey($planilla->id)->lockForUpdate()->firstOrFail();
+            $this->exigirBorrador($planilla);
+
+            if ($motivo = $this->motivoContraPagarHoy($planilla)) {
+                throw ValidationException::withMessages(['fecha_pago' => $motivo]);
+            }
+
+            $antes = $planilla->fecha_pago?->format('d/m/Y') ?? '—';
+            $planilla->update(['fecha_pago' => HoraNegocio::fechaHoy()]);
+
+            activity('planilla')->performedOn($planilla)->causedBy($usuario)
+                ->log('cambió la fecha de pago del '.$antes.' al '.$planilla->fecha_pago->format('d/m/Y'));
+
+            return $planilla;
+        });
+    }
+
+    /**
+     * Por qué este borrador no puede pasar a pagarse hoy, si no puede. La usa también la
+     * pantalla, para no ofrecer lo que después se rechaza.
+     *
+     * En una quincena o una mensual la fecha de pago solo va en el papel. Las prestaciones se
+     * calcularon para el mes de esa fecha (el año de servicio, lo ya cotizado).
+     */
+    public function motivoContraPagarHoy(Planilla $planilla): ?string
+    {
+        if (! $this->prestaciones->es($planilla->clase)) {
+            return null;
+        }
+
+        $hoy = HoraNegocio::fechaHoy();
+
+        if ($this->fechaDePago($planilla)->format('Y-m') !== substr($hoy, 0, 7)) {
+            return 'Este borrador es de un pago de otro mes: para pagarlo hoy, borralo y hacelo de nuevo.';
+        }
+
+        try {
+            $this->prestaciones->exigirFechaDePago($planilla->clase, $hoy);
+        } catch (ValidationException $e) {
+            return $e->getMessage();
+        }
+
+        return null;
     }
 
     /**

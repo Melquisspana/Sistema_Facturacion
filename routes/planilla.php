@@ -134,6 +134,9 @@ Route::middleware(['auth', 'modulo.planilla', 'permission:planilla.ver'])
         // Lo que se va a generar, calculado por el servidor, antes de «Sí, generar».
         Route::get('{planilla}/confirmar', [PlanillaController::class, 'revisarBorrador'])
             ->whereNumber('planilla')->middleware($gestionar)->name('confirmar.revisar');
+        // Solo la fecha de hoy, y solo en un borrador: el que se terminó tarde.
+        Route::put('{planilla}/fecha-de-pago', [PlanillaController::class, 'pagarHoy'])
+            ->whereNumber('planilla')->middleware($gestionar)->name('fecha-pago');
 
         // ── El flujo de una planilla ya preparada ─────────────────────────
         Route::get('{planilla}', [PlanillaFlujoController::class, 'show'])->whereNumber('planilla')->name('show');
