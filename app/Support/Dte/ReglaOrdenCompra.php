@@ -150,8 +150,11 @@ final class ReglaOrdenCompra
             return null;
         }
 
+        // La línea lleva el código que tenía el producto al agregarlo; si no tenía, vale el de ahora.
+        $dte->loadMissing('lineas.producto');
+
         return ComparacionOrdenCompra::entre($orden, $dte->lineas->whereInstanceOf(DteLinea::class)->map(fn (DteLinea $l) => [
-            'codigo_barra' => $l->codigo_barra,
+            'codigo_barra' => filled($l->codigo_barra) ? $l->codigo_barra : $l->producto?->codigo_barra,
             'nombre' => $l->descripcion,
             'cantidad' => $l->cantidad,
             'precio' => $l->precio_unitario,

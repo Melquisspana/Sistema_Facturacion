@@ -22,6 +22,7 @@ use App\Support\HoraNegocio;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Mockery;
+use PHPUnit\Framework\Attributes\TestWith;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -146,6 +147,7 @@ class OrdenContraCcfTest extends TestCase
         $this->get(route('facturacion.edit', $dte))->assertOk()
             ->assertSee('La orden no es igual a este CCF')
             ->assertSeeInOrder(['Cocada de prueba', '3', '15', 'Maní de prueba', '0', '20', 'Turrón de prueba', '3', '0'])
+            ->assertSee('La orden no es igual a este CCF: cambian 3 productos')
             // El nombre es el nuestro, no el cortado que trae la orden.
             ->assertDontSee('ARTICULO CORT')
             ->assertSeeInOrder(['$7.05', '$36.15'])
@@ -249,6 +251,51 @@ class OrdenContraCcfTest extends TestCase
         $this->assertSame(EstadoDte::Borrador, $dte->refresh()->estado);
     }
 
+    /**
+     * «Revisé la orden: generar igual» habla solo del número: no confirma la diferencia de los
+     * productos, esté a la vista o haya caído la orden con la página abierta.
+     */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_confirmar_el_numero_no_confirma_los_productos(bool $aLaVista): void
+    {
+        $this->sala->update(['codigo' => null]);
+        $dte = $this->borrador([[$this->cocada, 15]]);
+        if ($aLaVista) {
+            $this->llegaLaOrden([[$this->cocada, 3]]);
+        }
+        $this->get(route('facturacion.edit', $dte))->assertOk()
+            ->assertSeeInOrder(['name="confirmar_avisos_oc" value="numero"', 'Revisé la orden: generar igual'], false);
+        if (! $aLaVista) {
+            $this->llegaLaOrden([[$this->cocada, 3]]);
+        }
+
+        $this->post(route('facturacion.generar', $dte), ['confirmar_avisos_oc' => 'numero'])->assertSessionHasErrors('generar');
+        $this->assertStringContainsString('Cocada de prueba: orden 3, CCF 15.', session('errors')->first('generar'));
+        $this->assertStringContainsString('«Facturar así»', session('errors')->first('generar'));
+        $this->assertSame(EstadoDte::Borrador, $dte->refresh()->estado);
+
+        // Con la orden igual, lo del número alcanza.
+        $this->patchJson(route('facturacion.lineas.update', [$dte, $dte->lineas->first()]), ['cantidad' => 3])->assertOk();
+        $this->post(route('facturacion.generar', $dte), ['confirmar_avisos_oc' => 'numero'])->assertSessionHasNoErrors();
+        $this->assertSame(EstadoDte::Generado, $dte->refresh()->estado);
+    }
+
+    /** El «Generar» de arriba se apaga y se prende con el del panel: distinta, se genera solo con «Facturar así». */
+    public function test_el_generar_de_arriba_tambien_espera_que_se_decida_sobre_la_orden(): void
+    {
+        $this->llegaLaOrden([[$this->cocada, 12]]);
+        $dte = $this->borrador([[$this->cocada, 15]]);
+
+        $this->get(route('facturacion.edit', $dte))->assertOk()
+            ->assertSeeInOrder(['data-generar-btn disabled', 'Falta decidir sobre la orden de compra: mirá su aviso.'], false);
+        foreach ([[14, true], [12, false]] as [$cantidad, $bloqueado]) {
+            $this->patchJson(route('facturacion.lineas.update', [$dte, $dte->lineas->first()]), ['cantidad' => $cantidad])
+                ->assertOk()->assertJsonPath('generar_bloqueado', $bloqueado);
+        }
+        $this->get(route('facturacion.edit', $dte))->assertOk()->assertDontSee('data-generar-btn disabled', false);
+    }
+
     public function test_un_numero_mal_escrito_y_una_orden_distinta_salen_cada_uno_en_su_lugar(): void
     {
         // La sala perdió su código: es de la forma, y va arriba. La diferencia va en el panel.
@@ -290,6 +337,18 @@ class OrdenContraCcfTest extends TestCase
         $this->post(route('facturacion.generar', $dte))->assertSessionHasErrors('generar');
     }
 
+    /** El panel dice que no tiene código en el sistema: se le carga en Productos y, al volver al borrador, ya se compara. */
+    public function test_al_cargarle_el_codigo_de_barras_al_producto_el_borrador_lo_compara(): void
+    {
+        $suelto = $this->producto('Dulce suelto', null, '1.00');
+        $dte = $this->borrador([[$this->cocada, 12], [$suelto, 4]]);
+        $suelto->update(['codigo_barra' => '7400000000042']);
+        $this->llegaLaOrden([[$this->cocada, 12], [$suelto, 4]]);
+
+        $this->get(route('facturacion.edit', $dte))->assertOk()
+            ->assertDontSee('No tiene código de barras en el sistema')->assertSee('La orden es igual a este CCF');
+    }
+
     public function test_en_contingencia_tampoco_se_genera_sin_confirmar(): void
     {
         config(['dte.contingencia.enabled' => true]);
@@ -314,7 +373,7 @@ class OrdenContraCcfTest extends TestCase
         $this->actingAs(User::factory()->create()->assignRole('administrador'))->get(route('facturacion.show', $dte))->assertOk()
             ->assertSee('<li>Cocada de prueba: orden 3, CCF 15.</li>', false)
             ->assertSee('<li>Turrón de prueba: orden 3, CCF 0.</li>', false)
-            ->assertSee('name="confirmar_avisos_oc"', false);
+            ->assertSee('name="confirmar_avisos_oc" value="1"', false);
     }
 
     public function test_un_ccf_ya_generado_no_vuelve_a_pedir_nada_en_su_ficha(): void
@@ -324,6 +383,32 @@ class OrdenContraCcfTest extends TestCase
         $this->post(route('facturacion.generar', $dte), ['confirmar_avisos_oc' => 1]);
 
         $this->get(route('facturacion.show', $dte))->assertOk()->assertDontSee('no es igual a este CCF');
+    }
+
+    /**
+     * La orden cayó con el CCF ya generado: «Imprimir» la saca con él, así que la ficha dice qué
+     * cambia, sin frenar nada.
+     */
+    public function test_la_orden_que_llega_despues_de_generar_avisa_en_la_ficha_si_es_distinta(): void
+    {
+        $dte = $this->borrador([[$this->cocada, 15]]);
+        $this->post(route('facturacion.generar', $dte))->assertSessionHasNoErrors();
+        $ficha = fn () => $this->get(route('facturacion.show', $dte))->assertOk();
+
+        $this->travel(10)->minutes();
+        $orden = $this->llegaLaOrden([[$this->cocada, 3]]);
+        $ficha()->assertSee('Imprimir CCF y orden')->assertSeeInOrder(['llegó por correo después de generar este CCF', 'Cocada de prueba: orden 3, CCF 15.', '$3.75', '$18.75']);
+        $orden->update(['lineas' => null]);
+        $ficha()->assertSee('No se pudieron leer sus productos: comparala vos');
+
+        // Igual, no hay nada que decir; invalidado, tampoco.
+        $orden->delete();
+        $orden = $this->llegaLaOrden([[$this->cocada, 15]]);
+        $ficha()->assertSee('Imprimir CCF y orden')->assertDontSee('después de generar este CCF');
+        $orden->delete();
+        $this->llegaLaOrden([[$this->cocada, 3]]);
+        DB::table('dtes')->where('id', $dte->id)->update(['estado' => EstadoDte::Invalidado->value]);
+        $ficha()->assertDontSee('después de generar este CCF');
     }
 
     public function test_una_factura_o_una_nota_con_ese_numero_no_se_comparan(): void

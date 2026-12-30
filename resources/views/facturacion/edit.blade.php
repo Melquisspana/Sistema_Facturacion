@@ -11,6 +11,9 @@
 
         // Generar: botón deshabilitado sin líneas + confirm con resumen del documento.
         $sinLineas = $dte->lineas->isEmpty();
+        // Con la orden de compra distinta (o sin leer) se genera solo con «Facturar así», en su aviso.
+        $porConfirmarOc = ($comparacionOc?->avisos() ?? []) !== [];
+        $sinGenerar = $sinLineas || $porConfirmarOc;
         $confirmGenerar = 'Generar '.$dte->tipo_dte->label().":\n\n"
             .'Cliente: '.($dte->cliente?->nombre ?? 'Consumidor final')."\n"
             .'Sala: '.($dte->clienteSucursal?->nombre ?? '—')."\n"
@@ -52,8 +55,9 @@
             @include('facturacion.partials.aviso-oc-repetida', ['dte' => $dte])
 
             {{-- Aviso del número de la orden de compra (ReglaOrdenCompra::avisosDeForma): forma
-                 distinta o sala sin código. No frena: «Generar igual» lo confirma y queda en la
-                 bitácora. Los productos de la orden van en el panel (partials/orden-contra-ccf). --}}
+                 distinta o sala sin código. No frena: «Generar igual» lo confirma (solo el número:
+                 DteController::confirmaAvisosOc) y queda en la bitácora. Los productos de la orden
+                 van en el panel (partials/orden-contra-ccf). --}}
             @if (($avisosOc ?? []) !== [])
                 <div role="alert" class="rounded-md bg-amber-50 border border-amber-300 p-3 text-sm text-amber-800">
                     <strong>⚠ Revisá la orden de compra antes de generar:</strong>
@@ -69,7 +73,7 @@
                         <form method="POST" action="{{ route('facturacion.generar', $dte) }}" class="mt-2"
                               onsubmit="return confirm(@js($confirmGenerar));">
                             @csrf
-                            <input type="hidden" name="confirmar_avisos_oc" value="1">
+                            <input type="hidden" name="confirmar_avisos_oc" value="numero">
                             <button @disabled($sinLineas)
                                     class="inline-flex items-center px-3 py-1.5 text-sm font-medium rounded-md border border-amber-400 {{ $sinLineas ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : 'bg-white text-amber-800 hover:bg-amber-100' }}">
                                 Revisé la orden: generar igual
@@ -110,9 +114,9 @@
                         <form method="POST" action="{{ route('facturacion.generar', $dte) }}"
                               onsubmit="return confirm(@js($confirmGenerar));">
                             @csrf
-                            <button data-generar-btn @disabled($sinLineas)
-                                    @if ($sinLineas) title="Agregá al menos un producto para generar." @endif
-                                    class="inline-flex min-h-11 sm:min-h-0 items-center px-4 py-2 text-white text-sm font-medium rounded-md {{ $sinLineas ? 'bg-gray-300 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700' }}">
+                            <button data-generar-btn @disabled($sinGenerar)
+                                    @if ($sinGenerar) title="{{ $sinLineas ? 'Agregá al menos un producto para generar.' : 'Falta decidir sobre la orden de compra: mirá su aviso.' }}" @endif
+                                    class="inline-flex min-h-11 sm:min-h-0 items-center px-4 py-2 text-white text-sm font-medium rounded-md {{ $sinGenerar ? 'bg-gray-300 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700' }}">
                                 Generar
                             </button>
                         </form>
@@ -377,7 +381,7 @@
                 {{-- Panel lateral: resumen del CCF (productos agregados + totales + Generar), sticky. --}}
                 <div class="order-1 lg:order-2 @cannot('update', $dte) lg:col-span-3 @endcannot">
                     <div class="lg:sticky lg:top-6" id="resumen-panel">
-                        @include('facturacion.partials.resumen-ccf', ['dte' => $dte, 'esAgenteRetencion' => $esAgenteRetencion ?? null, 'confirmGenerar' => $confirmGenerar, 'avisosPedido' => $avisosPedido ?? [], 'comparacionOc' => $comparacionOc ?? null])
+                        @include('facturacion.partials.resumen-ccf', ['dte' => $dte, 'esAgenteRetencion' => $esAgenteRetencion ?? null, 'confirmGenerar' => $confirmGenerar, 'avisosPedido' => $avisosPedido ?? [], 'comparacionOc' => $comparacionOc ?? null, 'otraOrdenOc' => $otraOrdenOc])
                     </div>
                 </div>
             </div>

@@ -4,11 +4,18 @@
 
     Igual: una línea verde. Distinta o sin leer: qué cambia y «Facturar así», que la confirma
     (confirmar_avisos_oc) y queda en la bitácora. Si no llegó por correo, una línea gris y no
-    frena nada.
+    frena nada. Si después llegó otra con el mismo número, lo dice: se comparó con la vieja.
 
-    Parámetros: $dte, $comparacionOc (ReglaOrdenCompra::comparacion, o null) y $confirmar (la
-    pregunta antes de generar).
+    Parámetros: $dte, $comparacionOc (ReglaOrdenCompra::comparacion, o null), $otraOrdenOc
+    (OrdenCompraRecibida::hayOtraPosterior) y $confirmar (la pregunta antes de generar).
 --}}
+@if ($otraOrdenOc)
+    <div role="alert" class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+        <p class="font-semibold">⚠ Llegó otra orden con este mismo número</p>
+        <p class="mt-1">Revisala en el correo: acá se compara con la primera. Si vale la nueva, no generes: eliminá este borrador en la lista
+            de Facturación y, si salió de un pedido, tocá «Esperar orden nueva» en la ficha de ese pedido.</p>
+    </div>
+@endif
 @if ($comparacionOc === null)
     @if (filled($dte->numero_orden_compra) && $dte->requiereOrdenCompra())
         <p class="px-4 sm:px-0 text-xs text-gray-500">La orden {{ $dte->numero_orden_compra }} no llegó por correo: no se pudo comparar.</p>
@@ -21,7 +28,7 @@
             <p class="font-semibold">⚠ No se pudieron leer los productos de la orden</p>
             <p class="mt-1">Abrila y comparala vos con este CCF antes de facturar.</p>
         @else
-            <p class="font-semibold">⚠ La orden no es igual a este CCF</p>
+            <p class="font-semibold">⚠ La orden no es igual a este CCF: {{ $comparacionOc->cuantosCambian() }}</p>
             <div class="mt-2 max-h-64 overflow-y-auto rounded-md border border-amber-300 bg-white">
                 <table class="w-full text-sm text-gray-700">
                     <thead class="bg-gray-50 text-left text-xs font-medium uppercase tracking-wide text-gray-500">

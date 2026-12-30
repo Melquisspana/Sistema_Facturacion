@@ -92,6 +92,7 @@ use App\Support\Dte\PoliticaInvalidacion;
 use App\Support\Dte\ReceptorExportacionPresentacion;
 use App\Support\Dte\ReglaOrdenCompra;
 use App\Support\Dte\ResuelveEmisorUnico;
+use App\Support\HoraNegocio;
 use App\Support\NumeroAlbaran;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
@@ -101,6 +102,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -917,6 +919,7 @@ class DteController extends Controller
             ];
 
             if ($aplicaProduccion) {
+                $avisosOc = $dte->estado === EstadoDte::Borrador ? ReglaOrdenCompra::avisos($dte) : [];
                 // El preflight solo existe cuando el documento es de producción: en un
                 // documento de pruebas no se evalúa a propósito, para no lanzar un
                 // diagnóstico (que puede consultar al firmador) por una vía que ese
@@ -929,8 +932,10 @@ class DteController extends Controller
                     'checks' => (array) ($pf['checks'] ?? []),
                     // El controlador exige esta casilla en esta ruta (barrera_conta).
                     'requiere_barrera' => true,
-                    // Avisos de la orden de compra: se confirman con su propia casilla.
-                    'avisos_oc' => $dte->estado === EstadoDte::Borrador ? ReglaOrdenCompra::avisos($dte) : [],
+                    // Avisos de la orden de compra: se confirman con su propia casilla, que solo
+                    // vale por los productos si acá se ve qué cambia ({@see confirmaAvisosOc()}).
+                    'avisos_oc' => $avisosOc,
+                    'confirmar_avisos_oc' => $avisosOc === ReglaOrdenCompra::avisosDeForma($dte) ? 'numero' : '1',
                     'etiqueta' => 'Firmar y transmitir a Hacienda',
                 ];
             } else {
@@ -980,6 +985,12 @@ class DteController extends Controller
         // Orden de compra recibida por correo con el número de este CCF: «Imprimir» saca los
         // dos o, en el borrador, habilita «PDF + orden».
         $ordenRecibida = OrdenCompraRecibida::deCcf($dte);
+        // La que llegó con el CCF ya generado no pasó por ningún aviso: la ficha dice qué cambia,
+        // sin frenar, porque «Imprimir» la saca igual. Las que ya estaban se confirmaron al generar.
+        $ordenDespues = $ordenRecibida !== null && ! $dte->esEditable() && $dte->fecha_emision !== null
+            && ! in_array($dte->estado->value, OrdenCompraRecibida::estadosQueNoFacturan(), true)
+            && $ordenRecibida->updated_at->gt(Carbon::parse($dte->fecha_emision->format('Y-m-d').' '.$dte->hora_emision, HoraNegocio::zona()))
+            ? ReglaOrdenCompra::comparacion($dte) : null;
 
         // El aviso de orden repetida, también acá: desde la ficha de un borrador se emite.
         $ocDuplicada = $dte->esEditable() ? $this->ccfConLaMismaOrden($dte) : null;
@@ -1041,7 +1052,7 @@ class DteController extends Controller
             ];
         }
 
-        return view('facturacion.show', compact('originalAceptado', 'copiaSinDeterminar', 'copiasDelAceptado', 'dte', 'esAgenteRetencion', 'tecnico', 'invalidacion', 'correosAtascados', 'emisionProduccion', 'copiaContabilidad', 'enReporteContadora', 'datosExportacion', 'datosReceptor', 'salasNotaCredito', 'confirmacionProduccion', 'ordenRecibida', 'ocDuplicada', 'refacturacion', 'refacturar'));
+        return view('facturacion.show', compact('originalAceptado', 'copiaSinDeterminar', 'copiasDelAceptado', 'dte', 'esAgenteRetencion', 'tecnico', 'invalidacion', 'correosAtascados', 'emisionProduccion', 'copiaContabilidad', 'enReporteContadora', 'datosExportacion', 'datosReceptor', 'salasNotaCredito', 'confirmacionProduccion', 'ordenRecibida', 'ordenDespues', 'ocDuplicada', 'refacturacion', 'refacturar'));
     }
 
     /**
@@ -1431,7 +1442,7 @@ class DteController extends Controller
 
         // Mismos avisos de la orden de compra que «Generar»: no frenan si se confirman.
         $avisosOc = $dte->estado === EstadoDte::Borrador ? ReglaOrdenCompra::avisos($dte) : [];
-        if ($avisosOc !== [] && ! $request->boolean('confirmar_avisos_oc')) {
+        if ($avisosOc !== [] && ! $this->confirmaAvisosOc($request, $dte, $avisosOc)) {
             return $volver->with('error', 'Revisá antes de emitir: '.implode(' ', $avisosOc)
                 .' Si va así, marcá la confirmación de la orden de compra y emitilo de nuevo. No se hizo nada.');
         }
@@ -1945,6 +1956,7 @@ class DteController extends Controller
         // igual». Los productos de la orden contra los del CCF van en el panel, que se repinta.
         $avisosOc = ReglaOrdenCompra::avisosDeForma($dte);
         $comparacionOc = ReglaOrdenCompra::comparacion($dte);
+        $otraOrdenOc = OrdenCompraRecibida::hayOtraPosterior($dte);
 
         // Si salió de «Facturar» un pedido: «Viene del pedido N» y un aviso SUAVE de lo que
         // pasa de lo que llegó de la fábrica o no vino. NO frena la emisión.
@@ -1954,7 +1966,7 @@ class DteController extends Controller
         // La copia de un rechazado que Hacienda después aceptó: no se emite sin revisarla.
         ['original' => $originalAceptado, 'sin_determinar' => $copiaSinDeterminar] = app(CopiaDeAceptadoTardio::class)->freno($dte);
 
-        return view('facturacion.edit', compact('originalAceptado', 'copiaSinDeterminar', 'dte', 'productosDisponibles', 'esAgenteRetencion', 'umbralRetencion', 'cantidadesPorProducto', 'ocDuplicada', 'avisosOc', 'comparacionOc', 'avisosPedido', 'catalogosAduaneros', 'datosReceptor'));
+        return view('facturacion.edit', compact('originalAceptado', 'copiaSinDeterminar', 'dte', 'productosDisponibles', 'esAgenteRetencion', 'umbralRetencion', 'cantidadesPorProducto', 'ocDuplicada', 'avisosOc', 'comparacionOc', 'otraOrdenOc', 'avisosPedido', 'catalogosAduaneros', 'datosReceptor'));
     }
 
     /**
@@ -2327,7 +2339,7 @@ class DteController extends Controller
         // Orden de compra con otra forma, sala sin código o productos que no son los del CCF:
         // avisa, no frena. Se genera igual si el usuario lo confirma, y queda en la bitácora.
         $avisosOc = ReglaOrdenCompra::avisos($dte);
-        if ($avisosOc !== [] && ! $request->boolean('confirmar_avisos_oc')) {
+        if ($avisosOc !== [] && ! $this->confirmaAvisosOc($request, $dte, $avisosOc)) {
             $soloForma = $avisosOc === ReglaOrdenCompra::avisosDeForma($dte);
 
             return back()->withErrors([
@@ -2360,6 +2372,20 @@ class DteController extends Controller
         return redirect()
             ->route('facturacion.show', $dte)
             ->with('status', 'Documento generado. Número interno: '.$dte->numero_interno);
+    }
+
+    /**
+     * ¿Se confirmaron los avisos de la orden de compra? `numero` lo manda el botón (o la casilla)
+     * que solo mostraba los del número: no vale si además cambian los productos, por ejemplo
+     * porque la orden llegó con la página abierta. Los demás mandan `1`: confirman todo.
+     *
+     * @param  list<string>  $avisosOc  {@see ReglaOrdenCompra::avisos()}
+     */
+    private function confirmaAvisosOc(Request $request, Dte $dte, array $avisosOc): bool
+    {
+        return $request->input('confirmar_avisos_oc') === 'numero'
+            ? $avisosOc === ReglaOrdenCompra::avisosDeForma($dte)
+            : $request->boolean('confirmar_avisos_oc');
     }
 
     /**
@@ -3004,6 +3030,7 @@ class DteController extends Controller
         // comparación cambia con cada acción y tiene que viajar de vuelta; antes se
         // quedaba con los números del último render completo hasta que alguien apretaba F5.
         $albaranNc = $esNc ? $this->estadoAlbaranNc($dte) : [];
+        $comparacionOc = ReglaOrdenCompra::comparacion($dte);
 
         $html = view($esNc ? 'facturacion.partials.resumen-nc' : 'facturacion.partials.resumen-ccf', [
             'dte' => $dte,
@@ -3016,7 +3043,8 @@ class DteController extends Controller
             // Lo que no cuadra con lo que llegó de la fábrica, medido con la cantidad nueva.
             'avisosPedido' => $esNc ? [] : app(FacturarPedido::class)->avisosDelCcf($dte),
             // Y la orden de compra que llegó por correo, también con la cantidad nueva.
-            'comparacionOc' => ReglaOrdenCompra::comparacion($dte),
+            'comparacionOc' => $comparacionOc,
+            'otraOrdenOc' => OrdenCompraRecibida::hayOtraPosterior($dte),
         ])->render();
 
         return response()->json([
@@ -3048,10 +3076,12 @@ class DteController extends Controller
             // documento relacionado tampoco puede generarse, ni una NC a la que le faltan
             // datos del albarán que su cliente declaró obligatorios. El editor tiene que
             // saberlo o volvería a habilitar el botón que la vista acaba de pintar
-            // deshabilitado. Los tres motivos son los MISMOS que frena el servidor.
+            // deshabilitado. Los motivos son los MISMOS que frena el servidor; con la orden de
+            // compra distinta (o sin leer) se genera solo con «Facturar así», en su aviso.
             'generar_bloqueado' => $dte->lineas->isEmpty()
                 || ($esNc && $dte->dte_relacionado_id === null)
-                || ($albaranNc['albaranPendiente'] ?? []) !== [],
+                || ($albaranNc['albaranPendiente'] ?? []) !== []
+                || ($comparacionOc?->avisos() ?? []) !== [],
         ]);
     }
 

@@ -244,7 +244,7 @@
                                 @endforeach
                             </ul>
                             <label class="mt-2 flex items-start gap-2">
-                                <input type="checkbox" name="confirmar_avisos_oc" value="1" x-model="avisosOc"
+                                <input type="checkbox" name="confirmar_avisos_oc" value="{{ $p['confirmar_avisos_oc'] ?? '1' }}" x-model="avisosOc"
                                        class="mt-0.5 rounded border-amber-400 text-amber-600">
                                 <span>Revisé la orden de compra y va así: emitir igual.</span>
                             </label>

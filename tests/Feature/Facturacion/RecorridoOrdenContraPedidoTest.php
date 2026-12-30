@@ -282,6 +282,78 @@ class RecorridoOrdenContraPedidoTest extends TestCase
         $this->assertImprimeConSuOrden($nuevo);
     }
 
+    /** Cae otra con el mismo número y la primera era igual: la lista, la ficha y el editor lo dicen, y se puede esperar la nueva. */
+    public function test_llega_otra_orden_con_el_mismo_numero_y_ya_no_dice_solo_igual(): void
+    {
+        $pedido = $this->pedido([[$this->cocada, 15]]);
+        $primera = $this->caeLaOrden('261209320000001', [[$this->cocada, 15]]);
+        $this->lista()->assertSee('Igual al pedido')->assertDontSee('Llegó otra orden')->assertDontSee('Esperar orden nueva');
+        $dte = $this->facturar($pedido, $primera->numero);
+
+        $this->travel(1)->hours();
+        $segunda = $this->caeLaOrden('261209320000001', [[$this->cocada, 10]]);
+        $this->assertSame(OrdenCompraRecibida::SIN_LEER, $segunda->estado);
+        $this->get(route('facturacion.edit', $dte))->assertOk()->assertSeeInOrder(['Llegó otra orden con este mismo número', 'La orden es igual a este CCF']);
+        $panel = $this->patchJson(route('facturacion.lineas.update', [$dte, $dte->lineas->sole()]), ['cantidad' => 10])->assertOk()->json('resumen_html');
+        $this->assertStringContainsString('Llegó otra orden con este mismo número', $panel);
+
+        $this->delete(route('facturacion.destroy', $dte))->assertSessionHasNoErrors();
+        $this->lista()->assertSeeInOrder(['Igual al pedido', 'Llegó otra orden con este mismo número', 'Facturar', 'Esperar orden nueva']);
+        $this->get(route('rutas.pedidos.show', $pedido))->assertOk()->assertSee('Llegó otra orden con este mismo número')->assertSee('Esperar orden nueva');
+
+        $this->patch(route('facturacion.pedidos.orden.esperar', [$pedido, $primera]))->assertSessionHasNoErrors();
+        $this->travel(10)->minutes();
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        $this->assertSame(['261209320000001', OrdenCompraRecibida::LEIDA], [$segunda->refresh()->numero, $segunda->estado]);
+        $this->lista()->assertSee('Cocada de prueba: orden 10, pedido 15.')->assertDontSee('Llegó otra orden');
+    }
+
+    /** Un borrador hecho a mano con la orden descartada retiene su número: al eliminarlo, la corregida se lee sola. */
+    public function test_la_corregida_que_cae_con_un_borrador_abierto_se_lee_al_eliminarlo(): void
+    {
+        $pedido = $this->pedido([[$this->cocada, 15]]);
+        $mala = $this->caeLaOrden('261209320000001', [[$this->cocada, 3]]);
+        $this->patch(route('facturacion.pedidos.orden.esperar', [$pedido, $mala]))->assertSessionHasNoErrors();
+        $this->post(route('facturacion.pedidos.facturar', $pedido), ['numero_orden_compra' => $mala->numero])->assertSessionHasNoErrors();
+
+        $corregida = $this->caeLaOrden('261209320000001', [[$this->cocada, 15]]);
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        $this->assertSame([null, OrdenCompraRecibida::SIN_LEER], [$corregida->refresh()->numero, $corregida->estado]);
+
+        $this->delete(route('facturacion.destroy', Dte::sole()))->assertSessionHasNoErrors();
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        $this->assertSame(['261209320000001', OrdenCompraRecibida::LEIDA], [$corregida->refresh()->numero, $corregida->estado]);
+        $this->assertSame('para_facturar', $this->grupo($pedido));
+    }
+
+    /**
+     * «Emitir en producción» abierto con la sala sin código: la casilla confirma eso. Si con la
+     * página abierta cae una orden distinta, no sale a Hacienda sin que se vea.
+     */
+    public function test_emitir_en_produccion_no_confirma_una_orden_que_cayo_con_la_pagina_abierta(): void
+    {
+        config(['dte.firma.enabled' => true, 'dte.firma.mock' => true, 'dte.transmision.mock' => true]);
+        $pf = Mockery::mock(PreflightEmisionProduccion::class);
+        $pf->shouldReceive('evaluar')->andReturn(['puede' => true, 'checks' => [], 'faltantes' => []]);
+        $pf->shouldReceive('resumen')->andReturn(['proximo_numero' => 1]);
+        $this->app->instance(PreflightEmisionProduccion::class, $pf);
+        $this->post(route('facturacion.pedidos.facturar', $this->pedido([[$this->cocada, 15]])), ['numero_orden_compra' => '261209320000001'])->assertSessionHasNoErrors();
+        $dte = Dte::sole();
+        DB::table('dtes')->where('id', $dte->id)->update(['ambiente' => '01']);
+        $this->sala->update(['codigo' => null]);
+        $this->actingAs(User::factory()->create(['activo' => true])->assignRole('administrador'));
+        $this->get(route('facturacion.show', $dte))->assertOk()->assertSee('name="confirmar_avisos_oc" value="numero"', false);
+
+        $this->sala->codigo = '0932';
+        $this->caeLaOrden('261209320000001', [[$this->cocada, 3]]);
+        $this->from(route('facturacion.show', $dte))->post(route('facturacion.generar-transmitir-produccion', $dte),
+            ['barrera_conta' => 1, 'confirmacion_emision' => 'EMITIR PRODUCCION', 'confirmar_avisos_oc' => 'numero']);
+
+        $this->assertStringContainsString('Cocada de prueba: orden 3, CCF 15.', (string) session('error'));
+        $this->assertSame(EstadoDte::Borrador, $dte->refresh()->estado);
+        $this->get(route('facturacion.show', $dte))->assertOk()->assertSee('name="confirmar_avisos_oc" value="1"', false);
+    }
+
     /** «Duplicar» un CCF rechazado: la copia lleva la misma orden y también se compara. */
     public function test_la_copia_de_un_ccf_rechazado_tambien_se_compara_con_su_orden(): void
     {

@@ -6,8 +6,9 @@
     generar). No recalcula nada ni cambia lógica fiscal.
 
     Parámetros: $dte (requerido), $esAgenteRetencion (opcional), $avisosPedido (opcional,
-    FacturarPedido::avisosDelCcf: lo que no cuadra con lo que llegó de la fábrica) y
-    $comparacionOc (opcional, ReglaOrdenCompra::comparacion: la orden que llegó por correo).
+    FacturarPedido::avisosDelCcf: lo que no cuadra con lo que llegó de la fábrica),
+    $comparacionOc (opcional, ReglaOrdenCompra::comparacion: la orden que llegó por correo) y
+    $otraOrdenOc (opcional, OrdenCompraRecibida::hayOtraPosterior: después llegó otra).
 --}}
 @php
     $esFex = $dte->tipo_dte === \App\Enums\TipoDte::FacturaExportacion;
@@ -23,7 +24,7 @@
 @endphp
 
 <div class="space-y-6">
-    @include('facturacion.partials.orden-contra-ccf', ['dte' => $dte, 'comparacionOc' => $comparacionOc ?? null, 'confirmar' => $confirmPanel])
+    @include('facturacion.partials.orden-contra-ccf', ['dte' => $dte, 'comparacionOc' => $comparacionOc ?? null, 'otraOrdenOc' => $otraOrdenOc ?? false, 'confirmar' => $confirmPanel])
 
     {{-- Aviso SUAVE de lo que llegó de la fábrica: un envío del pedido que no está en el
          borrador, o un producto que pasa de lo que llegó o no vino. No frena generar. Va arriba
