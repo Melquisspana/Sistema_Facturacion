@@ -103,6 +103,27 @@ class OrdenDelPedido
     }
 
     /**
+     * Las órdenes del correo de la sala, con qué es cada una contra el pedido (`contra_pedido`),
+     * para elegirla en el formulario del CCF.
+     *
+     * @param  list<array{numero: string, detalle: string}>  $delCorreo  {@see OrdenCompraRecibida::pendientesPorSucursal()}
+     * @return list<array{numero: string, detalle: string, contra_pedido: string}>
+     */
+    public function enElFormulario(PedidoSala $pedido, array $delCorreo): array
+    {
+        $ordenes = OrdenCompraRecibida::porNumero(array_column($delCorreo, 'numero'));
+        $nombres = OrdenCompraRecibida::nombresDeProductos($ordenes);
+        $pedido->loadMissing(['lineas.producto', 'envios.lineas', 'envios.dte']);
+        $porFacturar = FacturarPedido::estado($pedido)['por_facturar'];
+
+        return array_map(fn (array $o) => $o + ['contra_pedido' => match ($this->comparar($pedido, $porFacturar, $ordenes[$o['numero']], $nombres)->estado) {
+            ComparacionOrdenCompra::IGUAL => 'Igual al pedido',
+            ComparacionOrdenCompra::DISTINTA => 'Distinta del pedido',
+            default => 'No se pudieron leer sus productos: revisala',
+        }], $delCorreo);
+    }
+
+    /**
      * «Esperar orden nueva»: la orden queda descartada y no se ofrece más. Si su número lo había
      * anotado el vendedor, se le quita al pedido. Los dos quedan en la bitácora. Devuelve false
      * si ya estaba así (doble toque).

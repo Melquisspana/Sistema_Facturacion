@@ -448,4 +448,25 @@ class OrdenContraPedidoTest extends TestCase
         $this->actingAs($vendedores)->get(route('rutas.pedidos.show', $pedido))->assertOk()
             ->assertDontSee('Igual al pedido')->assertDontSee('Esperar orden nueva')->assertDontSee('Volver a usarla');
     }
+
+    public function test_en_el_formulario_cada_orden_dice_si_es_igual_o_distinta_del_pedido(): void
+    {
+        $sala = $this->sala('0101');
+        $pedido = $this->pedido($sala, [[$this->cocada, 15]]);
+        $this->orden($sala, '26120101000001', [[$this->cocada, 3]]);
+        $this->orden($sala, '26120101000002', [[$this->cocada, 15]]);
+        $this->orden($sala, '26120101000003', null);
+
+        $this->get(route('facturacion.create-ccf', ['pedido' => $pedido->id]))->assertOk()
+            ->assertViewHas('ordenesPorSala', fn (array $ordenes) => array_column($ordenes[$sala->id], 'contra_pedido', 'numero') === [
+                '26120101000003' => 'No se pudieron leer sus productos: revisala',
+                '26120101000002' => 'Igual al pedido',
+                '26120101000001' => 'Distinta del pedido',
+            ])
+            ->assertSee('x-text="orden.contra_pedido"', false);
+
+        // Sin pedido, la lista de siempre.
+        $this->get(route('facturacion.create-ccf'))->assertOk()
+            ->assertViewHas('ordenesPorSala', fn (array $ordenes) => ! array_key_exists('contra_pedido', $ordenes[$sala->id][0]));
+    }
 }

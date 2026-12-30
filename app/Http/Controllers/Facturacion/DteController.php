@@ -77,6 +77,7 @@ use App\Services\Dte\SaldoMontoCcf;
 use App\Services\Dte\ValidadorReglasInvalidacion;
 use App\Services\Exportaciones\VincularFexALista;
 use App\Services\Rutas\FacturarPedido;
+use App\Services\Rutas\OrdenDelPedido;
 use App\Support\Contabilidad\CorreoContabilidad;
 use App\Support\Dinero;
 use App\Support\Dte\ArchivoEntregaDte;
@@ -315,7 +316,14 @@ class DteController extends Controller
         $fecha = Validator::make($request->query(), ['fecha' => ['required', 'date_format:Y-m-d']])->passes()
             ? $request->query('fecha') : null;
 
-        return view('facturacion.create-ccf', $this->datosFormularioCcf() + ($pedido === null ? [] : [
+        $datos = $this->datosFormularioCcf();
+        // Con el pedido, cada orden de su sala dice si es igual o distinta.
+        if ($pedido !== null && isset($datos['ordenesPorSala'][$pedido->cliente_sucursal_id])) {
+            $datos['ordenesPorSala'][$pedido->cliente_sucursal_id] = app(OrdenDelPedido::class)
+                ->enElFormulario($pedido, $datos['ordenesPorSala'][$pedido->cliente_sucursal_id]);
+        }
+
+        return view('facturacion.create-ccf', $datos + ($pedido === null ? [] : [
             'pedido' => $pedido,
             'propuesta' => app(FacturarPedido::class)->propuesta($pedido),
             'cancelar' => match (true) {
