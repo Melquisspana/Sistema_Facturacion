@@ -1,6 +1,6 @@
 {{-- «Esperar orden nueva» (30/12/2026): descarta la orden que la sala mandó mal; se deshace con
      «Volver a usarla». Sin confirmación por eso. No sale si la orden ya tiene un CCF, es de otra
-     sala o es igual a otro pedido.
+     sala o es igual a otro pedido de la sala.
 
      Variables: $pedido y $oc (orden, descartar: OrdenDelPedido::revisar). --}}
 @if ($oc['descartar'])

@@ -23,6 +23,7 @@ use App\Support\Dte\ReglaOrdenCompra;
 use App\Support\Dte\ResuelveEmisorUnico;
 use App\Support\OrdenCompra;
 use App\Support\Sala;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -388,21 +389,32 @@ class FacturarPedido
     }
 
     /**
-     * Por sala, los pedidos que todavía pueden llevar una OC del correo: de sala, vigentes, sin
-     * la OC del vendedor, sin ningún CCF (tampoco en borrador) y por mandar o con algo por
-     * facturar. Una sola consulta para todas las salas (o solo para una).
+     * Los pedidos de sala vigentes, sin ningún CCF (tampoco en borrador) y por mandar o con algo
+     * por facturar: los que todavía pueden llevar una OC.
+     *
+     * @return Builder<PedidoSala>
+     */
+    public static function abiertosSinCcf(): Builder
+    {
+        return PedidoSala::query()
+            ->where('origen', OrigenPedidoSala::Sala->value)
+            ->vigentes()
+            ->where(fn ($q) => $q->porMandar()->orWhereHas('envios', fn ($e) => $e->porFacturar()))
+            ->whereDoesntHave('envios', fn ($e) => $e->vigentes()->whereHas('dte', fn ($d) => $d->cuentaComoFacturado()));
+    }
+
+    /**
+     * Por sala, los pedidos que todavía pueden llevar una OC del correo: los abiertos
+     * ({@see abiertosSinCcf()}) sin la OC del vendedor. Una sola consulta para todas las salas
+     * (o solo para una).
      *
      * @return array<int, list<int>> [cliente_sucursal_id => ids de pedido]
      */
     public static function sinOcPorSala(?int $salaId = null): array
     {
-        return PedidoSala::query()
-            ->where('origen', OrigenPedidoSala::Sala->value)
-            ->vigentes()
+        return self::abiertosSinCcf()
             ->when($salaId !== null, fn ($q) => $q->where('cliente_sucursal_id', $salaId), fn ($q) => $q->whereNotNull('cliente_sucursal_id'))
             ->where(fn ($q) => $q->whereNull('numero_orden_compra')->orWhere('numero_orden_compra', ''))
-            ->where(fn ($q) => $q->porMandar()->orWhereHas('envios', fn ($e) => $e->porFacturar()))
-            ->whereDoesntHave('envios', fn ($e) => $e->vigentes()->whereHas('dte', fn ($d) => $d->cuentaComoFacturado()))
             ->get(['id', 'cliente_sucursal_id'])
             ->groupBy('cliente_sucursal_id')
             ->map(fn ($pedidos) => $pedidos->pluck('id')->all())

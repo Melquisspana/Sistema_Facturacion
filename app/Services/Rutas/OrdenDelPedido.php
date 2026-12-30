@@ -48,7 +48,7 @@ class OrdenDelPedido
      * solo si hay algo por facturar y no hay borrador abierto:
      *  - `orden` y `comparacion`: la orden que llegó con la única OC propuesta, y qué cambia;
      *  - `descartar`: ¿se ofrece «Esperar orden nueva»? De su sala, sin CCF y que no sea igual a
-     *    otro pedido de la lista (entonces la orden es de ese);
+     *    otro pedido de la sala, aunque no venga en `$pedidos` (entonces la orden es de ese);
      *  - `descartadas`: las de su sala que se descartaron después de sacar el pedido y se pueden
      *    volver a usar. Si no hay otra OC, el pedido espera la nueva: ni «OC lista» ni directo.
      *
@@ -82,6 +82,10 @@ class OrdenDelPedido
                 $iguales[$orden->id] = true;
             }
         }
+        $iguales += $this->igualesAOtroDeLaSala(
+            $porDecidir->filter(fn (PedidoSala $p) => ($comparaciones[$p->id] ?? null)?->estado === ComparacionOrdenCompra::DISTINTA)
+                ->map(fn (PedidoSala $p) => $ordenes[$numeros[$p->id]])->reject(fn (OrdenCompraRecibida $o) => isset($iguales[$o->id])),
+            $porDecidir, array_keys($comparaciones), $nombres);
 
         foreach ($pedidos as $pedido) {
             $comparacion = $comparaciones[$pedido->id] ?? null;
@@ -149,7 +153,8 @@ class OrdenDelPedido
             if ($delPedido !== null) {
                 $pedido->update(['numero_orden_compra' => null]);
             }
-            $orden->update(['estado' => OrdenCompraRecibida::DESCARTADA, 'cliente_sucursal_id' => $orden->cliente_sucursal_id ?? $pedido->cliente_sucursal_id]);
+            // Con touch(): la que ya estaba descartada también cuenta desde ahora ({@see descartadaDespues()}).
+            $orden->fill(['estado' => OrdenCompraRecibida::DESCARTADA, 'cliente_sucursal_id' => $orden->cliente_sucursal_id ?? $pedido->cliente_sucursal_id])->touch();
             $this->auditar(self::DESCARTO, $pedido, $orden, $usuario, ['quitada_del_pedido' => $delPedido]);
 
             return true;
@@ -161,8 +166,8 @@ class OrdenDelPedido
     }
 
     /**
-     * «Volver a usarla»: deshace {@see esperarNueva()}, con el número en el pedido si lo tenía y
-     * nadie anotó otro. Devuelve false si ya se estaba usando (doble toque).
+     * «Volver a usarla»: deshace {@see esperarNueva()}, con el número en el pedido que lo tenía
+     * ({@see devolverElNumero()}). Devuelve false si ya se estaba usando (doble toque).
      *
      * @throws ValidationException si no es de la sala, se descartó antes de este pedido, ya
      *                             llegó otra con su número o ya tiene un CCF
@@ -183,16 +188,67 @@ class OrdenDelPedido
             $this->exigirSinCcf($orden);
 
             $orden->update(['estado' => OrdenCompraRecibida::LEIDA]);
-            $quitada = Activity::query()->where('log_name', 'pedido_sala')->whereMorphedTo('subject', $pedido)
-                ->where('description', self::DESCARTO)->latest('id')->get()
-                ->first(fn (Activity $a) => ($a->properties['orden_id'] ?? null) === $orden->id)?->properties['quitada_del_pedido'] ?? null;
-            if ($quitada !== null && blank($pedido->numero_orden_compra)) {
-                $pedido->update(['numero_orden_compra' => $quitada]);
+            $otros = $this->devolverElNumero($pedido, $orden)->where('id', '!=', $pedido->id);
+            $this->auditar(self::VOLVIO_A_USAR, $pedido, $orden, $usuario);
+            foreach ($otros as $otro) {
+                activity('pedido_sala')->performedOn($otro)->causedBy($usuario)
+                    ->withProperties(['orden_id' => $orden->id, 'numero' => $orden->numero])->log(self::VOLVIO_A_USAR);
             }
-            $this->auditar(self::VOLVIO_A_USAR, $pedido, $orden, $usuario, []);
 
             return true;
         }, 3);
+    }
+
+    /**
+     * El número que «Esperar orden nueva» quitó vuelve al pedido que lo tenía, que puede no ser
+     * `$pedido`: «Volver a usarla» sale en todos los de la sala. No, si ya le anotaron otro o ya
+     * tiene un CCF ({@see FacturarPedido::sinOcPorSala()}).
+     *
+     * @return Collection<int, PedidoSala> los que lo recuperaron
+     */
+    private function devolverElNumero(PedidoSala $pedido, OrdenCompraRecibida $orden): Collection
+    {
+        $bitacora = Activity::query()->where('log_name', 'orden_compra')->whereMorphedTo('subject', $orden)
+            ->whereIn('description', [self::DESCARTO, self::VOLVIO_A_USAR])->orderBy('id')->get();
+        $quitadas = $bitacora->where('id', '>', $bitacora->where('description', self::VOLVIO_A_USAR)->max('id') ?? 0)
+            ->mapWithKeys(fn (Activity $a) => [$a->properties['pedido_sala_id'] => $a->properties['quitada_del_pedido'] ?? null])->filter();
+        $pueden = FacturarPedido::sinOcPorSala($pedido->cliente_sucursal_id)[$pedido->cliente_sucursal_id] ?? [];
+
+        return PedidoSala::whereKey($quitadas->keys()->intersect($pueden)->all())->orderBy('id')->lockForUpdate()->get()
+            ->filter(fn (PedidoSala $p) => blank($p->numero_orden_compra))
+            ->each(fn (PedidoSala $p) => $p->update(['numero_orden_compra' => $quitadas[$p->id]]));
+    }
+
+    /**
+     * De estas órdenes, las que son iguales a otro pedido de la sala que no se comparó: la ficha
+     * trae un solo pedido, y la lista, los de un día o los que ya salieron. Una consulta para
+     * todas, y solo si hay alguna.
+     *
+     * @param  Collection<int, OrdenCompraRecibida>  $ordenes  [pedido_id => su orden, distinta]
+     * @param  Collection<int, PedidoSala>  $pedidos  por id
+     * @param  list<int>  $comparados
+     * @param  array<array-key, string>  $nombres
+     * @return array<int, true> [orden_id => true]
+     */
+    private function igualesAOtroDeLaSala(Collection $ordenes, Collection $pedidos, array $comparados, array $nombres): array
+    {
+        $porSala = $ordenes->groupBy(fn (OrdenCompraRecibida $o, int $pedidoId) => $pedidos[$pedidoId]->cliente_sucursal_id);
+        $otros = $porSala->isEmpty() ? [] : FacturarPedido::abiertosSinCcf()
+            ->whereIn('cliente_sucursal_id', $porSala->keys())->whereKeyNot($comparados)
+            ->with(['lineas.producto', 'envios.lineas', 'envios.dte'])->get();
+
+        $iguales = [];
+        foreach ($otros as $otro) {
+            $anotada = OrdenCompra::normalizar($otro->numero_orden_compra);
+            foreach ($porSala[$otro->cliente_sucursal_id] as $orden) {
+                if (in_array($anotada, ['', $orden->numero], true)
+                    && $this->comparar($otro, FacturarPedido::estado($otro)['por_facturar'], $orden, $nombres)->estado === ComparacionOrdenCompra::IGUAL) {
+                    $iguales[$orden->id] = true;
+                }
+            }
+        }
+
+        return $iguales;
     }
 
     /**
@@ -306,12 +362,12 @@ class OrdenDelPedido
             ->get(['id'])->each(fn (OrdenCompraRecibida $o) => Cache::forget($o->marcaRelectura()));
     }
 
-    /** @param  array<string, mixed>  $delPedido  lo que va solo en la bitácora del pedido */
-    private function auditar(string $que, PedidoSala $pedido, OrdenCompraRecibida $orden, User $usuario, array $delPedido): void
+    /** @param  array<string, mixed>  $mas  va en la bitácora de los dos */
+    private function auditar(string $que, PedidoSala $pedido, OrdenCompraRecibida $orden, User $usuario, array $mas = []): void
     {
         activity('pedido_sala')->performedOn($pedido)->causedBy($usuario)
-            ->withProperties(['orden_id' => $orden->id, 'numero' => $orden->numero] + $delPedido)->log($que);
+            ->withProperties(['orden_id' => $orden->id, 'numero' => $orden->numero] + $mas)->log($que);
         activity('orden_compra')->performedOn($orden)->causedBy($usuario)
-            ->withProperties(['pedido_sala_id' => $pedido->id, 'numero' => $orden->numero])->log($que);
+            ->withProperties(['pedido_sala_id' => $pedido->id, 'numero' => $orden->numero] + $mas)->log($que);
     }
 }

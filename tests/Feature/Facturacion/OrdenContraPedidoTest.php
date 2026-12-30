@@ -18,6 +18,7 @@ use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\Ppq\GmailClient;
 use App\Services\Rutas\FacturarPedido;
+use App\Services\Rutas\OrdenDelPedido;
 use App\Support\Dte\ComparacionOrdenCompra;
 use App\Support\Dte\ReglaOrdenCompra;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -515,5 +516,67 @@ class OrdenContraPedidoTest extends TestCase
         $this->volverAUsar($pedido, $orden)->assertSessionHasErrors('orden');
         $this->esperar($pedido, $orden)->assertSessionHasNoErrors()->assertSessionHas('status', 'Esa orden ya estaba descartada.');
         $this->assertSame([null, OrdenCompraRecibida::DESCARTADA], [$orden->refresh()->numero, $orden->estado]);
+    }
+
+    /**
+     * La orden es la de otro pedido de la sala (es igual): desde el que no es, tampoco se ofrece
+     * descartarla en su ficha, mirando la lista por día ni con el otro todavía por mandar.
+     */
+    #[TestWith(['ficha'])]
+    #[TestWith(['lista del día'])]
+    #[TestWith(['el otro por mandar'])]
+    public function test_la_orden_igual_a_otro_pedido_de_la_sala_no_se_ofrece_descartar_desde_ningun_lado(string $donde): void
+    {
+        $sala = $this->sala('0101');
+        $this->travelTo('2026-12-29 09:00:00');
+        $suyo = $this->pedido($sala, [[$this->cocada, 15]], $donde === 'el otro por mandar' ? [] : null);
+        $this->travelTo('2026-12-30 09:00:00');
+        $otro = $this->pedido($sala, [[$this->mani, 4]]);
+        $orden = $this->orden($sala, '26120101000001', [[$this->cocada, 15]]);
+
+        $pagina = $this->get(match ($donde) {
+            'ficha' => route('rutas.pedidos.show', $otro),
+            'lista del día' => route('facturacion.llego-de-fabrica', ['fecha' => '2026-12-30']),
+            default => route('facturacion.llego-de-fabrica'),
+        })->assertOk()->assertSee('Maní de prueba: orden 0, pedido 4.');
+
+        $pagina->assertDontSee(route('facturacion.pedidos.orden.esperar', [$otro, $orden]), false);
+    }
+
+    /** Ya descartada, el vendedor la anota en un pedido que se sacó después y se le quita: también se puede deshacer. */
+    public function test_quitarla_de_un_pedido_posterior_al_descarte_tambien_se_deshace(): void
+    {
+        $sala = $this->sala('0101');
+        $orden = $this->orden($sala, '26120101000001', [[$this->cocada, 3]]);
+        $this->esperar($this->pedido($sala, [[$this->cocada, 15]]), $orden)->assertSessionHasNoErrors();
+
+        $this->travel(1)->days();
+        $despues = $this->pedido($sala, [[$this->mani, 4]], oc: '26120101000001');
+        $this->travel(5)->minutes();
+        $this->esperar($despues, $orden)->assertSessionHasNoErrors();
+        $this->assertNull($despues->refresh()->numero_orden_compra);
+
+        $this->lista()->assertSee(route('facturacion.pedidos.orden.usar', [$despues, $orden]), false);
+        $this->volverAUsar($despues, $orden)->assertSessionHasNoErrors();
+        $this->assertSame('26120101000001', $despues->refresh()->numero_orden_compra);
+    }
+
+    /** «Volver a usarla» sale en los dos pedidos de la sala: se toque donde se toque, el número vuelve al que lo tenía. */
+    public function test_deshacer_desde_otro_pedido_de_la_sala_devuelve_el_numero_al_que_lo_tenia(): void
+    {
+        $sala = $this->sala('0101');
+        $suyo = $this->pedido($sala, [[$this->cocada, 15]], oc: '26120101000001');
+        $otro = $this->pedido($sala, [[$this->mani, 4]]);
+        $orden = $this->orden($sala, '26120101000001', [[$this->cocada, 3]]);
+        $this->esperar($suyo, $orden)->assertSessionHasNoErrors();
+        $this->lista()->assertSee(route('facturacion.pedidos.orden.usar', [$otro, $orden]), false);
+
+        $this->volverAUsar($otro, $orden)->assertSessionHasNoErrors();
+
+        $this->assertSame(OrdenCompraRecibida::LEIDA, $orden->refresh()->estado);
+        $this->assertSame('26120101000001', $suyo->refresh()->numero_orden_compra);
+        $this->assertNull($otro->refresh()->numero_orden_compra);
+        // Queda en la bitácora de los dos pedidos.
+        $this->assertSame([$suyo->id, $otro->id], Activity::where('log_name', 'pedido_sala')->where('description', OrdenDelPedido::VOLVIO_A_USAR)->orderBy('subject_id')->pluck('subject_id')->all());
     }
 }
