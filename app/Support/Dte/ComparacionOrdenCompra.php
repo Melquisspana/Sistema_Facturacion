@@ -94,6 +94,12 @@ final class ComparacionOrdenCompra
         return new self($diferencias === [] ? self::IGUAL : self::DISTINTA, $diferencias, $totalOrden, $totalNuestro);
     }
 
+    /** «cambia 1 producto», «cambian 11 productos»: la lista se desliza y no se ve entera. */
+    public function cuantosCambian(): string
+    {
+        return count($this->diferencias) === 1 ? 'cambia 1 producto' : 'cambian '.count($this->diferencias).' productos';
+    }
+
     /**
      * Un renglón por producto que cambia: «Cocada: orden 3, CCF 0.». `$nuestro` nombra lo
      * que se compara («CCF», «pedido»).

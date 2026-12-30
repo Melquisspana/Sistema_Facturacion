@@ -172,6 +172,7 @@ class ComparacionOrdenCompraTest extends TestCase
         $this->assertSame(ComparacionOrdenCompra::DISTINTA, $distinta->estado);
         // Sin el monto nuestro no se dice ninguno: uno solo no se puede comparar.
         $this->assertSame(['La orden de compra no es igual a este CCF.', 'Cocada: orden 12, CCF 10.'], $distinta->avisos());
+        $this->assertSame('cambia 1 producto', $distinta->cuantosCambian());
     }
 
     public function test_sin_el_total_guardado_suma_los_renglones_de_la_orden(): void

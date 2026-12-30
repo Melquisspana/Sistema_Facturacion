@@ -11,7 +11,7 @@
 @endphp
 @if ($distinta)
     <div class="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-        <p class="font-semibold">⚠ La orden no es igual al pedido</p>
+        <p class="font-semibold">⚠ La orden no es igual al pedido: {{ $oc['comparacion']->cuantosCambian() }}</p>
         <ul class="mt-1 max-h-64 list-disc space-y-0.5 overflow-y-auto pl-5">
             @foreach ($oc['comparacion']->renglones('pedido') as $renglon)
                 <li>{{ $renglon }}</li>

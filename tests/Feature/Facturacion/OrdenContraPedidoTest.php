@@ -22,6 +22,7 @@ use App\Services\Rutas\OrdenDelPedido;
 use App\Support\Dte\ComparacionOrdenCompra;
 use App\Support\Dte\ReglaOrdenCompra;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -167,7 +168,7 @@ class OrdenContraPedidoTest extends TestCase
 
         $this->assertSame(['distinta' => [$pedido->id], 'para_facturar' => [$igual->id]], $this->grupos($lista));
         $lista->assertSeeInOrder([
-            'Orden distinta al pedido', 'Sala de prueba 0102', 'Orden distinta', '26120102000002',
+            'Orden distinta al pedido', 'Sala de prueba 0102', 'Orden distinta', '26120102000002', 'La orden no es igual al pedido: cambian 3 productos',
             'Cocada de prueba: orden 3, pedido 15.', 'Maní de prueba: orden 0, pedido 4.', 'Turrón de prueba: orden 2, pedido 0.',
             // 3 × 1.25 + 2 × 1.10 y 15 × 1.25 + 4 × 2.00.
             '$5.95', '$26.75', 'Facturar así', 'Esperar orden nueva',
@@ -203,7 +204,7 @@ class OrdenContraPedidoTest extends TestCase
         $pedido = $this->pedido($sala, [[$this->cocada, 15]]);
         $this->orden($sala, '26120101000001', null);
 
-        $lista = $this->lista()->assertSee('Revisá la orden: no se pudieron leer sus productos.')
+        $lista = $this->lista()->assertSee('No se pudieron leer los productos de la orden: al facturar, abrila con «Ver CCF y orden».')
             ->assertSee('OC lista')->assertDontSee('Igual al pedido')->assertDontSee('Facturar así');
 
         $this->assertSame(['para_facturar' => [$pedido->id]], $this->grupos($lista));
@@ -541,6 +542,43 @@ class OrdenContraPedidoTest extends TestCase
         })->assertOk()->assertSee('Maní de prueba: orden 0, pedido 4.');
 
         $pagina->assertDontSee(route('facturacion.pedidos.orden.esperar', [$otro, $orden]), false);
+    }
+
+    /** Todas las «sin leer» de la sala, aunque alguna ya no tenga su marca de «ya intentada» (Cache::forget da false). */
+    public function test_al_descartar_se_vuelven_a_intentar_todas_las_sin_leer_de_la_sala(): void
+    {
+        $sala = $this->sala('0101');
+        $pedido = $this->pedido($sala, [[$this->cocada, 15]]);
+        $orden = $this->orden($sala, '26120101000001', [[$this->cocada, 3]]);
+        foreach (['26120101000002', '26120101000003'] as $numero) {
+            $sinLeer = $this->orden($sala, $numero, null);
+            $sinLeer->update(['numero' => null, 'estado' => OrdenCompraRecibida::SIN_LEER]);
+        }
+        Cache::forever($sinLeer->marcaRelectura(), 'ya intentada');
+
+        $this->esperar($pedido, $orden)->assertSessionHasNoErrors();
+
+        $this->assertNull(Cache::get($sinLeer->marcaRelectura()));
+    }
+
+    /** Dos personas con la lista abierta: una descarta la orden y la otra toca «Facturar» en la suya, sin recargar. */
+    public function test_facturar_de_una_lista_vieja_no_usa_la_orden_que_otro_descarto(): void
+    {
+        $sala = $this->sala('0101');
+        $pedido = $this->pedido($sala, [[$this->cocada, 15]]);
+        $orden = $this->orden($sala, '26120101000001', [[$this->cocada, 15]]);
+        $this->assertTrue($this->lista()->viewData('oc')[$pedido->id]['directo']);
+        $this->esperar($pedido, $orden)->assertSessionHasNoErrors();
+
+        $this->post(route('facturacion.pedidos.facturar', $pedido), ['numero_orden_compra' => $orden->numero, 'directo' => '1'])
+            ->assertRedirect(route('facturacion.create-ccf', ['pedido' => $pedido->id]))->assertSessionHasErrors(['numero_orden_compra' => FacturarPedido::OC_DESCARTADA]);
+        $this->assertSame(0, Dte::count());
+
+        // Si le vuelven a anotar ese número, la fila va al formulario: ahí se escribe a mano y sí pasa.
+        $pedido->update(['numero_orden_compra' => $orden->numero]);
+        $this->assertFalse($this->lista()->viewData('oc')[$pedido->id]['directo']);
+        $this->post(route('facturacion.pedidos.facturar', $pedido), ['numero_orden_compra' => $orden->numero])->assertSessionHasNoErrors();
+        $this->assertSame($orden->numero, Dte::sole()->numero_orden_compra);
     }
 
     /** Ya descartada, el vendedor la anota en un pedido que se sacó después y se le quita: también se puede deshacer. */

@@ -47,6 +47,7 @@ class OrdenDelPedido
      * Le agrega a la OC de cada pedido ({@see FacturarPedido::oc()}) lo de la orden del correo,
      * solo si hay algo por facturar y no hay borrador abierto:
      *  - `orden` y `comparacion`: la orden que llegó con la única OC propuesta, y qué cambia;
+     *  - `otra_posterior`: después llegó otra con el mismo número y sigue «sin leer»;
      *  - `descartar`: ¿se ofrece «Esperar orden nueva»? De su sala, sin CCF y que no sea igual a
      *    otro pedido de la sala, aunque no venga en `$pedidos` (entonces la orden es de ese);
      *  - `descartadas`: las de su sala que se descartaron después de sacar el pedido y se pueden
@@ -67,6 +68,7 @@ class OrdenDelPedido
             ->mapWithKeys(fn (PedidoSala $p) => [$p->id => OrdenCompra::normalizar($oc[$p->id]['propuestas'][0])])->all();
         $ordenes = OrdenCompraRecibida::porNumero($numeros);
         $nombres = OrdenCompraRecibida::nombresDeProductos($ordenes);
+        $conOtra = OrdenCompraRecibida::conOtraPosterior($ordenes);
         $conCcf = OrdenCompraRecibida::ccfPorNumero($numeros);
         $descartadas = $this->descartadasPorSala($porDecidir);
 
@@ -92,6 +94,7 @@ class OrdenDelPedido
             $orden = $comparacion === null ? null : $ordenes[$numeros[$pedido->id]];
             $distinta = $comparacion?->estado === ComparacionOrdenCompra::DISTINTA;
             $oc[$pedido->id]['orden'] = $orden;
+            $oc[$pedido->id]['otra_posterior'] = $orden !== null && in_array($orden->id, $conOtra, true);
             $oc[$pedido->id]['comparacion'] = $distinta ? $this->conMontos($pedido, $orden, $nombres) : $comparacion;
             $oc[$pedido->id]['descartar'] = $orden !== null && ! isset($conCcf[$orden->numero])
                 && ! ($distinta && isset($iguales[$orden->id])) && $this->esDeSuSala($orden, $pedido);
@@ -100,6 +103,10 @@ class OrdenDelPedido
                 : [];
             if ($oc[$pedido->id]['descartadas'] !== [] && $oc[$pedido->id]['propuestas'] === []) {
                 $oc[$pedido->id]['lista'] = $oc[$pedido->id]['directo'] = false;
+            }
+            // Descartada, y le volvieron a anotar ese número: se decide en el formulario ({@see FacturarPedido::OC_DESCARTADA}).
+            if ($orden?->estado === OrdenCompraRecibida::DESCARTADA) {
+                $oc[$pedido->id]['directo'] = false;
             }
         }
 
@@ -356,10 +363,14 @@ class OrdenDelPedido
      */
     private function releerLasDeSuSala(PedidoSala $pedido, OrdenCompraRecibida $orden): void
     {
-        OrdenCompraRecibida::query()->where('estado', OrdenCompraRecibida::SIN_LEER)
+        $sinLeer = OrdenCompraRecibida::query()->where('estado', OrdenCompraRecibida::SIN_LEER)
             ->where(fn ($q) => $q->where('cliente_sucursal_id', $pedido->cliente_sucursal_id)
                 ->orWhere('sala_codigo', $orden->sala_codigo)->orWhereNull('sala_codigo'))
-            ->get(['id'])->each(fn (OrdenCompraRecibida $o) => Cache::forget($o->marcaRelectura()));
+            ->get(['id']);
+        // Sin each(): se corta con el false que devuelve forget() cuando no hay marca.
+        foreach ($sinLeer as $o) {
+            Cache::forget($o->marcaRelectura());
+        }
     }
 
     /** @param  array<string, mixed>  $mas  va en la bitácora de los dos */

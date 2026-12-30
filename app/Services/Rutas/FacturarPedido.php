@@ -71,6 +71,9 @@ class FacturarPedido
      */
     public const OC_DE_OTRO_PEDIDO = 'La sala tiene otro pedido sin OC: revisá de cuál es esta OC.';
 
+    /** «Facturar» de una lista vieja, con una orden que mientras tanto se descartó. */
+    public const OC_DESCARTADA = 'Esa orden se descartó y se espera una nueva. Si igual va con esa, tocá «Crear borrador».';
+
     /** Bitácora de {@see pasarAlCcfQueCorrige()}. */
     public const PASO_AL_QUE_CORRIGE = 'el CCF que corrige se quedó con lo que llegó del pedido';
 
@@ -123,13 +126,14 @@ class FacturarPedido
      * pedido: lo que mande el formulario se ignora.
      *
      * @param  array<string, mixed>  $datosCabecera  ya validados por FacturarPedidoRequest
+     * @param  bool  $directo  el número lo mandó el botón de la fila, no una persona: una orden descartada no pasa
      *
      * @throws ValidationException
      * @throws OrdenCompraRequeridaException
      */
-    public function crear(PedidoSala $pedido, array $datosCabecera, User $usuario): Dte
+    public function crear(PedidoSala $pedido, array $datosCabecera, User $usuario, bool $directo = false): Dte
     {
-        return DB::transaction(function () use ($pedido, $datosCabecera, $usuario) {
+        return DB::transaction(function () use ($pedido, $datosCabecera, $usuario, $directo) {
             // Candados en el MISMO orden que PedidosFabrica::anularEnvio: pedido → líneas →
             // envíos. El primer statement es el del pedido (ver la nota de PedidosFabrica).
             $pedido = PedidoSala::whereKey($pedido->id)->lockForUpdate()->firstOrFail();
@@ -156,6 +160,10 @@ class FacturarPedido
             }
             if ($this->borradorAbierto($pedido) !== null) {
                 throw ValidationException::withMessages(['pedido' => self::BORRADOR_ABIERTO]);
+            }
+            $numero = OrdenCompra::normalizar($datosCabecera['numero_orden_compra'] ?? null);
+            if ($directo && (OrdenCompraRecibida::porNumero([$numero])[$numero] ?? null)?->estado === OrdenCompraRecibida::DESCARTADA) {
+                throw ValidationException::withMessages(['numero_orden_compra' => self::OC_DESCARTADA]);
             }
 
             $envios->load('lineas.linea.producto');

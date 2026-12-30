@@ -13,7 +13,8 @@
 
      La orden del correo contra el pedido (30/12/2026): igual, lo dice junto al número; distinta,
      la caja de _orden dice qué cambia sin abrir la fila, con «Facturar así» y «Esperar orden
-     nueva» en lugar de «Facturar».
+     nueva» en lugar de «Facturar». Si después llegó otra con el mismo número, lo dice y suma
+     «Esperar orden nueva» a «Facturar».
 
      «Volvió a la fábrica» (27/11/2026, secundario, con confirmación y motivo): lo que salió no
      se entregó. Solo quien factura y solo si nada del pedido está en un CCF
@@ -21,8 +22,8 @@
 
      Variables: $pedido (sala, ruta, sacadoPor, lineas.producto, lineas.envioLineasVigentes,
      envios vigentes con sus lineas y su dte); $oc (FacturarPedido::oc: propuestas, titulo,
-     aviso, lista, y directo; OrdenDelPedido::revisar: orden, comparacion, descartar y
-     descartadas); $fecha (?Y-m-d); $facturacion (FacturarPedido::estado: por_facturar,
+     aviso, lista, y directo; OrdenDelPedido::revisar: orden, comparacion, otra_posterior,
+     descartar y descartadas); $fecha (?Y-m-d); $facturacion (FacturarPedido::estado: por_facturar,
      borrador, facturados); $mismaTienda (int, cuántos pedidos más hay de la misma tienda nueva:
      PedidosSala::cuantosMasDeLaTienda). --}}
 @php
@@ -128,6 +129,9 @@
                 @elseif ($porFacturar->isNotEmpty() && ! $facturacion['borrador'] && ! $distinta)
                     @can('create', App\Models\Dte::class)
                         @include('facturacion.por-facturar._facturar', ['desde' => null])
+                        @if ($oc['otra_posterior'])
+                            @include('facturacion.por-facturar._esperar-orden')
+                        @endif
                     @endcan
                 @endif
             </div>
