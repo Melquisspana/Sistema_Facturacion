@@ -188,7 +188,7 @@ class LlegoDePedidosDiaRealTest extends TestCase
 
         $this->travelTo('2026-11-23 15:30');
         $lista = $this->lista();
-        $this->assertSame(['para_facturar' => [$a->id, $e->id, $v->id], 'esperando_oc' => [$b->id], 'esperando_resto' => [], 'facturados' => []], $this->grupos($lista));
+        $this->assertSame(['distinta' => [], 'para_facturar' => [$a->id, $e->id, $v->id], 'esperando_oc' => [$b->id], 'esperando_resto' => [], 'facturados' => []], $this->grupos($lista));
         $html = $lista->getContent();
         $this->assertStringNotContainsString('Súper Ficticio C', $html);
         $this->assertSame('26119101000001', $this->facturar($html, $a));
@@ -198,7 +198,7 @@ class LlegoDePedidosDiaRealTest extends TestCase
         $this->assertNull($this->facturar($html, $cc));
         // Pastillas por zona, solo para mirar.
         $lista->assertSeeInOrder(['Todas 4', 'Zona Cerca Inventada 2', 'Zona Lejos Inventada 2']);
-        $this->assertSame(['para_facturar' => [$a->id, $e->id], 'esperando_oc' => [], 'esperando_resto' => [], 'facturados' => []],
+        $this->assertSame(['distinta' => [], 'para_facturar' => [$a->id, $e->id], 'esperando_oc' => [], 'esperando_resto' => [], 'facturados' => []],
             $this->grupos($this->lista(['ruta' => (string) $this->cerca->id])));
 
         // La caja que solo tiene su orden tampoco se puede facturar a mano.
@@ -215,7 +215,7 @@ class LlegoDePedidosDiaRealTest extends TestCase
         $this->assertSame(EstadoDte::Borrador, $dteA->estado);
         $this->emitir($dteA);
 
-        $this->assertSame(['para_facturar' => [$e->id, $v->id], 'esperando_oc' => [$b->id], 'esperando_resto' => [], 'facturados' => [$a->id]], $this->grupos($this->lista()));
+        $this->assertSame(['distinta' => [], 'para_facturar' => [$e->id, $v->id], 'esperando_oc' => [$b->id], 'esperando_resto' => [], 'facturados' => [$a->id]], $this->grupos($this->lista()));
         $this->lista()->assertSee('Ya facturados hoy');
         // Con el CCF emitido, otro «Facturar» de A no hace nada.
         $this->actingAs($this->oficina)->post(route('facturacion.pedidos.facturar', $a), $datos)->assertSessionHasErrors();

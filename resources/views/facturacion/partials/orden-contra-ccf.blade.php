@@ -57,7 +57,7 @@
         @endif
 
         <p class="mt-2">Si la orden viene mal, no generes: eliminá este borrador en la lista de Facturación y, si salió de un pedido,
-            tocá «Esperar orden nueva» en «Llegó de pedidos».</p>
+            tocá «Esperar orden nueva» en la ficha de ese pedido.</p>
         <div class="mt-2 flex flex-wrap items-center gap-2">
             @can('update', $dte)
                 <form method="POST" action="{{ route('facturacion.generar', $dte) }}" onsubmit="return confirm(@js($confirmar));">

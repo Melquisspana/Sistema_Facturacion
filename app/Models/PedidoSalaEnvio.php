@@ -60,6 +60,7 @@ class PedidoSalaEnvio extends Model
         return $this->belongsTo(PedidoSala::class, 'pedido_sala_id');
     }
 
+    /** @return HasMany<PedidoSalaEnvioLinea, $this> */
     public function lineas(): HasMany
     {
         return $this->hasMany(PedidoSalaEnvioLinea::class, 'pedido_sala_envio_id');

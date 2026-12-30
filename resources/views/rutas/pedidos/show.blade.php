@@ -4,12 +4,13 @@
 
      Variables: $pedido (con envios.dte), $regresa [producto_id => llego, facturado,
      regresa] (FacturarPedido::regresa): la columna «Regresa» sale solo si ya se facturó algo;
-     $oc (FacturarPedido::oc más `directo`; null para quien no factura) y $volvio (la auditoría
-     de «Volvió a la fábrica», PedidosFabrica::volvieron; null si no volvió): cuándo, por qué y
-     quién, y sus envíos se ven como «salió y volvió», no como deshechos.
+     $oc (FacturarPedido::oc más `directo` y OrdenDelPedido::revisar; null para quien no factura)
+     y $volvio (la auditoría de «Volvió a la fábrica», PedidosFabrica::volvieron; null si no
+     volvió): cuándo, por qué y quién, y sus envíos se ven como «salió y volvió», no como deshechos.
      «Facturar» (solo quien factura) lleva lo que sigue sin facturar: con una sola OC clara,
      directo al borrador; si no, al formulario del CCF (facturacion.por-facturar._facturar, la
-     misma regla que «Llegó de pedidos», 24/11/2026). Con un borrador abierto no sale y se dice
+     misma regla que «Llegó de pedidos», 24/11/2026). Si la orden del correo no es igual al pedido
+     (30/12/2026), en su lugar va la caja facturacion.por-facturar._orden. Con un borrador abierto no sale y se dice
      por qué: lo nuevo va en ese mismo CCF. Lleva `desde=pedido` para que «Cancelar» vuelva a
      esta ficha. «Corregir» y «Anular» (13/11/2026)
      y «No mandar lo que falta» (30/11/2026) solo para quien puede (`corregirEnOficina`) y cuando
@@ -33,6 +34,8 @@
         $facturacion = \App\Services\Rutas\FacturarPedido::estado($pedido);
         $puedeFacturar = $pedido->estaVigente() && $facturacion['por_facturar']->isNotEmpty() && ! $facturacion['borrador'];
         $llegoDespues = $pedido->estaVigente() && $facturacion['por_facturar']->isNotEmpty() && $facturacion['borrador'] !== null;
+        $distinta = ($oc['comparacion'] ?? null)?->estado === \App\Support\Dte\ComparacionOrdenCompra::DISTINTA;
+        $formulario = route('facturacion.create-ccf', ['pedido' => $pedido->id, 'desde' => 'pedido']);
         // La oficina corrige o anula (13/11/2026): no si ya se facturó; anular, solo sin envíos vigentes.
         $noSeCorrige = \App\Services\Rutas\ReglasPedidoSala::porQueNoCorrigeLaOficina($pedido);
         $noSeAnula = \App\Services\Rutas\ReglasPedidoSala::porQueNoAnulaLaOficina($pedido);
@@ -60,13 +63,9 @@
                                 <a href="{{ route('facturacion.pedidos.tienda', $pedido) }}"
                                    class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">Dar de alta la tienda</a>
                             @endcan
-                        @elseif ($puedeFacturar)
+                        @elseif ($puedeFacturar && ! $distinta)
                             @can('create', App\Models\Dte::class)
-                                @include('facturacion.por-facturar._facturar', [
-                                    'oc' => $oc,
-                                    'formulario' => route('facturacion.create-ccf', ['pedido' => $pedido->id, 'desde' => 'pedido']),
-                                    'desde' => 'pedido',
-                                ])
+                                @include('facturacion.por-facturar._facturar', ['desde' => 'pedido'])
                             @endcan
                         @endif
                         @can('corregirEnOficina', $pedido)
@@ -97,6 +96,9 @@
                         </p>
                     @endif
                 @endcan
+                @if ($oc !== null)
+                    @include('facturacion.por-facturar._orden', ['desde' => 'pedido'])
+                @endif
                 @if ($llegoDespues)
                     <p class="mt-3 text-sm text-amber-800">{{ \App\Services\Rutas\FacturarPedido::LLEGO_DESPUES_DEL_BORRADOR }}</p>
                 @endif
@@ -127,10 +129,20 @@
             {{-- La OC: casi nunca se sabe en la sala, llega después por EDI. --}}
             <section class="{{ $caja }}" aria-labelledby="oc-titulo">
                 <h2 id="oc-titulo" class="text-base font-semibold text-gray-800">Orden de compra</h2>
-                <p class="mt-1 font-mono text-sm text-gray-800">{{ $pedido->numero_orden_compra ?? 'Todavía sin OC' }}</p>
+                @if ($pedido->numero_orden_compra !== null || ($oc['orden'] ?? null) === null)
+                    <p class="mt-1 font-mono text-sm text-gray-800">{{ $pedido->numero_orden_compra ?? 'Todavía sin OC' }}</p>
+                @endif
                 @foreach ($avisos as $aviso)
                     <p class="mt-1 text-sm text-amber-800">{{ $aviso }}</p>
                 @endforeach
+                @if (($oc['orden'] ?? null) !== null)
+                    {{-- La del correo con que se factura, que no siempre está anotada en el pedido. Igual en
+                         cantidades puede traer mal un precio: acá también se puede esperar otra. --}}
+                    <p class="mt-1 text-sm text-gray-600">Llegó por correo: <span class="font-mono text-gray-800">{{ $oc['orden']->numero }}</span> @include('facturacion.por-facturar._contra-pedido')</p>
+                    @unless ($distinta)
+                        <div class="mt-2 flex">@include('facturacion.por-facturar._esperar-orden')</div>
+                    @endunless
+                @endif
                 @can('cambiarOrdenCompra', $pedido)
                     <form method="POST" action="{{ route('rutas.pedidos.orden-compra', $pedido) }}" class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
                         @csrf @method('PATCH')

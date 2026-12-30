@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\EstadoDte;
 use App\Enums\TipoDte;
 use App\Services\Ppq\SalaSucursalResolver;
+use App\Services\Rutas\OrdenDelPedido;
 use App\Support\OrdenCompra;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -14,7 +15,8 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Orden de compra de Calleja que llegó por correo (etiqueta «Ordenes» de Gmail), con
- * su PDF guardado en el disco privado. La escribe solo `ordenes:sincronizar`.
+ * su PDF guardado en el disco privado. La escribe `ordenes:sincronizar`; que esté
+ * descartada (la sala la mandó mal y se espera otra), {@see OrdenDelPedido}.
  *
  * «Facturada» no se guarda: se calcula contra los CCF vigentes cuyo
  * `numero_orden_compra`, sin espacios, guiones ni puntos, es igual a `numero`. Así un
@@ -34,6 +36,9 @@ class OrdenCompraRecibida extends Model
     public const LEIDA = 'leida';
 
     public const SIN_LEER = 'sin_leer';
+
+    /** «Esperar orden nueva»: no se ofrece más. Si su número se escribe en un CCF, se compara e imprime igual. */
+    public const DESCARTADA = 'descartada';
 
     /** Carpeta del disco privado donde se guardan los PDF (`{carpeta}/{sha256}.pdf`). */
     public const CARPETA_PDF = 'ppq/ordenes-compra';
@@ -103,8 +108,18 @@ class OrdenCompraRecibida extends Model
             ->whereNotNull('dtes.numero_orden_compra');
     }
 
-    /** Órdenes leídas que todavía no tienen ningún CCF vigente con su número. */
+    /**
+     * Órdenes por facturar: con número, sin ningún CCF vigente que lo lleve y sin descartar.
+     *
+     * @param  Builder<self>  $q
+     */
     public function scopeSinFacturar(Builder $q): Builder
+    {
+        return $q->sinCcf()->where('estado', '!=', self::DESCARTADA);
+    }
+
+    /** Con número y sin ningún CCF vigente que lo lleve, descartadas o no. */
+    public function scopeSinCcf(Builder $q): Builder
     {
         return $q->whereNotNull('numero')->whereNotExists(fn (QueryBuilder $s) => self::ccfVigentes($s->selectRaw('1'))
             ->whereRaw(self::ocDelDte().' = ordenes_compra_recibidas.numero'));
@@ -112,7 +127,7 @@ class OrdenCompraRecibida extends Model
 
     /**
      * CCF vigente (el más reciente) de cada número de orden. Los borrados no salen (SoftDeletes).
-     * Misma regla que {@see scopeSinFacturar()}.
+     * Misma regla que {@see scopeSinCcf()}.
      *
      * @param  array<int, string>  $numeros
      * @return array<string, Dte>
@@ -143,6 +158,28 @@ class OrdenCompraRecibida extends Model
         }
 
         return self::query()->where('numero', $numero)->first();
+    }
+
+    /**
+     * Las órdenes que llegaron con esos números, también las descartadas. Una sola consulta.
+     *
+     * @param  array<array-key, string>  $numeros  ya normalizados
+     * @return array<array-key, self> [número => orden]
+     */
+    public static function porNumero(array $numeros): array
+    {
+        $numeros = array_values(array_unique(array_filter($numeros)));
+
+        return $numeros === [] || ! self::instalada() ? [] : self::query()->whereIn('numero', $numeros)->get()->keyBy('numero')->all();
+    }
+
+    /**
+     * Clave de caché con la versión del lector con que ya se intentó releer esta orden «sin
+     * leer» (`ordenes:sincronizar`). Olvidarla la hace leer otra vez en la próxima corrida.
+     */
+    public function marcaRelectura(): string
+    {
+        return 'ordenes:relectura:'.$this->id;
     }
 
     /**

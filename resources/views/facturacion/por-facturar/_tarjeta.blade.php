@@ -11,13 +11,18 @@
      sin la que pide la sala). Con un borrador abierto no sale: lo que llegó después va en ese
      mismo CCF (FacturarPedido::BORRADOR_ABIERTO).
 
+     La orden del correo contra el pedido (30/12/2026): igual, lo dice junto al número; distinta,
+     la caja de _orden dice qué cambia sin abrir la fila, con «Facturar así» y «Esperar orden
+     nueva» en lugar de «Facturar».
+
      «Volvió a la fábrica» (27/11/2026, secundario, con confirmación y motivo): lo que salió no
      se entregó. Solo quien factura y solo si nada del pedido está en un CCF
      (PedidosFabrica::porQueNoVuelve); el pedido se cierra y sale de esta lista.
 
      Variables: $pedido (sala, ruta, sacadoPor, lineas.producto, lineas.envioLineasVigentes,
      envios vigentes con sus lineas y su dte); $oc (FacturarPedido::oc: propuestas, titulo,
-     aviso, lista, y directo); $fecha (?Y-m-d); $facturacion (FacturarPedido::estado: por_facturar,
+     aviso, lista, y directo; OrdenDelPedido::revisar: orden, comparacion, descartar y
+     descartadas); $fecha (?Y-m-d); $facturacion (FacturarPedido::estado: por_facturar,
      borrador, facturados); $mismaTienda (int, cuántos pedidos más hay de la misma tienda nueva:
      PedidosSala::cuantosMasDeLaTienda). --}}
 @php
@@ -40,6 +45,9 @@
     $idProductos = 'productos-'.$pedido->id;
     // El secundario de la guía, escrito acá: x-secondary-button todavía tiene el aspecto viejo.
     $secundario = 'inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50';
+    $distinta = $oc['comparacion']?->estado === \App\Support\Dte\ComparacionOrdenCompra::DISTINTA;
+    // Con el día de la lista: «Cancelar» del formulario vuelve a lo que se miraba.
+    $formulario = route('facturacion.create-ccf', array_filter(['pedido' => $pedido->id, 'fecha' => $fecha]));
     $puedeVolver = \App\Services\Rutas\PedidosFabrica::porQueNoVuelve($pedido) === null && auth()->user()->can('volverALaFabrica', $pedido);
 @endphp
 <li x-data="{ abierto: false }" class="rounded-lg border border-gray-200 bg-white">
@@ -55,6 +63,8 @@
                         {{-- «OC lista», no «Lista»: que no se lea como «el pedido está listo». --}}
                         @if ($oc['aviso'])
                             <x-planta.badge color="amber">Revisar OC</x-planta.badge>
+                        @elseif ($distinta)
+                            <x-planta.badge color="amber">Orden distinta</x-planta.badge>
                         @elseif ($oc['lista'])
                             <x-planta.badge color="green">OC lista</x-planta.badge>
                         @else
@@ -71,9 +81,10 @@
             <p class="mt-1 text-sm text-gray-600">
                 {{ $oc['titulo'] }}:
                 @if ($oc['propuestas'] === [])
-                    <span class="{{ $oc['lista'] ? 'text-gray-600' : 'text-amber-800' }}">{{ $oc['lista'] ? 'La sala no pide OC.' : 'La sala pide OC y todavía no llegó.' }}</span>
+                    <span class="{{ $oc['lista'] ? 'text-gray-600' : 'text-amber-800' }}">{{ $oc['lista'] ? 'La sala no pide OC.' : ($oc['descartadas'] !== [] ? 'Se espera la orden nueva.' : 'La sala pide OC y todavía no llegó.') }}</span>
                 @else
                     <span class="font-mono text-gray-800">{{ implode(', ', $oc['propuestas']) }}</span>
+                    @include('facturacion.por-facturar._contra-pedido')
                     @if ($oc['aviso'])
                         <span class="text-amber-800">{{ $oc['aviso'] }}</span>
                     @endif
@@ -114,18 +125,18 @@
                         <a href="{{ route('facturacion.pedidos.tienda', $pedido) }}"
                            class="inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">Dar de alta la tienda</a>
                     @endcan
-                @elseif ($porFacturar->isNotEmpty() && ! $facturacion['borrador'])
+                @elseif ($porFacturar->isNotEmpty() && ! $facturacion['borrador'] && ! $distinta)
                     @can('create', App\Models\Dte::class)
-                        {{-- Con el día de la lista: «Cancelar» del formulario vuelve a lo que se miraba. --}}
-                        @include('facturacion.por-facturar._facturar', [
-                            'formulario' => route('facturacion.create-ccf', array_filter(['pedido' => $pedido->id, 'fecha' => $fecha])),
-                            'desde' => null,
-                        ])
+                        @include('facturacion.por-facturar._facturar', ['desde' => null])
                     @endcan
                 @endif
             </div>
         @endcan
     </div>
+
+    @if ($distinta || $oc['descartadas'] !== [])
+        <div class="-mt-2 px-4 pb-4">@include('facturacion.por-facturar._orden', ['desde' => null])</div>
+    @endif
 
     @if ($puedeVolver)
         {{-- La confirmación con el motivo (x-modal, como «Corregir quién» de las entregas). Si el
