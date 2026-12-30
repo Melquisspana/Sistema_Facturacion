@@ -14,6 +14,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\TestWith;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Concerns\PreparaEmisorDte;
 use Tests\Feature\Cobros\GmailClientDeImportacion;
@@ -178,6 +179,76 @@ class OrdenesSincronizarCommandTest extends TestCase
         $this->artisan('ordenes:sincronizar')->assertSuccessful();
         $this->assertSame(OrdenCompraRecibida::SIN_LEER, OrdenCompraRecibida::where('gmail_message_id', 'm2')->sole()->estado);
         $this->assertSame('261209320017265', $vieja->refresh()->numero);
+    }
+
+    /** Dos órdenes malas seguidas con el mismo número: si reenvían la primera, tampoco es una orden nueva. */
+    public function test_el_pdf_de_una_descartada_que_ya_solto_su_numero_tampoco_vuelve_como_nueva(): void
+    {
+        $primera = $this->adjunto(OrdenCompraParserTest::texto('261209320017265'));
+        $vieja = $this->descartada($primera[0]['data']);
+        $this->gmail([['m1']], ['m1' => $this->adjunto(OrdenCompraParserTest::texto('261209320017265')."\nSegunda, también mala")]);
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        $segunda = OrdenCompraRecibida::where('gmail_message_id', 'm1')->sole();
+        $this->assertSame([null, '261209320017265'], [$vieja->refresh()->numero, $segunda->numero]);
+        $segunda->update(['estado' => OrdenCompraRecibida::DESCARTADA]);
+
+        $this->gmail([['m2']], ['m2' => $primera]);
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+
+        $reenvio = OrdenCompraRecibida::where('gmail_message_id', 'm2')->sole();
+        $this->assertSame([null, OrdenCompraRecibida::SIN_LEER], [$reenvio->numero, $reenvio->estado]);
+        $this->assertSame('261209320017265', $segunda->refresh()->numero);
+    }
+
+    /** La sala corrigió dos veces antes de que descartaran la primera: vale la última que mandó. */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_con_dos_corregidas_esperando_el_numero_es_de_la_ultima(bool $enLaMismaCorrida): void
+    {
+        $numero = OrdenCompraParserTest::texto('261209320017265');
+        $correos = ['m1' => $this->adjunto($numero), 'a' => $this->adjunto($numero."\nCorrección A"), 'b' => $this->adjunto($numero."\nCorrección B")];
+        // Gmail da primero el correo más nuevo.
+        foreach ([['m1'], ...($enLaMismaCorrida ? [] : [['a', 'm1']]), ['b', 'a', 'm1']] as $ids) {
+            $this->travel(10)->minutes();
+            $this->gmail([$ids], $correos);
+            $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        }
+        $orden = fn (string $id) => OrdenCompraRecibida::where('gmail_message_id', $id)->sole();
+        $this->assertSame([OrdenCompraRecibida::SIN_LEER, OrdenCompraRecibida::SIN_LEER], [$orden('a')->estado, $orden('b')->estado]);
+
+        $orden('m1')->update(['estado' => OrdenCompraRecibida::DESCARTADA]);
+        foreach (OrdenCompraRecibida::all() as $o) {
+            Cache::forget($o->marcaRelectura());
+        }
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+
+        $this->assertSame(['261209320017265', OrdenCompraRecibida::LEIDA], [$orden('b')->numero, $orden('b')->estado]);
+        $this->assertSame([null, OrdenCompraRecibida::SIN_LEER], [$orden('a')->numero, $orden('a')->estado]);
+    }
+
+    /** Solo se anota en la que se usa si la que llegó es posterior y trae otra cosa: ni un reenvío, ni una anterior, ni la descartada. */
+    public function test_anota_que_llego_otra_distinta_con_el_mismo_numero(): void
+    {
+        $texto = OrdenCompraParserTest::texto('261209320017265');
+        $otra = fn (int $cantidad) => $this->adjunto(str_replace('| 10 | 10 |', "| {$cantidad} | {$cantidad} |", $texto));
+        $correos = ['vieja' => $otra(7), 'm1' => $this->adjunto($texto), 'igual' => $this->adjunto($texto."\nReenvío"), 'nueva' => $otra(3)];
+        $llega = function (array $ids) use ($correos): void {
+            $this->travel(10)->minutes();
+            $this->gmail([$ids], $correos);
+            $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        };
+
+        // En la misma corrida vienen la más nueva y una anterior: la nueva se queda con el número y no hay nada que avisar.
+        $llega(['m1', 'vieja']);
+        $enUso = OrdenCompraRecibida::where('gmail_message_id', 'm1')->sole();
+        $this->assertSame('261209320017265', $enUso->numero);
+        $llega(['igual', 'm1', 'vieja']);
+        $this->assertSame([], OrdenCompraRecibida::conOtraPosterior([$enUso]));
+
+        $llega(['nueva', 'igual', 'm1', 'vieja']);
+        $this->assertSame([$enUso->id], OrdenCompraRecibida::conOtraPosterior(OrdenCompraRecibida::all()));
+        $this->assertSame([null, OrdenCompraRecibida::SIN_LEER], [($nueva = OrdenCompraRecibida::where('gmail_message_id', 'nueva')->sole())->numero, $nueva->estado]);
+        $this->assertSame('261209320017265', $enUso->refresh()->numero);
     }
 
     public function test_un_correo_sin_pdf_se_avisa_y_no_se_guarda(): void

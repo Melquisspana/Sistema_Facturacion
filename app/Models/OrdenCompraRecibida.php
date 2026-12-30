@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Schema;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Orden de compra de Calleja que llegó por correo (etiqueta «Ordenes» de Gmail), con
@@ -39,6 +40,9 @@ class OrdenCompraRecibida extends Model
 
     /** «Esperar orden nueva»: no se ofrece más. Si su número se escribe en un CCF, se compara e imprime igual. */
     public const DESCARTADA = 'descartada';
+
+    /** Bitácora de la orden en uso cuando la sala manda otra distinta con su mismo número. */
+    public const LLEGO_OTRA = 'llegó otra orden con el mismo número';
 
     /** Carpeta del disco privado donde se guardan los PDF (`{carpeta}/{sha256}.pdf`). */
     public const CARPETA_PDF = 'ppq/ordenes-compra';
@@ -171,6 +175,30 @@ class OrdenCompraRecibida extends Model
         $numeros = array_values(array_unique(array_filter($numeros)));
 
         return $numeros === [] || ! self::instalada() ? [] : self::query()->whereIn('numero', $numeros)->get()->keyBy('numero')->all();
+    }
+
+    /**
+     * De estas órdenes, las que tienen otra posterior con su mismo número, que quedó «sin leer»
+     * (`ordenes:sincronizar`): la comparación es contra la vieja y hay que decirlo. Una sola
+     * consulta para todas.
+     *
+     * @param  iterable<array-key, self>  $ordenes
+     * @return list<int> sus ids
+     */
+    public static function conOtraPosterior(iterable $ordenes): array
+    {
+        $ids = collect($ordenes)->pluck('id');
+
+        return $ids->isEmpty() ? [] : Activity::query()->where('log_name', 'orden_compra')->where('subject_type', (new self)->getMorphClass())
+            ->whereIn('subject_id', $ids)->where('description', self::LLEGO_OTRA)->pluck('subject_id')->unique()->values()->all();
+    }
+
+    /** Lo mismo ({@see conOtraPosterior()}) para la orden de este CCF. */
+    public static function hayOtraPosterior(Dte $dte): bool
+    {
+        $orden = self::deCcf($dte);
+
+        return $orden !== null && self::conOtraPosterior([$orden]) !== [];
     }
 
     /**
