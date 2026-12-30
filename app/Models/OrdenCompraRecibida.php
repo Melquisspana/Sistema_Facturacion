@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\Schema;
  * @property string|null $numero
  * @property string|null $sala_codigo
  * @property int|null $cliente_sucursal_id
+ * @property string|null $total
+ * @property list<array<string, string>>|null $lineas los productos: codigo (de barras), articulo, cantidad, precio y total
  * @property string $estado
  */
 class OrdenCompraRecibida extends Model
@@ -141,6 +143,21 @@ class OrdenCompraRecibida extends Model
         }
 
         return self::query()->where('numero', $numero)->first();
+    }
+
+    /**
+     * Nuestro nombre de cada producto que traen estas órdenes, por código de barras: la orden
+     * los trae cortados y con otro nombre. El que no está en Productos no sale. Una sola
+     * consulta para todas.
+     *
+     * @param  iterable<array-key, self>  $ordenes
+     * @return array<array-key, string>
+     */
+    public static function nombresDeProductos(iterable $ordenes): array
+    {
+        $codigos = collect($ordenes)->flatMap(fn (self $o) => array_column($o->lineas ?? [], 'codigo'))->unique()->values();
+
+        return $codigos->isEmpty() ? [] : Producto::withTrashed()->whereIn('codigo_barra', $codigos)->pluck('nombre', 'codigo_barra')->all();
     }
 
     /**
