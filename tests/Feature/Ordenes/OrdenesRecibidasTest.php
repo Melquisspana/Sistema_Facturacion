@@ -167,6 +167,25 @@ class OrdenesRecibidasTest extends TestCase
         $this->assertSame([$pendiente->id], OrdenCompraRecibida::sinFacturar()->pluck('id')->all());
     }
 
+    public function test_la_descartada_sale_solo_en_todas_y_dice_descartada(): void
+    {
+        $this->pantallaPrendida();
+        $sala = $this->sala('0932');
+        $descartada = $this->orden('261209320017265', $sala);
+        $descartada->update(['estado' => OrdenCompraRecibida::DESCARTADA]);
+        // La que le dejó su número a la corregida: tampoco es una «sin leer».
+        $sinNumero = $this->orden(null, $sala);
+        $sinNumero->update(['estado' => OrdenCompraRecibida::DESCARTADA]);
+        $this->actingAs($this->usuario(['dte.ver']));
+
+        $this->get(route('facturacion.ordenes-recibidas.index'))->assertOk()->assertSee('No hay órdenes sin facturar.');
+        $todas = $this->get(route('facturacion.ordenes-recibidas.index', ['ver' => 'todas']))->assertOk()
+            ->assertSee('261209320017265')->assertSee(route('facturacion.ordenes-recibidas.pdf', $sinNumero))
+            ->assertDontSee('Sin leer');
+        $this->assertSame(2, substr_count($todas->getContent(), '>Descartada<'));
+        $this->assertSame(0, substr_count($todas->getContent(), '>Sin facturar<') - 1, 'solo la opción del filtro');
+    }
+
     /** @return array<string, array{0: EstadoDte, 1: bool}> */
     public static function estadosDelCcf(): array
     {

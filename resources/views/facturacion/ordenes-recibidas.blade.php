@@ -59,10 +59,14 @@
                         <tbody class="divide-y divide-gray-100">
                             @forelse ($ordenes as $orden)
                                 @php($ccf = $orden->numero !== null ? ($ccfs[$orden->numero] ?? null) : null)
+                                @php($descartada = $orden->estado === \App\Models\OrdenCompraRecibida::DESCARTADA)
                                 <tr class="align-top">
                                     <td class="px-4 py-3 font-mono whitespace-nowrap">
                                         @if ($orden->numero !== null)
                                             {{ $orden->numero }}
+                                        @elseif ($descartada)
+                                            —
+                                            <span class="block font-sans text-xs text-gray-500">Llegó otra con el mismo número.</span>
                                         @else
                                             <span class="font-sans text-amber-800">Sin leer</span>
                                             <span class="block font-sans text-xs text-gray-500">No se pudo leer el número: abrí el PDF.</span>
@@ -86,6 +90,8 @@
                                             @if ($ccf->estado === \App\Enums\EstadoDte::Borrador)
                                                 <span class="block text-xs text-gray-500">Borrador</span>
                                             @endif
+                                        @elseif ($descartada)
+                                            <span class="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-xs font-medium text-gray-600">Descartada</span>
                                         @elseif ($orden->numero !== null)
                                             <span class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">Sin facturar</span>
                                         @else
