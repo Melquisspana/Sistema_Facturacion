@@ -51,8 +51,9 @@
 
             @include('facturacion.partials.aviso-oc-repetida', ['dte' => $dte])
 
-            {{-- Aviso de la orden de compra (ReglaOrdenCompra::avisos): forma distinta o sala
-                 sin código. No frena: «Generar igual» lo confirma y queda en la bitácora. --}}
+            {{-- Aviso del número de la orden de compra (ReglaOrdenCompra::avisosDeForma): forma
+                 distinta o sala sin código. No frena: «Generar igual» lo confirma y queda en la
+                 bitácora. Los productos de la orden van en el panel (partials/orden-contra-ccf). --}}
             @if (($avisosOc ?? []) !== [])
                 <div role="alert" class="rounded-md bg-amber-50 border border-amber-300 p-3 text-sm text-amber-800">
                     <strong>⚠ Revisá la orden de compra antes de generar:</strong>
@@ -376,7 +377,7 @@
                 {{-- Panel lateral: resumen del CCF (productos agregados + totales + Generar), sticky. --}}
                 <div class="order-1 lg:order-2 @cannot('update', $dte) lg:col-span-3 @endcannot">
                     <div class="lg:sticky lg:top-6" id="resumen-panel">
-                        @include('facturacion.partials.resumen-ccf', ['dte' => $dte, 'esAgenteRetencion' => $esAgenteRetencion ?? null, 'confirmGenerar' => $confirmGenerar, 'avisosPedido' => $avisosPedido ?? []])
+                        @include('facturacion.partials.resumen-ccf', ['dte' => $dte, 'esAgenteRetencion' => $esAgenteRetencion ?? null, 'confirmGenerar' => $confirmGenerar, 'avisosPedido' => $avisosPedido ?? [], 'comparacionOc' => $comparacionOc ?? null])
                     </div>
                 </div>
             </div>

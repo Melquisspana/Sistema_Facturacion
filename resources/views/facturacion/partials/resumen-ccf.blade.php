@@ -6,7 +6,8 @@
     generar). No recalcula nada ni cambia lógica fiscal.
 
     Parámetros: $dte (requerido), $esAgenteRetencion (opcional), $avisosPedido (opcional,
-    FacturarPedido::avisosDelCcf: lo que no cuadra con lo que llegó de la fábrica).
+    FacturarPedido::avisosDelCcf: lo que no cuadra con lo que llegó de la fábrica) y
+    $comparacionOc (opcional, ReglaOrdenCompra::comparacion: la orden que llegó por correo).
 --}}
 @php
     $esFex = $dte->tipo_dte === \App\Enums\TipoDte::FacturaExportacion;
@@ -16,9 +17,14 @@
     $lineasOrdenadas = $dte->lineas
         ->sortBy(fn ($l) => [\App\Support\Dte\OrdenProductosOc::rank($l->codigo_barra, $l->descripcion), mb_strtoupper((string) $l->descripcion)])
         ->values();
+    $confirmPanel = $confirmGenerar ?? '¿Generar el documento? Ya no podrá editarse.';
+    // Con la orden distinta (o sin leer) se genera solo con «Facturar así», en su aviso.
+    $porConfirmarOc = ($comparacionOc ?? null) !== null && $comparacionOc->estado !== \App\Support\Dte\ComparacionOrdenCompra::IGUAL;
 @endphp
 
 <div class="space-y-6">
+    @include('facturacion.partials.orden-contra-ccf', ['dte' => $dte, 'comparacionOc' => $comparacionOc ?? null, 'confirmar' => $confirmPanel])
+
     {{-- Aviso SUAVE de lo que llegó de la fábrica: un envío del pedido que no está en el
          borrador, o un producto que pasa de lo que llegó o no vino. No frena generar. Va arriba
          del panel, a la vista junto a «Generar», porque el panel se repinta con cada cambio de
@@ -138,9 +144,11 @@
     @can('update', $dte)
         @php
             $sinLineasPanel = $dte->lineas->isEmpty();
-            $confirmPanel = $confirmGenerar ?? '¿Generar el documento? Ya no podrá editarse.';
         @endphp
         <div class="bg-white shadow sm:rounded-lg p-4">
+            @if ($porConfirmarOc)
+                <p class="text-sm text-gray-600">Falta decidir sobre la orden de compra: mirá su aviso, arriba.</p>
+            @else
             <form method="POST" action="{{ route('facturacion.generar', $dte) }}"
                   onsubmit="return confirm(@js($confirmPanel));">
                 @csrf
@@ -157,6 +165,7 @@
                     Al generar se asigna el correlativo interno y el documento deja de ser editable. No firma ni transmite.
                 @endif
             </p>
+            @endif
         </div>
     @endcan
 </div>

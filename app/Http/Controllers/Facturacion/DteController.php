@@ -1413,8 +1413,8 @@ class DteController extends Controller
         // Mismos avisos de la orden de compra que «Generar»: no frenan si se confirman.
         $avisosOc = $dte->estado === EstadoDte::Borrador ? ReglaOrdenCompra::avisos($dte) : [];
         if ($avisosOc !== [] && ! $request->boolean('confirmar_avisos_oc')) {
-            return $volver->with('error', 'Revise antes de emitir: '.implode(' ', $avisosOc)
-                .' Si es correcto, marque la confirmación de la orden de compra y emita de nuevo. No se hizo nada.');
+            return $volver->with('error', 'Revisá antes de emitir: '.implode(' ', $avisosOc)
+                .' Si va así, marcá la confirmación de la orden de compra y emitilo de nuevo. No se hizo nada.');
         }
 
         // 4. Generar SOLO si todavía es borrador (asigna correlativo + numeración + JSON).
@@ -1922,8 +1922,10 @@ class DteController extends Controller
 
         $ocDuplicada = $this->ccfConLaMismaOrden($dte);
 
-        // Orden de compra con otra forma o sala sin código: aviso con «Generar igual».
-        $avisosOc = ReglaOrdenCompra::avisos($dte);
+        // Orden de compra con otra forma o sala sin código: aviso fijo arriba, con «Generar
+        // igual». Los productos de la orden contra los del CCF van en el panel, que se repinta.
+        $avisosOc = ReglaOrdenCompra::avisosDeForma($dte);
+        $comparacionOc = ReglaOrdenCompra::comparacion($dte);
 
         // Si salió de «Facturar» un pedido: «Viene del pedido N» y un aviso SUAVE de lo que
         // pasa de lo que llegó de la fábrica o no vino. NO frena la emisión.
@@ -1933,7 +1935,7 @@ class DteController extends Controller
         // La copia de un rechazado que Hacienda después aceptó: no se emite sin revisarla.
         ['original' => $originalAceptado, 'sin_determinar' => $copiaSinDeterminar] = app(CopiaDeAceptadoTardio::class)->freno($dte);
 
-        return view('facturacion.edit', compact('originalAceptado', 'copiaSinDeterminar', 'dte', 'productosDisponibles', 'esAgenteRetencion', 'umbralRetencion', 'cantidadesPorProducto', 'ocDuplicada', 'avisosOc', 'avisosPedido', 'catalogosAduaneros', 'datosReceptor'));
+        return view('facturacion.edit', compact('originalAceptado', 'copiaSinDeterminar', 'dte', 'productosDisponibles', 'esAgenteRetencion', 'umbralRetencion', 'cantidadesPorProducto', 'ocDuplicada', 'avisosOc', 'comparacionOc', 'avisosPedido', 'catalogosAduaneros', 'datosReceptor'));
     }
 
     /**
@@ -2302,13 +2304,15 @@ class DteController extends Controller
             ]);
         }
 
-        // Orden de compra con otra forma o sala sin código: avisa, no frena. Se genera
-        // igual si el usuario lo confirma, y queda en la bitácora.
+        // Orden de compra con otra forma, sala sin código o productos que no son los del CCF:
+        // avisa, no frena. Se genera igual si el usuario lo confirma, y queda en la bitácora.
         $avisosOc = ReglaOrdenCompra::avisos($dte);
         if ($avisosOc !== [] && ! $request->boolean('confirmar_avisos_oc')) {
+            $soloForma = $avisosOc === ReglaOrdenCompra::avisosDeForma($dte);
+
             return back()->withErrors([
-                'generar' => 'Revise antes de generar: '.implode(' ', $avisosOc)
-                    .' Si es correcto, use «Revisé la orden: generar igual» en el aviso de la orden de compra.',
+                'generar' => 'Revisá antes de generar: '.implode(' ', $avisosOc)
+                    .' Si va así, tocá «'.($soloForma ? 'Revisé la orden: generar igual' : 'Facturar así').'» en el aviso de la orden de compra.',
             ]);
         }
 
@@ -2991,6 +2995,8 @@ class DteController extends Controller
             'excesoSaldoCcf' => $albaranNc['excesoSaldoCcf'] ?? null,
             // Lo que no cuadra con lo que llegó de la fábrica, medido con la cantidad nueva.
             'avisosPedido' => $esNc ? [] : app(FacturarPedido::class)->avisosDelCcf($dte),
+            // Y la orden de compra que llegó por correo, también con la cantidad nueva.
+            'comparacionOc' => ReglaOrdenCompra::comparacion($dte),
         ])->render();
 
         return response()->json([
