@@ -66,6 +66,7 @@ use App\Services\Dte\DteTransmisionResiliente;
 use App\Services\Dte\DteTransmisionService;
 use App\Services\Dte\EnvioDteCorreoService;
 use App\Services\Dte\FirmaTransmisionDte;
+use App\Services\Dte\PdfConOrdenCompra;
 use App\Services\Dte\PerfilDocumentoResolver;
 use App\Services\Dte\PrecioProductoResolver;
 use App\Services\Dte\PreflightEmisionProduccion;
@@ -968,7 +969,8 @@ class DteController extends Controller
         // salas administrativas sin CCF propio, como "Bodega administrativa de prueba".
         $salasNotaCredito = $this->salasReceptorasNotaCredito($dte);
 
-        // Orden de compra recibida por correo con el número de este CCF: habilita «PDF + orden».
+        // Orden de compra recibida por correo con el número de este CCF: «Imprimir» saca los
+        // dos o, en el borrador, habilita «PDF + orden».
         $ordenRecibida = OrdenCompraRecibida::deCcf($dte);
 
         // El aviso de orden repetida, también acá: desde la ficha de un borrador se emite.
@@ -1099,12 +1101,21 @@ class DteController extends Controller
      * {@see DtePdfService}— y las cuatro salidas (ver, descargar, imprimir y adjuntar al
      * correo) se construyen con ella.
      *
+     * Con un CCF que ya no es borrador y su orden de compra recibida por correo, detrás del
+     * CCF sale la orden, para imprimir los dos de una vez (30/12/2026). Las otras salidas
+     * siguen siendo solo el CCF.
+     *
      * Sigue siendo solo lectura: NO transmite, NO cambia estado, NO usa credenciales. Si
      * no hay sello de recepción, el PDF se marca como preliminar. `view` (lectores).
      */
-    public function imprimir(Dte $dte): Response
+    public function imprimir(Dte $dte, PdfConOrdenCompra $conOrden): Response|RedirectResponse
     {
         $this->authorize('view', $dte);
+
+        $orden = $dte->esEditable() ? null : OrdenCompraRecibida::deCcf($dte);
+        if ($orden !== null) {
+            return $conOrden->respuesta($dte, $orden);
+        }
 
         return $this->construirPdf($dte)->stream($this->nombrePdf($dte));
     }
@@ -2111,13 +2122,14 @@ class DteController extends Controller
 
         $envio = $this->envioCorreo->encolar($dte, $emails, $request->user()?->id, DteEnvio::CANAL_CLIENTE);
         // Éxito (encolado nuevo o ya en cola): el envío corre en segundo plano (cola), la
-        // respuesta NO espera al SMTP. Se redirige EN LA MISMA PESTAÑA al PDF para imprimir
-        // (sin window.open, que el navegador puede bloquear). Solo se abre el PDF si encoló.
+        // respuesta NO espera al SMTP. Se redirige EN LA MISMA PESTAÑA a lo que se imprime: el
+        // PDF y, si llegó por correo, la orden de compra (sin window.open, que el navegador
+        // puede bloquear). Solo se abre si encoló.
         $mensaje = $envio === null
             ? 'El correo ya estaba en cola para esos destinatarios. Abriendo PDF para imprimir.'
             : 'Correo en cola para envío a: '.implode(', ', $emails).'. Abriendo PDF para imprimir.';
 
-        return redirect()->route('facturacion.pdf', $dte)->with('status', $mensaje);
+        return redirect()->route('facturacion.imprimir', $dte)->with('status', $mensaje);
     }
 
     /** Reenvía el documento con los destinatarios de un envío previo (nuevo registro). */

@@ -6,7 +6,8 @@
     dos. Los enlaces a Facturación solo salen a quien puede ver el DTE (DtePolicy::view):
     en Cobros entra quien tiene `ppq.ver`, que no siempre tiene `dte.ver`.
 
-    Parámetros: $dte (con cliente, clienteSucursal y dteRelacionado cargados).
+    Parámetros: $dte (con cliente, clienteSucursal y dteRelacionado cargados) y $ordenRecibida
+    (opcional, OrdenCompraRecibida::deCcf: «Imprimir» saca también esa orden).
 
     Jefatura (13/11/2026, solo la ve en Cobros: la ficha de Facturación la lleva al PDF) no
     ve estado, número interno ni de control, orden de compra, condición ni el ID técnico: ve
@@ -36,7 +37,7 @@
                                 {{-- Jefatura abre el PDF, como en Documentos fiscales (DtePolicy::view). --}}
                                 <a href="{{ route('facturacion.pdf', $dte) }}" target="_blank" class="inline-flex min-h-11 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-indigo-700 hover:bg-gray-50">Ver PDF</a>
                             @else
-                                <a href="{{ route('facturacion.imprimir', $dte) }}" target="_blank" class="inline-flex min-h-11 sm:min-h-0 items-center text-gray-600 hover:underline text-sm">Imprimir</a>
+                                <a href="{{ route('facturacion.imprimir', $dte) }}" target="_blank" class="inline-flex min-h-11 sm:min-h-0 items-center text-gray-600 hover:underline text-sm">{{ ($ordenRecibida ?? null) && ! $dte->esEditable() ? 'Imprimir CCF y orden' : 'Imprimir' }}</a>
                             @endif
                         </div>
                     @endcan

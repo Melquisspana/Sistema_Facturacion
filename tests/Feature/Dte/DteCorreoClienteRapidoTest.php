@@ -174,7 +174,7 @@ class DteCorreoClienteRapidoTest extends TestCase
 
         $this->actingAs($this->usuario('facturacion'))
             ->post(route('facturacion.correo.enviar', $dte), ['destinatarios' => 'cliente@cliente.example.com'])
-            ->assertRedirect(route('facturacion.pdf', $dte)) // redirect directo al PDF (misma pestaña)
+            ->assertRedirect(route('facturacion.imprimir', $dte)) // directo a lo que se imprime (misma pestaña)
             ->assertSessionHas('status');
 
         // Encola (no espera al SMTP): el job queda en la cola, no se ejecuta en la request.

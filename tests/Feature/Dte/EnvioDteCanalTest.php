@@ -107,7 +107,7 @@ class EnvioDteCanalTest extends TestCase
 
         $this->actingAs($this->usuario('facturacion'))
             ->post(route('facturacion.correo.enviar', $dte), ['destinatarios' => 'cliente@cliente.example.com'])
-            ->assertRedirect(route('facturacion.pdf', $dte));
+            ->assertRedirect(route('facturacion.imprimir', $dte));
 
         Queue::assertPushed(EnviarDteCorreo::class);
         $envio = DteEnvio::where('dte_id', $dte->id)->firstOrFail();

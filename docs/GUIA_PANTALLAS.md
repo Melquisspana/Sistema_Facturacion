@@ -364,6 +364,16 @@ Facturación › «Llegó de pedidos» (`facturacion/por-facturar`), con su luga
 - Siguen igual: un borrador por sala, el CCF con todo lo que llegó (se baja en el editor lo que la OC no pide) y dos envíos en un solo CCF.
 - **«Volvió a la fábrica»** (27/11/2026): secundario, entre «Imprimir hoja» y «Facturar», solo para quien factura y solo si nada del pedido está en un CCF (tampoco en borrador). Abre un `x-modal` con la pregunta, qué va a pasar («no vuelve a pendiente ni se manda otra vez; no cambia inventario, cobros ni documentos»), el campo «Motivo» (obligatorio, hasta 200) y, al pie, «Cancelar» y el de peligro «Sí, volvió a la fábrica». Si el servidor rechaza el motivo, el diálogo vuelve abierto en esa fila con lo escrito. El pedido queda cerrado con la etiqueta gris «Volvió a la fábrica»; en su ficha, «Volvió a la fábrica el dd/mm/aaaa · Motivo: … · Lo marcó …», y sus envíos sin tachar, con «Salió y volvió a la fábrica», no como deshechos.
 
+### La orden de compra contra el CCF (30/12/2026)
+
+Cuando la orden de un CCF llegó por correo, sus productos se comparan solos con los del CCF, por código de barras (`App\Support\Dte\ComparacionOrdenCompra`).
+
+- **En el editor, arriba del panel de productos** (`facturacion/partials/orden-contra-ccf`), que se repinta con cada cambio de cantidad. Si son iguales, una línea verde: «✓ La orden es igual a este CCF», y nada más que hacer. Si no llegó por correo, una línea gris: «La orden … no llegó por correo: no se pudo comparar.»; no frena.
+- **Si es distinta**, la caja ámbar de aviso con una tabla corta Producto · Orden · CCF, solo con lo que cambia, y debajo las dos sumas, sin IVA y antes del descuento (nunca el total a pagar). Si cambia el precio y no la cantidad, van los dos precios. Debajo, qué hacer si la orden viene mal, «Facturar así» (secundario: genera y queda en la bitácora qué cambiaba) y «Ver CCF y orden». Mientras esté distinta, «Generar documento» no sale en el panel; al corregir las cantidades, el aviso se va solo y vuelve.
+- **Si no se pudieron leer sus productos**, la misma caja pide abrirla y revisarla, también con «Facturar así».
+- La diferencia es uno más de los avisos de la orden: «Generar» y «Emitir en producción» no pasan sin confirmarla, y el diálogo de emisión la lista con un renglón por producto. La caja fija de arriba del editor queda solo para lo que anda mal en el número (la forma, la sala).
+- **«Imprimir»** saca en un solo PDF el CCF y su orden cuando el CCF ya no es borrador y la orden llegó por correo; el botón lo dice: «Imprimir CCF y orden», en Facturación y en Cobros. «Enviar correo y abrir PDF» abre eso mismo. «Ver PDF», «Descargar PDF» y los correos siguen siendo solo el CCF. En un borrador, «Imprimir» saca solo el CCF y queda «PDF + orden» para mirar los dos.
+
 ### Borradores que deja Claude (22/12/2026)
 
 Un crédito fiscal que Claude dejó en borrador ([decisión 0012](decisiones/0012-borradores-que-deja-claude.md)) se ve como cualquier otro, más esto:
