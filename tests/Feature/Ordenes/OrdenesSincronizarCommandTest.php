@@ -2,14 +2,20 @@
 
 namespace Tests\Feature\Ordenes;
 
+use App\Enums\EstadoDte;
+use App\Enums\TipoDte;
 use App\Exceptions\Ppq\GmailDesconectadoException;
 use App\Models\Cliente;
 use App\Models\ClienteSucursal;
+use App\Models\Dte;
 use App\Models\OrdenCompraRecibida;
 use App\Services\Ppq\GmailClient;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Activitylog\Models\Activity;
+use Tests\Concerns\PreparaEmisorDte;
 use Tests\Feature\Cobros\GmailClientDeImportacion;
 use Tests\TestCase;
 
@@ -19,6 +25,7 @@ use Tests\TestCase;
  */
 class OrdenesSincronizarCommandTest extends TestCase
 {
+    use PreparaEmisorDte;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -119,6 +126,58 @@ class OrdenesSincronizarCommandTest extends TestCase
         $repetida = OrdenCompraRecibida::where('gmail_message_id', 'm2')->firstOrFail();
         $this->assertNull($repetida->numero);
         $this->assertSame(OrdenCompraRecibida::SIN_LEER, $repetida->estado);
+    }
+
+    /** La que ya llegó con ese número, descartada con «Esperar orden nueva». */
+    private function descartada(string $pdf): OrdenCompraRecibida
+    {
+        return OrdenCompraRecibida::create([
+            'numero' => '261209320017265', 'sala_codigo' => '0932', 'total' => '1.00',
+            'pdf_path' => OrdenCompraRecibida::CARPETA_PDF.'/m0.pdf', 'pdf_hash' => hash('sha256', $pdf),
+            'gmail_message_id' => 'm0', 'estado' => OrdenCompraRecibida::DESCARTADA,
+        ]);
+    }
+
+    public function test_la_corregida_con_el_mismo_numero_reemplaza_a_la_descartada(): void
+    {
+        $vieja = $this->descartada('la mal hecha');
+        $this->gmail([['m1']], ['m1' => $this->adjunto(OrdenCompraParserTest::texto('261209320017265'))]);
+
+        $this->artisan('ordenes:sincronizar')->doesntExpectOutputToContain('sin leer» para revisarla')->assertSuccessful();
+
+        $nueva = OrdenCompraRecibida::where('gmail_message_id', 'm1')->sole();
+        $this->assertSame(['261209320017265', OrdenCompraRecibida::LEIDA], [$nueva->numero, $nueva->estado]);
+        $this->assertCount(2, $nueva->lineas);
+        $vieja->refresh();
+        $this->assertSame([null, OrdenCompraRecibida::DESCARTADA], [$vieja->numero, $vieja->estado]);
+        $log = Activity::where('log_name', 'orden_compra')->where('subject_id', $vieja->id)->sole();
+        $this->assertSame('261209320017265', $log->properties['numero']);
+    }
+
+    public function test_la_descartada_no_suelta_su_numero_al_mismo_pdf_ni_si_ya_tiene_ccf(): void
+    {
+        // El correo reenviado tal cual no es una orden nueva: ni al caer ni al releer.
+        $pdf = $this->adjunto(OrdenCompraParserTest::texto('261209320017265'));
+        $vieja = $this->descartada($pdf[0]['data']);
+        $this->gmail([['m1']], ['m1' => $pdf]);
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        $reenvio = OrdenCompraRecibida::where('gmail_message_id', 'm1')->sole();
+        $this->assertSame([null, OrdenCompraRecibida::SIN_LEER], [$reenvio->numero, $reenvio->estado]);
+        Cache::forget($reenvio->marcaRelectura());
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        $this->assertSame(OrdenCompraRecibida::SIN_LEER, $reenvio->refresh()->estado);
+        $this->assertSame('261209320017265', $vieja->refresh()->numero);
+
+        // Otra distinta, pero el número de la descartada ya está en un CCF: como siempre, a mano.
+        Dte::create([
+            'establecimiento_id' => $this->crearEmisorDte()['estab']->id, 'tipo_dte' => TipoDte::CreditoFiscal, 'estado' => EstadoDte::Aceptado,
+            'ambiente' => '01', 'cliente_id' => Cliente::factory()->contribuyente()->create()->id, 'numero_orden_compra' => '261209320017265',
+            'fecha_emision' => '2026-12-30', 'hora_emision' => '08:00:00', 'total_pagar' => 10,
+        ]);
+        $this->gmail([['m2']], ['m2' => $this->adjunto(OrdenCompraParserTest::texto('261209320017265')."\nCorregida")]);
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        $this->assertSame(OrdenCompraRecibida::SIN_LEER, OrdenCompraRecibida::where('gmail_message_id', 'm2')->sole()->estado);
+        $this->assertSame('261209320017265', $vieja->refresh()->numero);
     }
 
     public function test_un_correo_sin_pdf_se_avisa_y_no_se_guarda(): void

@@ -16,14 +16,19 @@ use App\Models\PuntoVenta;
 use App\Models\Ruta;
 use App\Models\UnidadMedida;
 use App\Models\User;
+use App\Services\Ppq\GmailClient;
 use App\Services\Rutas\FacturarPedido;
 use App\Support\Dte\ComparacionOrdenCompra;
 use App\Support\Dte\ReglaOrdenCompra;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Feature\Cobros\GmailClientDeImportacion;
+use Tests\Feature\Ordenes\OrdenCompraParserTest;
 use Tests\TestCase;
 
 /**
@@ -468,5 +473,47 @@ class OrdenContraPedidoTest extends TestCase
         // Sin pedido, la lista de siempre.
         $this->get(route('facturacion.create-ccf'))->assertOk()
             ->assertViewHas('ordenesPorSala', fn (array $ordenes) => ! array_key_exists('contra_pedido', $ordenes[$sala->id][0]));
+    }
+
+    /**
+     * De punta a punta con el correo: la sala manda la orden mal, se espera la nueva y la
+     * corregida llega con el MISMO número. `$antes`: la corregida ya había caído (quedó «sin
+     * leer») cuando se toca «Esperar orden nueva».
+     */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_la_corregida_con_el_mismo_numero_se_lee_y_se_compara(bool $antes): void
+    {
+        Storage::fake((string) config('dte.storage.disk', 'local'));
+        $dulce = $this->producto('Dulce de prueba', '7400000000017', '1.04', 4);
+        $caramelo = $this->producto('Caramelo de prueba', '7400000000024', '2.50', 5);
+        $sala = $this->sala('0932');
+        $pedido = $this->pedido($sala, [[$dulce, 10], [$caramelo, 5]]);
+        $mala = OrdenCompraParserTest::pdf(str_replace('DULCE DE PRUEBA :: 1 | 10 | 10 ', 'DULCE DE PRUEBA :: 1 | 3 | 3 ', OrdenCompraParserTest::texto('261209320017265')));
+        $corregida = OrdenCompraParserTest::pdf(OrdenCompraParserTest::texto('261209320017265'));
+        $llegan = fn (array $correos) => $this->app->instance(GmailClient::class, new GmailClientDeImportacion([array_keys($correos)],
+            array_map(fn (string $pdf) => [['filename' => 'orden.pdf', 'mime' => 'application/pdf', 'data' => $pdf]], $correos)));
+
+        $llegan(['m1' => $mala]);
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+        $orden = OrdenCompraRecibida::sole();
+        $this->lista()->assertSee('Dulce de prueba: orden 3, pedido 10.');
+        if ($antes) {
+            $llegan(['m1' => $mala, 'm2' => $corregida]);
+            $this->artisan('ordenes:sincronizar')->assertSuccessful();
+            $this->assertSame(OrdenCompraRecibida::SIN_LEER, OrdenCompraRecibida::where('gmail_message_id', 'm2')->sole()->estado);
+        }
+
+        $this->travel(5)->minutes();
+        $this->esperar($pedido, $orden)->assertSessionHasNoErrors();
+        $this->lista()->assertSee('Volver a usarla');
+        $llegan(['m1' => $mala, 'm2' => $corregida]);
+        $this->artisan('ordenes:sincronizar')->assertSuccessful();
+
+        $lista = $this->lista()->assertSee('261209320017265')->assertSee('Igual al pedido')->assertDontSee('Volver a usarla');
+        $this->assertSame(['para_facturar' => [$pedido->id]], $this->grupos($lista));
+        $this->volverAUsar($pedido, $orden)->assertSessionHasErrors('orden');
+        $this->esperar($pedido, $orden)->assertSessionHasNoErrors()->assertSessionHas('status', 'Esa orden ya estaba descartada.');
+        $this->assertSame([null, OrdenCompraRecibida::DESCARTADA], [$orden->refresh()->numero, $orden->estado]);
     }
 }
