@@ -270,6 +270,11 @@ Route::middleware('auth')->group(function () {
         // «Volvió a la fábrica»: lo que salió no se entregó; cierra el pedido con motivo.
         // Permiso: PedidoSalaPolicy::volverALaFabrica (el mismo de «Facturar»).
         Route::patch('pedidos/{pedido}/volvio', [PorFacturarController::class, 'volvio'])->name('pedidos.volvio');
+        // La orden del correo no es igual al pedido: descartarla y esperar otra, o volver a usarla
+        // (DtePolicy::create y PedidoSalaPolicy::view, como «Facturar»). Que la orden sea de la sala
+        // del pedido lo revisa OrdenDelPedido: no hay relación entre las dos.
+        Route::patch('pedidos/{pedido}/ordenes/{orden}/esperar', [PorFacturarController::class, 'esperarOrden'])->withoutScopedBindings()->name('pedidos.orden.esperar');
+        Route::patch('pedidos/{pedido}/ordenes/{orden}/usar', [PorFacturarController::class, 'usarOrden'])->withoutScopedBindings()->name('pedidos.orden.usar');
         // Tienda nueva: enlazar el pedido a su sala (una que ya existe o la que se da de alta en
         // Clientes). Sin sala no se factura. Permiso: PedidoSalaPolicy::enlazarSala.
         Route::get('pedidos/{pedido}/tienda', [TiendaNuevaController::class, 'show'])->name('pedidos.tienda');

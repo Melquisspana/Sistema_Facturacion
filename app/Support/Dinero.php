@@ -66,4 +66,12 @@ class Dinero
 
         return bcsub($valor, $ajuste, $decimales);
     }
+
+    /** Un precio para mostrar, con todos sus decimales y dos como mínimo: «1.0375», «1.05». */
+    public static function precio(string $precio): string
+    {
+        [$entero, $decimales] = explode('.', $precio.'.');
+
+        return $entero.'.'.str_pad(rtrim($decimales, '0'), 2, '0');
+    }
 }

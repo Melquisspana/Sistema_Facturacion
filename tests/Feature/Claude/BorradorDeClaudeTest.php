@@ -661,10 +661,10 @@ class BorradorDeClaudeTest extends TestCase
 
     // --- La orden de compra y el emisor ---
 
-    private function ordenDelCorreo(string $numero, ClienteSucursal $sala, ?string $total = '22.90', string $creada = '2026-12-19', bool $leida = true): OrdenCompraRecibida
+    private function ordenDelCorreo(string $numero, ClienteSucursal $sala, ?string $total = '22.90', string $creada = '2026-12-19', bool $leida = true, ?array $lineas = null): OrdenCompraRecibida
     {
         return OrdenCompraRecibida::create([
-            'numero' => $leida ? $numero : null, 'sala_codigo' => $sala->codigo, 'cliente_sucursal_id' => $sala->id, 'fecha_creacion' => $creada, 'total' => $total,
+            'numero' => $leida ? $numero : null, 'sala_codigo' => $sala->codigo, 'cliente_sucursal_id' => $sala->id, 'fecha_creacion' => $creada, 'total' => $total, 'lineas' => $lineas,
             'pdf_path' => 'ppq/ordenes-compra/'.$numero.'.pdf', 'pdf_hash' => hash('sha256', $numero), 'gmail_message_id' => 'm-'.$numero, 'estado' => $leida ? OrdenCompraRecibida::LEIDA : OrdenCompraRecibida::SIN_LEER,
         ]);
     }
@@ -705,6 +705,25 @@ class BorradorDeClaudeTest extends TestCase
         $respuesta = $this->dejar(['orden_compra' => '26120960001726']);
         $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
         $this->assertStringContainsString('Ojo: la orden que llegó por correo suma $37.65 y este borrador $36.60, los dos sin IVA y antes del descuento.', $respuesta['texto']);
+    }
+
+    public function test_si_la_orden_del_correo_trae_otros_productos_dice_cuales_y_lo_deja_igual(): void
+    {
+        // Trae las cantidades al revés de como se dictaron.
+        $lineas = [];
+        foreach ([['dulce de leche', '7400000000011', '12.000', '1.0500'], ['cocada', '7400000000028', '24.000', '1.0000']] as $i => [$nombre, $barra, $cantidad, $precio]) {
+            $producto = Producto::factory()->create(['codigo' => 'ORD-'.$i, 'codigo_barra' => $barra, 'nombre' => 'Prueba '.$nombre, 'precio_unitario' => $precio]);
+            $lineas[] = ['codigo' => $barra, 'articulo' => 'CORTADO', 'cantidad' => $cantidad, 'precio' => $precio, 'total' => bcmul($cantidad, $precio, 2)];
+        }
+        $this->ordenDelCorreo('26120960001726', $this->sala, '36.60', lineas: $lineas);
+        $productos = fn (int $leche, int $cocada): array => [['producto' => 'ORD-0', 'cantidad' => $leche], ['producto' => 'ORD-1', 'cantidad' => $cocada]];
+
+        $respuesta = $this->dejar(['orden_compra' => '26120960001726', 'productos' => $productos(24, 12)]);
+        $this->assertSame('hecho', $respuesta['estado'], $respuesta['texto']);
+        $this->assertStringContainsString("Ojo: la orden de compra no es igual a este borrador. Prueba cocada: orden 24, borrador 12. Prueba dulce de leche: orden 12, borrador 24. La orden suma \$36.60 y este borrador \$37.20, sin IVA y antes del descuento.\n", $respuesta['texto']);
+        Dte::sole()->delete();
+
+        $this->assertStringNotContainsString('Ojo', $this->dejar(['orden_compra' => '26120960001726', 'productos' => $productos(12, 24)])['texto']);
     }
 
     public function test_la_orden_cabal_leida_de_su_pdf_no_avisa_aunque_haya_descuento_e_iva(): void

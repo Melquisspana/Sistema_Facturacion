@@ -13,6 +13,7 @@ use App\Models\Cobros\CobroEvento;
 use App\Models\Cobros\CobroSolicitud;
 use App\Models\Dte;
 use App\Models\DteLinea;
+use App\Models\OrdenCompraRecibida;
 use App\Models\PpqAlbaran;
 use App\Models\PpqItem;
 use App\Models\PpqLote;
@@ -201,6 +202,19 @@ class CobrosFichaCcfTest extends TestCase
 
         $respuesta->assertSeeText('Producto ficticio');
         $respuesta->assertDontSee(route('facturacion.imprimir', $this->ccf), false);
+    }
+
+    public function test_si_su_orden_llego_por_correo_el_boton_dice_que_salen_los_dos(): void
+    {
+        $documento = $this->seguimiento();
+        $this->ficha($documento)->assertOk()->assertDontSee('Imprimir CCF y orden');
+
+        OrdenCompraRecibida::olvidarInstalacion();
+        OrdenCompraRecibida::create([
+            'numero' => $this->ccf->numero_orden_compra, 'pdf_path' => 'ppq/ordenes-compra/x.pdf', 'pdf_hash' => hash('sha256', 'x'),
+            'gmail_message_id' => 'm-1', 'estado' => OrdenCompraRecibida::LEIDA,
+        ]);
+        $this->ficha($documento)->assertOk()->assertSee('Imprimir CCF y orden')->assertSee(route('facturacion.imprimir', $this->ccf), false);
     }
 
     public function test_sin_permiso_de_cobros_no_entra(): void

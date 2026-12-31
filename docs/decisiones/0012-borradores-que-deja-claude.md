@@ -27,7 +27,8 @@ Un programa que lee correos y PDF se puede equivocar o lo pueden engañar. Por e
 
   No hay campo para decir «hacelo igual»: lo podría llenar Claude solo al reintentar. Esos casos van por la pantalla. Si la sala tiene un pedido que la fábrica todavía no mandó, ese día ya salió otro CCF o hay otro borrador con los mismos productos y cantidades y otra orden, no frena: lo avisa en la respuesta, porque puede ser otra venta.
 - **La orden contra la del correo.** Con el borrador ya hecho, la respuesta avisa, sin frenar:
-  - si esa orden llegó por correo y su total no es el **subtotal** del CCF. Los dos son la suma de los renglones, sin IVA y antes del descuento; el total a pagar no sirve para comparar. Se perdona medio centavo por renglón, por el redondeo, y siempre menos que media unidad del producto más barato;
+  - si esa orden llegó por correo y no trae los mismos productos (por código de barras), cantidades o precios: los nombra uno por uno, con los dos montos. Es la misma comparación que después la pantalla hace confirmar para generar o emitir;
+  - si llegó pero no se pudieron leer sus productos, y su total no es el **subtotal** del CCF. Los dos son la suma de los renglones, sin IVA y antes del descuento; el total a pagar no sirve para comparar. Se perdona medio centavo por renglón, por el redondeo, y siempre menos que media unidad del producto más barato;
   - si no está entre las que se pudieron leer del correo y la sala tiene otras sin facturar: nombra la que más se le parece. Si la sala no tiene ninguna, no dice nada.
 - **Los avisos llegan a quien emite.** Quedan en la bitácora con el borrador: los muestran la ficha y el editor mientras sea borrador, y vuelven a salir si se repite el pedido.
 - **El mismo pedido no se duplica.** El servidor calcula una huella (cliente, sala, orden y productos con cantidad) y, en las 24 horas siguientes, devuelve el mismo documento o, si Hacienda lo rechazó y se duplicó, la copia que vale. Si ese borrador se eliminó, se puede volver a pedir.
@@ -84,6 +85,6 @@ Las tres primeras traen `estado`, `texto`, `enlace` (o `null`) y `preguntas`. Ca
 
 Melqui deja un crédito fiscal listo para revisar sin abrir la computadora, y lo peor que puede pasar si Claude se equivoca o lo engañan son 5 borradores marcados que nadie emitió: no toman número, no van a Hacienda y se eliminan con un toque.
 
-A cambio, Claude frena de más en los casos raros (un cliente sin algún dato que Hacienda pide, un envío viejo sin facturar, una orden mal escrita) y esos se resuelven en la pantalla. Si se dictó 24 en vez de 12, solo se nota cuando la orden llegó por correo con su total, y es un aviso; que el total cuadre tampoco dice que los productos sean los mismos. Eso lo frena la revisión de quien emite.
+A cambio, Claude frena de más en los casos raros (un cliente sin algún dato que Hacienda pide, un envío viejo sin facturar, una orden mal escrita) y esos se resuelven en la pantalla. Si se dictó 24 en vez de 12, solo se nota cuando la orden llegó por correo, y es un aviso; si de ella solo se leyó el total, que cuadre no dice que los productos sean los mismos. Eso lo frena la revisión de quien emite.
 
 Si se quiere quitar un freno o que Claude haga algo más, se cambia esta decisión, no el código a escondidas.

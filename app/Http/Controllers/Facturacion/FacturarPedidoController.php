@@ -29,7 +29,7 @@ class FacturarPedidoController extends Controller
         $volver = fn () => $request->esDirecto() ? redirect()->to($request->formulario()) : back();
 
         try {
-            $dte = $facturar->crear($pedido, $request->validated(), $request->user());
+            $dte = $facturar->crear($pedido, $request->validated(), $request->user(), $request->esDirecto());
         } catch (OrdenCompraRequeridaException $e) {
             return $volver()->withInput()->withErrors(['numero_orden_compra' => $e->getMessage()]);
         } catch (ValidationException $e) {

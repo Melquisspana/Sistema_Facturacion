@@ -1,7 +1,7 @@
 {{-- Facturación › «Llegó de pedidos» (docs/GUIA_PANTALLAS.md, «Llegó de pedidos», 24/11/2026):
      una fila por sala (= por pedido) con su estado, la OC y «Facturar»; los productos se ven
-     al tocar la fila. Abre con todo lo que falta facturar, de cualquier día, en grupos: «Para
-     facturar (OC lista)», «Esperando OC», «Esperando el resto» y, cerrado al final, lo
+     al tocar la fila. Abre con todo lo que falta facturar, de cualquier día, en grupos: «Orden
+     distinta al pedido» (30/12/2026), «Para facturar (OC lista)», «Esperando OC», «Esperando el resto» y, cerrado al final, lo
      facturado hoy. El día es un filtro aparte y las zonas, pastillas para mirar, como en
      Rutas › «Por entregar».
 
@@ -110,7 +110,13 @@
                     @else
                         <section aria-labelledby="grupo-{{ $grupo['clave'] }}" class="mt-6">
                             <h2 id="grupo-{{ $grupo['clave'] }}" class="{{ $titulo }}">{{ $grupo['titulo'] }} <span class="text-sm font-normal text-gray-500">· {{ $grupo['pedidos']->count() }}</span></h2>
-                            @if ($grupo['clave'] === 'esperando_resto')
+                            @if ($grupo['clave'] === 'distinta')
+                                <p class="mt-1 text-sm text-gray-600">La orden que mandó la sala no trae lo mismo que el pedido.
+                                    @can('create', App\Models\Dte::class)
+                                        Si es poca la diferencia, tocá «Facturar así». Si viene mal, «Esperar orden nueva» la descarta; se puede deshacer.
+                                    @endcan
+                                </p>
+                            @elseif ($grupo['clave'] === 'esperando_resto')
                                 <p class="mt-1 text-sm text-gray-600">Ya se facturó lo que llegó; falta que Pedidos mande el resto. Cuando llegue, sale arriba para facturar.</p>
                             @endif
                             <ul class="mt-3 space-y-3">

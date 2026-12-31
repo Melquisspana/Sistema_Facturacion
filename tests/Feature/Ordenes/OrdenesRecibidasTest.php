@@ -23,6 +23,7 @@ use App\Services\Dte\DtePdfService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use setasign\Fpdi\Fpdi;
@@ -164,6 +165,25 @@ class OrdenesRecibidasTest extends TestCase
             ->assertSee(route('facturacion.ordenes-recibidas.pdf', $pendiente));
 
         $this->assertSame([$pendiente->id], OrdenCompraRecibida::sinFacturar()->pluck('id')->all());
+    }
+
+    public function test_la_descartada_sale_solo_en_todas_y_dice_descartada(): void
+    {
+        $this->pantallaPrendida();
+        $sala = $this->sala('0932');
+        $descartada = $this->orden('261209320017265', $sala);
+        $descartada->update(['estado' => OrdenCompraRecibida::DESCARTADA]);
+        // La que le dejó su número a la corregida: tampoco es una «sin leer».
+        $sinNumero = $this->orden(null, $sala);
+        $sinNumero->update(['estado' => OrdenCompraRecibida::DESCARTADA]);
+        $this->actingAs($this->usuario(['dte.ver']));
+
+        $this->get(route('facturacion.ordenes-recibidas.index'))->assertOk()->assertSee('No hay órdenes sin facturar.');
+        $todas = $this->get(route('facturacion.ordenes-recibidas.index', ['ver' => 'todas']))->assertOk()
+            ->assertSee('261209320017265')->assertSee(route('facturacion.ordenes-recibidas.pdf', $sinNumero))
+            ->assertDontSee('Sin leer');
+        $this->assertSame(2, substr_count($todas->getContent(), '>Descartada<'));
+        $this->assertSame(0, substr_count($todas->getContent(), '>Sin facturar<') - 1, 'solo la opción del filtro');
     }
 
     /** @return array<string, array{0: EstadoDte, 1: bool}> */
@@ -317,6 +337,66 @@ class OrdenesRecibidasTest extends TestCase
         $this->actingAs($usuario)->get(route('facturacion.show', $dte))
             ->assertSee('Ver orden de compra')
             ->assertSee(route('facturacion.pdf', $dte));
+    }
+
+    // --- Imprimir ---
+
+    public function test_imprimir_un_ccf_generado_saca_tambien_su_orden(): void
+    {
+        $sala = $this->sala('0932');
+        $this->orden('261109320017265', $sala, paginas: 2);
+        $dte = $this->ccf('261109320017265', $sala, EstadoDte::Generado);
+        $usuario = $this->usuario(['dte.ver']);
+        $paginasCcf = $this->paginas(app(DtePdfService::class)->bytes($dte));
+
+        $respuesta = $this->actingAs($usuario)->get(route('facturacion.imprimir', $dte))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('inline', (string) $respuesta->headers->get('Content-Disposition'));
+        $this->assertSame($paginasCcf + 2, $this->paginas($respuesta->getContent()));
+
+        // El botón lo dice en los dos lugares de la ficha, y «PDF + orden» ya no hace falta.
+        $ficha = $this->actingAs($usuario)->get(route('facturacion.show', $dte))->assertOk()->assertDontSee('PDF + orden');
+        $this->assertSame(2, substr_count($ficha->getContent(), 'Imprimir CCF y orden'));
+
+        // Descargar sigue siendo solo el CCF.
+        $this->assertSame($paginasCcf, $this->paginas($this->get(route('facturacion.pdf.descargar', $dte))->assertOk()->getContent()));
+    }
+
+    public function test_un_borrador_o_un_ccf_sin_su_orden_se_imprimen_solos(): void
+    {
+        $sala = $this->sala('0932');
+        $this->orden('261109320017265', $sala);
+        $borrador = $this->ccf('261109320017265', $sala);
+        $sinOrden = $this->ccf('261109320099999', $sala, EstadoDte::Generado);
+        $usuario = $this->usuario(['dte.ver']);
+
+        foreach ([$borrador, $sinOrden] as $dte) {
+            $pdf = $this->actingAs($usuario)->get(route('facturacion.imprimir', $dte))->assertOk()->getContent();
+            $this->assertSame($this->paginas(app(DtePdfService::class)->bytes($dte)), $this->paginas($pdf));
+            $this->get(route('facturacion.show', $dte))->assertOk()->assertDontSee('Imprimir CCF y orden');
+        }
+        $this->get(route('facturacion.show', $borrador))->assertSee('PDF + orden');
+        $this->actingAs($this->usuario(['ppq.ver']))->get(route('facturacion.imprimir', $sinOrden))->assertForbidden();
+    }
+
+    public function test_enviar_el_correo_abre_lo_que_se_imprime_y_si_no_se_puede_unir_no_pierde_el_aviso(): void
+    {
+        Queue::fake();
+        $sala = $this->sala('0932');
+        $this->orden('261109320017265', $sala, pdf: '%PDF-1.7 no es un pdf de verdad');
+        $dte = $this->ccf('261109320017265', $sala, EstadoDte::Generado);
+        $dte->forceFill(['json_generado_path' => 'dte/json/prueba.json'])->saveQuietly();
+        Storage::disk((string) config('dte.storage.disk', 'local'))->put('dte/json/prueba.json', '{"identificacion":{"x":1}}');
+
+        $this->actingAs($this->usuario(['dte.ver', 'dte.enviar-correo']))
+            ->post(route('facturacion.correo.enviar', $dte), ['destinatarios' => 'cliente@cliente.example.com'])
+            ->assertRedirect(route('facturacion.imprimir', $dte));
+        Queue::assertPushed(EnviarDteCorreo::class);
+
+        $this->get(route('facturacion.imprimir', $dte))->assertRedirect(route('facturacion.show', $dte));
+        $this->get(route('facturacion.show', $dte))->assertOk()
+            ->assertSee('Correo en cola para envío a: cliente@cliente.example.com')
+            ->assertSee('el PDF de la orden de compra no se puede unir');
     }
 
     public function test_el_pdf_normal_y_el_correo_siguen_siendo_solo_el_ccf(): void

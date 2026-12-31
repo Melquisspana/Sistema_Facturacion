@@ -13,6 +13,7 @@ use App\Models\PedidoSalaEnvioLinea;
 use App\Models\PedidoSalaLinea;
 use App\Models\Ruta;
 use App\Services\Rutas\FacturarPedido;
+use App\Services\Rutas\OrdenDelPedido;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosOficina;
 use App\Services\Rutas\PedidosSala;
@@ -104,10 +105,12 @@ class PedidoSalaController extends Controller
     }
 
     /**
-     * La OC del pedido y si «Facturar» va directo al borrador ({@see FacturarPedido::oc()} y
-     * {@see FacturarPedido::vaDirecto()}), con `sala.cliente` y `envios.dte` ya cargados.
+     * La OC del pedido, si «Facturar» va directo al borrador ({@see FacturarPedido::oc()} y
+     * {@see FacturarPedido::vaDirecto()}) y si la orden del correo es igual al pedido
+     * ({@see OrdenDelPedido::revisar()}), con `sala.cliente`, `lineas.producto`, `envios.lineas` y
+     * `envios.dte` ya cargados.
      *
-     * @return array{propuestas: list<string>, titulo: string, aviso: ?string, lista: bool, directo: bool}
+     * @return array<string, mixed>
      */
     private static function ocParaFacturar(PedidoSala $pedido): array
     {
@@ -117,7 +120,9 @@ class PedidoSalaController extends Controller
             OrdenCompraRecibida::ccfPorNumero([$numero])[$numero] ?? null,
             FacturarPedido::otroSinOc($pedido, FacturarPedido::sinOcPorSala($pedido->cliente_sucursal_id)));
 
-        return $oc + ['directo' => FacturarPedido::vaDirecto($pedido, $estado, $oc, FacturarPedido::emisorSolo())];
+        $oc['directo'] = FacturarPedido::vaDirecto($pedido, $estado, $oc, FacturarPedido::emisorSolo());
+
+        return app(OrdenDelPedido::class)->revisar(collect([$pedido]), [$pedido->id => $estado], [$pedido->id => $oc])[$pedido->id];
     }
 
     /**

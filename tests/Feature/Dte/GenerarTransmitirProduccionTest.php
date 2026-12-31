@@ -6,6 +6,7 @@ use App\Models\Cliente;
 use App\Models\Dte;
 use App\Models\Empresa;
 use App\Models\Establecimiento;
+use App\Models\OrdenCompraRecibida;
 use App\Models\PuntoVenta;
 use App\Models\User;
 use App\Services\Dte\DteGeneracionService;
@@ -226,6 +227,36 @@ class GenerarTransmitirProduccionTest extends TestCase
 
         // Sin la casilla: avisa y no hace nada (generar() no corre).
         $this->emitir($ccf)->assertSessionHas('error', fn (string $e) => str_contains($e, 'tiene 16 dígitos'));
+        $this->assertSame('borrador', $ccf->fresh()->estado->value);
+
+        $this->emitir($ccf, ['confirmar_avisos_oc' => 1])->assertRedirect();
+        $this->assertSame('aceptado', $ccf->fresh()->estado->value);
+    }
+
+    public function test_si_la_orden_del_correo_no_es_igual_se_emite_solo_si_se_confirma(): void
+    {
+        $this->preflightVerde();
+        $gen = Mockery::mock(DteGeneracionService::class);
+        $gen->shouldReceive('generar')->once()
+            ->withArgs(fn (Dte $dte, $usuario, $motivo, array $avisos) => in_array('Cocada de prueba: orden 3, CCF 0.', $avisos, true))
+            ->andReturnUsing(function (Dte $dte) {
+                $dte->forceFill([
+                    'estado' => 'generado', 'numero_control' => 'DTE-03-M001P001-000000000001094',
+                    'codigo_generacion' => (string) Str::uuid(), 'json_generado_path' => 'dte/json/x.json',
+                ])->save();
+
+                return $dte;
+            });
+        $this->app->instance(DteGeneracionService::class, $gen);
+        OrdenCompraRecibida::olvidarInstalacion();
+        OrdenCompraRecibida::create([
+            'numero' => '261201234567890', 'total' => '3.75', 'pdf_path' => 'ppq/ordenes-compra/x.pdf', 'pdf_hash' => hash('sha256', 'x'),
+            'gmail_message_id' => 'm-1', 'estado' => OrdenCompraRecibida::LEIDA,
+            'lineas' => [['codigo' => '7400000000011', 'articulo' => 'Cocada de prueba', 'cantidad' => '3.000', 'precio' => '1.2500', 'total' => '3.75']],
+        ]);
+        $ccf = $this->ccf('borrador', ['numero_control' => null, 'codigo_generacion' => null, 'json_generado_path' => null, 'numero_orden_compra' => '261201234567890']);
+
+        $this->emitir($ccf)->assertSessionHas('error', fn (string $e) => str_contains($e, 'Cocada de prueba: orden 3, CCF 0.'));
         $this->assertSame('borrador', $ccf->fresh()->estado->value);
 
         $this->emitir($ccf, ['confirmar_avisos_oc' => 1])->assertRedirect();

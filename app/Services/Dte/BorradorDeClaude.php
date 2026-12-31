@@ -19,6 +19,7 @@ use App\Models\PedidoSalaEnvio;
 use App\Models\Producto;
 use App\Services\Ppq\OrdenCompraParser;
 use App\Support\Dinero;
+use App\Support\Dte\ComparacionOrdenCompra;
 use App\Support\Dte\CondicionOperacion;
 use App\Support\Dte\OrdenProductosOc;
 use App\Support\Dte\ReglaOrdenCompra;
@@ -286,7 +287,7 @@ class BorradorDeClaude
             return null;
         }
 
-        return 'Dijiste '.self::precio(Dinero::de($dicho)).' para «'.$producto->nombre.'» y en el sistema está a '.self::precio($precio['precio'])
+        return 'Dijiste $'.Dinero::precio(Dinero::de($dicho)).' para «'.$producto->nombre.'» y en el sistema está a $'.Dinero::precio($precio['precio'])
             .' sin IVA ('.self::ORIGENES[$precio['origen']].'). ¿Va con el del sistema? Si cambió, cargalo primero en Productos.';
     }
 
@@ -308,7 +309,8 @@ class BorradorDeClaude
 
         $dte = new Dte(['tipo_dte' => TipoDte::CreditoFiscal->value, 'estado' => EstadoDte::Borrador->value, 'numero_orden_compra' => $orden]);
         $dte->setRelation('cliente', $cliente)->setRelation('clienteSucursal', $sala);
-        foreach (ReglaOrdenCompra::avisos($dte) as $aviso) {
+        // Solo el número: sus productos se comparan con el borrador ya hecho ({@see avisoDeLaOrden()}).
+        foreach (ReglaOrdenCompra::avisosDeForma($dte) as $aviso) {
             $preguntas[] = self::pregunta('orden_compra', $aviso.' Si está bien así, hacelo por la pantalla.');
         }
     }
@@ -556,9 +558,10 @@ class BorradorDeClaude
     }
 
     /**
-     * Lo que no cuadra entre el borrador y las órdenes que se leyeron del correo: el monto de esa
-     * orden o, si no está, que la sala tenga otra sin facturar. Solo avisa: lo dictado puede
-     * estar bien y ser la orden la que cambió, la que todavía no llegó o la que no se pudo leer.
+     * Lo que no cuadra entre el borrador y las órdenes que se leyeron del correo: los productos
+     * de esa orden (o su monto, si no se pudieron leer) o, si no está, que la sala tenga otra sin
+     * facturar. Solo avisa: lo dictado puede estar bien y ser la orden la que cambió, la que
+     * todavía no llegó o la que no se pudo leer. Al emitirlo, la pantalla sí lo pide confirmar.
      */
     private function avisoDeLaOrden(Dte $dte, Cliente $cliente, ?ClienteSucursal $sala): ?string
     {
@@ -566,6 +569,11 @@ class BorradorDeClaude
             return null;
         }
         if (($recibida = OrdenCompraRecibida::deCcf($dte)) !== null) {
+            $comparacion = ReglaOrdenCompra::comparacion($dte);
+            if ($comparacion !== null && $comparacion->estado !== ComparacionOrdenCompra::SIN_LEER) {
+                return $comparacion->estado === ComparacionOrdenCompra::IGUAL ? null : 'Ojo: '.Str::lcfirst(implode(' ', $comparacion->avisos('borrador')));
+            }
+
             return $recibida->total === null || self::cuadraElTotal((string) $recibida->total, $dte) ? null
                 : 'Ojo: la orden que llegó por correo suma $'.number_format((float) $recibida->total, 2).' y este borrador $'.number_format((float) $dte->subtotal, 2)
                     .', los dos sin IVA y antes del descuento. Revisá los productos, las cantidades y los precios.';
@@ -780,7 +788,7 @@ class BorradorDeClaude
             $sala === null ? null : 'Sala: '.$sala->nombre,
             filled($dte->numero_orden_compra) ? 'Orden: '.$dte->numero_orden_compra : null,
             'Condición: '.($dte->getAttribute('condicion_operacion') ?? CondicionPago::Contado)->label(),
-            ...$lineas->map(fn (DteLinea $l) => '- '.(int) $l->cantidad.' × '.$l->descripcion.' a '.self::precio((string) $l->precio_unitario)
+            ...$lineas->map(fn (DteLinea $l) => '- '.(int) $l->cantidad.' × '.$l->descripcion.' a $'.Dinero::precio((string) $l->precio_unitario)
                 .(isset($origenes[$l->producto_id]) ? ' ('.self::ORIGENES[$origenes[$l->producto_id]].')' : ''))->all(),
             'Los precios van sin IVA.',
             'Descuento: '.(float) $dte->descuento_porcentaje_aplicado.' %',
@@ -797,14 +805,6 @@ class BorradorDeClaude
         ]);
 
         return $cliente->nombre.($datos === [] ? '' : ' ('.implode(', ', $datos).')');
-    }
-
-    /** Con todos sus decimales y dos como mínimo: «$1.0375», «$1.05». */
-    private static function precio(string $precio): string
-    {
-        [$entero, $decimales] = explode('.', $precio.'.');
-
-        return '$'.$entero.'.'.str_pad(rtrim($decimales, '0'), 2, '0');
     }
 
     private static function ficha(Dte $dte): string

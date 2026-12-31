@@ -24,6 +24,7 @@ use App\Models\Cobros\CobroEvento;
 use App\Models\Cobros\CobroSolicitud;
 use App\Models\Cobros\CobroSolicitudItem;
 use App\Models\Dte;
+use App\Models\OrdenCompraRecibida;
 use App\Models\PpqAlbaran;
 use App\Models\PpqItem;
 use App\Models\SalidaRutaEntrega;
@@ -297,6 +298,7 @@ class CobrosController extends Controller
             'diferenciaAlbaran' => $entregaFicha === null ? null
                 : $devoluciones->diferencia($documento, $entregaFicha, $notasDevolucion),
             'documento' => $documento,
+            'ordenRecibida' => $documento->dte instanceof Dte ? OrdenCompraRecibida::deCcf($documento->dte) : null,
             'veredicto' => $veredicto,
             'notas' => $this->notasDelCcf($documento),
             'corregible' => $corregible,

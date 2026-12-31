@@ -285,7 +285,8 @@
 
                                 {{-- Órdenes que llegaron por correo para esta sala y no tienen CCF (de la
                                      más nueva a la más vieja). Elegir una llena el campo; se puede
-                                     seguir escribiendo a mano. --}}
+                                     seguir escribiendo a mano. Con un pedido, cada una dice si es igual
+                                     o distinta (OrdenDelPedido::enElFormulario). --}}
                                 <div x-show="ordenesSala.length > 0" x-cloak class="mt-3">
                                     <p class="text-sm font-medium text-gray-700">Órdenes recibidas de esta sala sin CCF</p>
                                     <ul class="mt-2 space-y-2">
@@ -297,6 +298,9 @@
                                                         :aria-pressed="ordenElegida === orden.numero">
                                                     <span class="font-mono font-medium text-gray-800" x-text="orden.numero"></span>
                                                     <span class="text-xs text-gray-500" x-text="orden.detalle"></span>
+                                                    @if ($conPedido)
+                                                        <span class="text-xs font-medium" :class="orden.contra_pedido === 'Igual al pedido' ? 'text-green-700' : 'text-amber-800'" x-text="orden.contra_pedido"></span>
+                                                    @endif
                                                 </button>
                                             </li>
                                         </template>

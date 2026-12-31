@@ -10,9 +10,11 @@ use App\Models\PedidoSala;
 use App\Models\PedidoSalaLinea;
 use App\Policies\PedidoSalaPolicy;
 use App\Services\Rutas\FacturarPedido;
+use App\Services\Rutas\OrdenDelPedido;
 use App\Services\Rutas\PedidosFabrica;
 use App\Services\Rutas\PedidosSala;
 use App\Services\Rutas\ReglasPedidoSala;
+use App\Support\Dte\ComparacionOrdenCompra;
 use App\Support\HoraNegocio;
 use App\Support\OrdenCompra;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,10 +26,11 @@ use Illuminate\View\View;
 /**
  * Facturación › «Llegó de pedidos» (Melqui, 24/11/2026): una fila por pedido (= por sala)
  * con su estado, la OC y «Facturar»; los productos se ven al tocar la fila. Abre con TODO lo
- * que falta facturar, sin importar el día, en grupos ({@see self::GRUPOS}): lo que se puede
- * facturar ya, lo que espera la OC, lo que espera el resto (salió una parte y ya se facturó:
- * sin «Facturar», para que el resto no salga en otro CCF con la misma OC sin que nadie lo
- * note) y lo facturado hoy, cerrado al final. Con `fecha`, lo que salió de pedidos ese día,
+ * que falta facturar, sin importar el día, en grupos ({@see self::GRUPOS}): la orden del
+ * correo que no es igual al pedido (30/12/2026), lo que se puede facturar ya, lo que espera
+ * la OC, lo que espera el resto (salió una parte y ya se facturó: sin «Facturar», para que el
+ * resto no salga en otro CCF con la misma OC sin que nadie lo note) y lo facturado hoy,
+ * cerrado al final. Con `fecha`, lo que salió de pedidos ese día,
  * en los mismos grupos. Pastillas por zona (`ruta`, como en Rutas › «Por entregar»), solo
  * para mirar.
  *
@@ -37,18 +40,21 @@ use Illuminate\View\View;
  *  - `zonas`: [clave, nombre, cuantos]; `ruta` (?string): la elegida; `filtroInvalido`.
  *  - `facturacion[pedido_id]` ({@see FacturarPedido::estado()}) y `oc[pedido_id]`
  *    ({@see FacturarPedido::oc()}, más `directo`: «Facturar» va directo al borrador,
- *    {@see FacturarPedido::vaDirecto()}). Sin consultas por fila.
+ *    {@see FacturarPedido::vaDirecto()}; y lo de la orden del correo contra el pedido,
+ *    {@see OrdenDelPedido::revisar()}). Sin consultas por fila.
  *  - `otrosDiasSinFacturar` (int): con `fecha`, los pedidos con algo por facturar que no
  *    salieron ese día; sin `fecha`, 0 (ya se ve todo).
  *
  * La fábrica nunca factura: lo hace la oficina con la OC. Pide `dte.ver`: la fábrica y quien
  * no ve Facturación reciben 403. Facturar pide además `dte.gestionar` (FacturarPedidoController),
- * igual que «Volvió a la fábrica» ({@see self::volvio()}).
+ * igual que «Volvió a la fábrica» ({@see self::volvio()}) y que descartar una orden mal hecha
+ * o volver a usarla ({@see self::esperarOrden()}, {@see self::usarOrden()}).
  */
 class PorFacturarController extends Controller
 {
     /** Los grupos, en el orden de la pantalla. */
     private const GRUPOS = [
+        'distinta' => 'Orden distinta al pedido',
         'para_facturar' => 'Para facturar (OC lista)',
         'esperando_oc' => 'Esperando OC',
         'esperando_resto' => 'Esperando el resto',
@@ -57,7 +63,7 @@ class PorFacturarController extends Controller
 
     private const SIN_ZONA = 'sin';
 
-    public function index(Request $request): View
+    public function index(Request $request, OrdenDelPedido $ordenes): View
     {
         Gate::authorize('viewAny', Dte::class);
         $filtro = $request->validate([
@@ -109,14 +115,21 @@ class PorFacturarController extends Controller
         $emisorSolo = FacturarPedido::emisorSolo();
         $oc = [];
         $facturacion = [];
-        $grupoDe = [];
         foreach ($todos as $pedido) {
             $estado = $facturacion[$pedido->id] = FacturarPedido::estado($pedido);
             $oc[$pedido->id] = FacturarPedido::oc($pedido, $estado, $ocCorreo[$pedido->cliente_sucursal_id] ?? [],
                 $conCcf[OrdenCompra::normalizar($pedido->numero_orden_compra)] ?? null, FacturarPedido::otroSinOc($pedido, $sinOc));
             // Una sola OC clara: «Facturar» va directo al borrador (24/11/2026).
             $oc[$pedido->id]['directo'] = FacturarPedido::vaDirecto($pedido, $estado, $oc[$pedido->id], $emisorSolo);
+        }
+        $oc = $ordenes->revisar($todos, $facturacion, $oc);
+
+        $grupoDe = [];
+        foreach ($todos as $pedido) {
+            $estado = $facturacion[$pedido->id];
             $grupoDe[$pedido->id] = match (true) {
+                // La que igual hay que revisar por otra cosa (el aviso) sigue en «Esperando OC».
+                $oc[$pedido->id]['aviso'] === null && $oc[$pedido->id]['comparacion']?->estado === ComparacionOrdenCompra::DISTINTA => 'distinta',
                 $estado['por_facturar']->isNotEmpty() || $estado['borrador'] !== null => $oc[$pedido->id]['lista'] ? 'para_facturar' : 'esperando_oc',
                 ReglasPedidoSala::enParte($pedido) => 'esperando_resto',
                 default => 'facturados',
@@ -183,5 +196,30 @@ class PorFacturarController extends Controller
         return back()->with('status', $cambio
             ? 'El pedido de «'.$pedido->nombreSala().'» quedó cerrado: volvió a la fábrica.'
             : 'Ese pedido ya estaba marcado: volvió a la fábrica.');
+    }
+
+    /**
+     * «Esperar orden nueva» (30/12/2026): la sala mandó mal la orden; se descarta y el pedido
+     * queda esperando otra ({@see OrdenDelPedido::esperarNueva()}). Lo puede quien factura.
+     */
+    public function esperarOrden(Request $request, PedidoSala $pedido, OrdenCompraRecibida $orden, OrdenDelPedido $ordenes): RedirectResponse
+    {
+        Gate::authorize('create', Dte::class);
+        Gate::authorize('view', $pedido);
+
+        return back()->with('status', $ordenes->esperarNueva($pedido, $orden, $request->user())
+            ? 'Orden '.$orden->numero.' descartada. Cuando llegue la nueva por correo, se compara sola con el pedido.'
+            : 'Esa orden ya estaba descartada.');
+    }
+
+    /** «Volver a usarla»: deshace {@see self::esperarOrden()}, con el mismo permiso. */
+    public function usarOrden(Request $request, PedidoSala $pedido, OrdenCompraRecibida $orden, OrdenDelPedido $ordenes): RedirectResponse
+    {
+        Gate::authorize('create', Dte::class);
+        Gate::authorize('view', $pedido);
+
+        return back()->with('status', $ordenes->volverAUsar($pedido, $orden, $request->user())
+            ? 'Se vuelve a usar la orden '.$orden->numero.'.'
+            : 'Esa orden ya se estaba usando.');
     }
 }

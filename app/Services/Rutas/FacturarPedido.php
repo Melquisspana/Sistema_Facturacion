@@ -23,6 +23,7 @@ use App\Support\Dte\ReglaOrdenCompra;
 use App\Support\Dte\ResuelveEmisorUnico;
 use App\Support\OrdenCompra;
 use App\Support\Sala;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +70,9 @@ class FacturarPedido
      * (24/11/2026). No va directo ni viene puesta: se elige en el formulario, viendo su detalle.
      */
     public const OC_DE_OTRO_PEDIDO = 'La sala tiene otro pedido sin OC: revisá de cuál es esta OC.';
+
+    /** «Facturar» de una lista vieja, con una orden que mientras tanto se descartó. */
+    public const OC_DESCARTADA = 'Esa orden se descartó y se espera una nueva. Si igual va con esa, tocá «Crear borrador».';
 
     /** Bitácora de {@see pasarAlCcfQueCorrige()}. */
     public const PASO_AL_QUE_CORRIGE = 'el CCF que corrige se quedó con lo que llegó del pedido';
@@ -122,13 +126,14 @@ class FacturarPedido
      * pedido: lo que mande el formulario se ignora.
      *
      * @param  array<string, mixed>  $datosCabecera  ya validados por FacturarPedidoRequest
+     * @param  bool  $directo  el número lo mandó el botón de la fila, no una persona: una orden descartada no pasa
      *
      * @throws ValidationException
      * @throws OrdenCompraRequeridaException
      */
-    public function crear(PedidoSala $pedido, array $datosCabecera, User $usuario): Dte
+    public function crear(PedidoSala $pedido, array $datosCabecera, User $usuario, bool $directo = false): Dte
     {
-        return DB::transaction(function () use ($pedido, $datosCabecera, $usuario) {
+        return DB::transaction(function () use ($pedido, $datosCabecera, $usuario, $directo) {
             // Candados en el MISMO orden que PedidosFabrica::anularEnvio: pedido → líneas →
             // envíos. El primer statement es el del pedido (ver la nota de PedidosFabrica).
             $pedido = PedidoSala::whereKey($pedido->id)->lockForUpdate()->firstOrFail();
@@ -155,6 +160,10 @@ class FacturarPedido
             }
             if ($this->borradorAbierto($pedido) !== null) {
                 throw ValidationException::withMessages(['pedido' => self::BORRADOR_ABIERTO]);
+            }
+            $numero = OrdenCompra::normalizar($datosCabecera['numero_orden_compra'] ?? null);
+            if ($directo && (OrdenCompraRecibida::porNumero([$numero])[$numero] ?? null)?->estado === OrdenCompraRecibida::DESCARTADA) {
+                throw ValidationException::withMessages(['numero_orden_compra' => self::OC_DESCARTADA]);
             }
 
             $envios->load('lineas.linea.producto');
@@ -388,21 +397,32 @@ class FacturarPedido
     }
 
     /**
-     * Por sala, los pedidos que todavía pueden llevar una OC del correo: de sala, vigentes, sin
-     * la OC del vendedor, sin ningún CCF (tampoco en borrador) y por mandar o con algo por
-     * facturar. Una sola consulta para todas las salas (o solo para una).
+     * Los pedidos de sala vigentes, sin ningún CCF (tampoco en borrador) y por mandar o con algo
+     * por facturar: los que todavía pueden llevar una OC.
+     *
+     * @return Builder<PedidoSala>
+     */
+    public static function abiertosSinCcf(): Builder
+    {
+        return PedidoSala::query()
+            ->where('origen', OrigenPedidoSala::Sala->value)
+            ->vigentes()
+            ->where(fn ($q) => $q->porMandar()->orWhereHas('envios', fn ($e) => $e->porFacturar()))
+            ->whereDoesntHave('envios', fn ($e) => $e->vigentes()->whereHas('dte', fn ($d) => $d->cuentaComoFacturado()));
+    }
+
+    /**
+     * Por sala, los pedidos que todavía pueden llevar una OC del correo: los abiertos
+     * ({@see abiertosSinCcf()}) sin la OC del vendedor. Una sola consulta para todas las salas
+     * (o solo para una).
      *
      * @return array<int, list<int>> [cliente_sucursal_id => ids de pedido]
      */
     public static function sinOcPorSala(?int $salaId = null): array
     {
-        return PedidoSala::query()
-            ->where('origen', OrigenPedidoSala::Sala->value)
-            ->vigentes()
+        return self::abiertosSinCcf()
             ->when($salaId !== null, fn ($q) => $q->where('cliente_sucursal_id', $salaId), fn ($q) => $q->whereNotNull('cliente_sucursal_id'))
             ->where(fn ($q) => $q->whereNull('numero_orden_compra')->orWhere('numero_orden_compra', ''))
-            ->where(fn ($q) => $q->porMandar()->orWhereHas('envios', fn ($e) => $e->porFacturar()))
-            ->whereDoesntHave('envios', fn ($e) => $e->vigentes()->whereHas('dte', fn ($d) => $d->cuentaComoFacturado()))
             ->get(['id', 'cliente_sucursal_id'])
             ->groupBy('cliente_sucursal_id')
             ->map(fn ($pedidos) => $pedidos->pluck('id')->all())

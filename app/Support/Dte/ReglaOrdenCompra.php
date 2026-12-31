@@ -6,6 +6,8 @@ use App\Enums\TipoDte;
 use App\Models\Cliente;
 use App\Models\ClienteSucursal;
 use App\Models\Dte;
+use App\Models\DteLinea;
+use App\Models\OrdenCompraRecibida;
 use App\Support\HoraNegocio;
 use App\Support\OrdenCompra;
 use App\Support\Sala;
@@ -126,13 +128,47 @@ final class ReglaOrdenCompra
     }
 
     /**
-     * Avisos que se confirman antes de generar el CCF: la forma de la orden, la sala
-     * sin código y la orden que trae el código de otra sala. Vacío si el documento no
-     * exige orden de compra. La orden vacía no avisa acá: la generación ya la frena por su cuenta.
+     * Todo lo que se confirma antes de generar el CCF: el número de la orden
+     * ({@see avisosDeForma()}) y, si llegó por correo, sus productos contra los del CCF
+     * ({@see comparacion()}). Es la única puerta de «Generar» y de «Emitir en producción».
      *
      * @return list<string>
      */
     public static function avisos(Dte $dte): array
+    {
+        return [...self::avisosDeForma($dte), ...(self::comparacion($dte)?->avisos() ?? [])];
+    }
+
+    /**
+     * La orden que llegó por correo contra las líneas del CCF, o null si no llegó ninguna con
+     * su número (también si no es un CCF). Se compara aunque el cliente no exija orden.
+     */
+    public static function comparacion(Dte $dte): ?ComparacionOrdenCompra
+    {
+        $orden = OrdenCompraRecibida::deCcf($dte);
+        if ($orden === null) {
+            return null;
+        }
+
+        // La línea lleva el código que tenía el producto al agregarlo; si no tenía, vale el de ahora.
+        $dte->loadMissing('lineas.producto');
+
+        return ComparacionOrdenCompra::entre($orden, $dte->lineas->whereInstanceOf(DteLinea::class)->map(fn (DteLinea $l) => [
+            'codigo_barra' => filled($l->codigo_barra) ? $l->codigo_barra : $l->producto?->getAttribute('codigo_barra'),
+            'nombre' => $l->descripcion,
+            'cantidad' => $l->cantidad,
+            'precio' => $l->precio_unitario,
+        ]), OrdenCompraRecibida::nombresDeProductos([$orden]));
+    }
+
+    /**
+     * Los avisos del número: la forma de la orden, la sala sin código y la orden que trae
+     * el código de otra sala. Vacío si el documento no exige orden de compra. La orden vacía
+     * no avisa acá: la generación ya la frena por su cuenta.
+     *
+     * @return list<string>
+     */
+    public static function avisosDeForma(Dte $dte): array
     {
         if (! self::requeridaParaDte($dte)) {
             return [];

@@ -5,16 +5,19 @@ namespace App\Models;
 use App\Enums\EstadoDte;
 use App\Enums\TipoDte;
 use App\Services\Ppq\SalaSucursalResolver;
+use App\Services\Rutas\OrdenDelPedido;
 use App\Support\OrdenCompra;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Schema;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Orden de compra de Calleja que llegó por correo (etiqueta «Ordenes» de Gmail), con
- * su PDF guardado en el disco privado. La escribe solo `ordenes:sincronizar`.
+ * su PDF guardado en el disco privado. La escribe `ordenes:sincronizar`; que esté
+ * descartada (la sala la mandó mal y se espera otra), {@see OrdenDelPedido}.
  *
  * «Facturada» no se guarda: se calcula contra los CCF vigentes cuyo
  * `numero_orden_compra`, sin espacios, guiones ni puntos, es igual a `numero`. Así un
@@ -23,6 +26,8 @@ use Illuminate\Support\Facades\Schema;
  * @property string|null $numero
  * @property string|null $sala_codigo
  * @property int|null $cliente_sucursal_id
+ * @property string|null $total
+ * @property list<array<string, string>>|null $lineas los productos: codigo (de barras), articulo, cantidad, precio y total
  * @property string $estado
  */
 class OrdenCompraRecibida extends Model
@@ -32,6 +37,12 @@ class OrdenCompraRecibida extends Model
     public const LEIDA = 'leida';
 
     public const SIN_LEER = 'sin_leer';
+
+    /** «Esperar orden nueva»: no se ofrece más. Si su número se escribe en un CCF, se compara e imprime igual. */
+    public const DESCARTADA = 'descartada';
+
+    /** Bitácora de la orden en uso cuando la sala manda otra distinta con su mismo número. */
+    public const LLEGO_OTRA = 'llegó otra orden con el mismo número';
 
     /** Carpeta del disco privado donde se guardan los PDF (`{carpeta}/{sha256}.pdf`). */
     public const CARPETA_PDF = 'ppq/ordenes-compra';
@@ -101,8 +112,18 @@ class OrdenCompraRecibida extends Model
             ->whereNotNull('dtes.numero_orden_compra');
     }
 
-    /** Órdenes leídas que todavía no tienen ningún CCF vigente con su número. */
+    /**
+     * Órdenes por facturar: con número, sin ningún CCF vigente que lo lleve y sin descartar.
+     *
+     * @param  Builder<self>  $q
+     */
     public function scopeSinFacturar(Builder $q): Builder
+    {
+        return $q->sinCcf()->where('estado', '!=', self::DESCARTADA);
+    }
+
+    /** Con número y sin ningún CCF vigente que lo lleve, descartadas o no. */
+    public function scopeSinCcf(Builder $q): Builder
     {
         return $q->whereNotNull('numero')->whereNotExists(fn (QueryBuilder $s) => self::ccfVigentes($s->selectRaw('1'))
             ->whereRaw(self::ocDelDte().' = ordenes_compra_recibidas.numero'));
@@ -110,7 +131,7 @@ class OrdenCompraRecibida extends Model
 
     /**
      * CCF vigente (el más reciente) de cada número de orden. Los borrados no salen (SoftDeletes).
-     * Misma regla que {@see scopeSinFacturar()}.
+     * Misma regla que {@see scopeSinCcf()}.
      *
      * @param  array<int, string>  $numeros
      * @return array<string, Dte>
@@ -141,6 +162,67 @@ class OrdenCompraRecibida extends Model
         }
 
         return self::query()->where('numero', $numero)->first();
+    }
+
+    /**
+     * Las órdenes que llegaron con esos números, también las descartadas. Una sola consulta.
+     *
+     * @param  array<array-key, string>  $numeros  ya normalizados
+     * @return array<array-key, self> [número => orden]
+     */
+    public static function porNumero(array $numeros): array
+    {
+        $numeros = array_values(array_unique(array_filter($numeros)));
+
+        return $numeros === [] || ! self::instalada() ? [] : self::query()->whereIn('numero', $numeros)->get()->keyBy('numero')->all();
+    }
+
+    /**
+     * De estas órdenes, las que tienen otra posterior con su mismo número, que quedó «sin leer»
+     * (`ordenes:sincronizar`): la comparación es contra la vieja y hay que decirlo. Una sola
+     * consulta para todas.
+     *
+     * @param  iterable<array-key, self>  $ordenes
+     * @return list<int> sus ids
+     */
+    public static function conOtraPosterior(iterable $ordenes): array
+    {
+        $ids = collect($ordenes)->pluck('id');
+
+        return $ids->isEmpty() ? [] : Activity::query()->where('log_name', 'orden_compra')->where('subject_type', (new self)->getMorphClass())
+            ->whereIn('subject_id', $ids)->where('description', self::LLEGO_OTRA)->pluck('subject_id')->unique()->values()->all();
+    }
+
+    /** Lo mismo ({@see conOtraPosterior()}) para la orden de este CCF. */
+    public static function hayOtraPosterior(Dte $dte): bool
+    {
+        $orden = self::deCcf($dte);
+
+        return $orden !== null && self::conOtraPosterior([$orden]) !== [];
+    }
+
+    /**
+     * Clave de caché con la versión del lector con que ya se intentó releer esta orden «sin
+     * leer» (`ordenes:sincronizar`). Olvidarla la hace leer otra vez en la próxima corrida.
+     */
+    public function marcaRelectura(): string
+    {
+        return 'ordenes:relectura:'.$this->id;
+    }
+
+    /**
+     * Nuestro nombre de cada producto que traen estas órdenes, por código de barras: la orden
+     * los trae cortados y con otro nombre. El que no está en Productos no sale. Una sola
+     * consulta para todas.
+     *
+     * @param  iterable<array-key, self>  $ordenes
+     * @return array<array-key, string>
+     */
+    public static function nombresDeProductos(iterable $ordenes): array
+    {
+        $codigos = collect($ordenes)->flatMap(fn (self $o) => array_column($o->lineas ?? [], 'codigo'))->unique()->values();
+
+        return $codigos->isEmpty() ? [] : Producto::withTrashed()->whereIn('codigo_barra', $codigos)->pluck('nombre', 'codigo_barra')->all();
     }
 
     /**

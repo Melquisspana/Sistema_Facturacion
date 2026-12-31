@@ -70,17 +70,19 @@
             </a>
             <a href="{{ route('facturacion.imprimir', $dte) }}" target="_blank"
                class="inline-flex min-h-11 sm:min-h-0 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                Imprimir
+                {{ $ordenRecibida && ! $dte->esEditable() ? 'Imprimir CCF y orden' : 'Imprimir' }}
             </a>
 
-            {{-- CCF con su orden de compra recibida por correo, en un solo PDF para imprimir de
-                 una vez. Solo aparece si la orden llegó; el PDF de arriba y los correos al
-                 cliente y a contabilidad siguen siendo solo el CCF. --}}
+            {{-- Si la orden de compra del CCF llegó por correo, «Imprimir» la saca detrás del CCF.
+                 En el borrador se imprime solo el CCF y queda «PDF + orden» para mirar los dos.
+                 El PDF de arriba y los correos al cliente y a contabilidad son solo el CCF. --}}
             @if ($ordenRecibida)
-                <a href="{{ route('facturacion.pdf-con-orden', $dte) }}" target="_blank"
-                   class="inline-flex min-h-11 sm:min-h-0 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                    PDF + orden
-                </a>
+                @if ($dte->esEditable())
+                    <a href="{{ route('facturacion.pdf-con-orden', $dte) }}" target="_blank"
+                       class="inline-flex min-h-11 sm:min-h-0 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                        PDF + orden
+                    </a>
+                @endif
                 {{-- Su PDF es de la pantalla «Órdenes recibidas»: con ella apagada da 404. --}}
                 @if (\App\Enums\ModuloSistema::OrdenesRecibidas->activo())
                     <a href="{{ route('facturacion.ordenes-recibidas.pdf', $ordenRecibida) }}" target="_blank"

@@ -6,14 +6,12 @@ use App\Enums\ModuloSistema;
 use App\Http\Controllers\Controller;
 use App\Models\Dte;
 use App\Models\OrdenCompraRecibida;
-use App\Services\Dte\DtePdfService;
 use App\Services\Dte\PdfConOrdenCompra;
 use App\Support\Sala;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
@@ -88,27 +86,13 @@ class OrdenCompraRecibidaController extends Controller
     }
 
     /** CCF + orden de compra en un solo PDF, para imprimir de una vez. */
-    public function pdfConOrden(Dte $dte, PdfConOrdenCompra $union, DtePdfService $pdfs): Response|RedirectResponse
+    public function pdfConOrden(Dte $dte, PdfConOrdenCompra $union): Response|RedirectResponse
     {
         $this->authorize('view', $dte);
 
         $orden = OrdenCompraRecibida::deCcf($dte);
         abort_if($orden === null, 404, 'Este CCF no tiene una orden de compra recibida por correo.');
 
-        try {
-            $contenido = $union->unir($dte, $orden);
-        } catch (\RuntimeException $e) {
-            Log::warning('PDF + orden: no se pudo unir', ['dte_id' => $dte->id, 'orden_id' => $orden->id, 'error' => $e->getMessage()]);
-
-            // «Ver orden de compra» solo existe con la pantalla de órdenes prendida.
-            return redirect()->route('facturacion.show', $dte)->with('error', ModuloSistema::OrdenesRecibidas->activo()
-                ? 'No se pudo armar «PDF + orden»: el PDF de la orden de compra no se puede unir. Abrí los dos por separado con «Ver PDF» y «Ver orden de compra».'
-                : 'No se pudo armar «PDF + orden»: el PDF de la orden de compra no se puede unir. Abrí el CCF con «Ver PDF».');
-        }
-
-        return response($contenido, 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="'.pathinfo($pdfs->nombre($dte), PATHINFO_FILENAME).'-con-orden.pdf"',
-        ]);
+        return $union->respuesta($dte, $orden);
     }
 }
