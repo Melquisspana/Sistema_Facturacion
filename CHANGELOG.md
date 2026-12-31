@@ -8,6 +8,26 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.28] - 2026-12-28
+
+La planilla dice con claridad qué está mal escrito y avisa si la fecha de pago ya pasó (#529). Sin migraciones ni permisos nuevos. No cambia ningún cálculo de sueldos, ISSS, AFP, renta ni días.
+
+### Agregado
+
+- Planilla: si la fecha de pago ya pasó, la revisión lo avisa y ofrece «Poner la de hoy». Nunca cambia sola, y si ese día no se puede pagar lo mismo dice por qué (#529).
+- Planilla: si el mismo adelanto está en dos renglones que juntos pasan de lo que queda, se avisa al guardar «Preparar» y no recién al generar (#529).
+
+### Cambiado
+
+- Planilla: la ficha de la planilla, la de la persona, Pagos y los avisos nombran la quincena en palabras. El código queda solo en el número del recibo impreso (#529).
+- Planilla: en el celular la hoja para firmas se desliza dentro de su cuadro. El papel sale igual (#529).
+
+### Corregido
+
+- Planilla: un monto negativo o que no se entiende dice de quién es y vuelve con todo lo escrito. Antes el aviso no se entendía y se perdía lo escrito (#529).
+- Planilla: un monto con una letra, como «5O.00», ya no pasa solo a otro número (#529).
+- Planilla: con dos adelantos por descontar, el aviso dice que son dos en vez de uno con la suma (#529).
+
 ## [2026.12.27] - 2026-12-27
 
 La planilla de la quincena sale en 3 toques y un correo la recuerda (#526), los adelantos se descuentan con un toque y tienen su pantalla (#527) y cada uno lleva su comprobante (#525). Sin migraciones ni permisos nuevos. No cambia ningún cálculo de sueldos, ISSS, AFP, renta ni días.
