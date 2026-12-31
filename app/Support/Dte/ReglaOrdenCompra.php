@@ -154,7 +154,7 @@ final class ReglaOrdenCompra
         $dte->loadMissing('lineas.producto');
 
         return ComparacionOrdenCompra::entre($orden, $dte->lineas->whereInstanceOf(DteLinea::class)->map(fn (DteLinea $l) => [
-            'codigo_barra' => filled($l->codigo_barra) ? $l->codigo_barra : $l->producto?->codigo_barra,
+            'codigo_barra' => filled($l->codigo_barra) ? $l->codigo_barra : $l->producto?->getAttribute('codigo_barra'),
             'nombre' => $l->descripcion,
             'cantidad' => $l->cantidad,
             'precio' => $l->precio_unitario,

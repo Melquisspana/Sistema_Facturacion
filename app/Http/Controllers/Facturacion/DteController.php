@@ -987,9 +987,9 @@ class DteController extends Controller
         $ordenRecibida = OrdenCompraRecibida::deCcf($dte);
         // La que llegó con el CCF ya generado no pasó por ningún aviso: la ficha dice qué cambia,
         // sin frenar, porque «Imprimir» la saca igual. Las que ya estaban se confirmaron al generar.
-        $ordenDespues = $ordenRecibida !== null && ! $dte->esEditable() && $dte->fecha_emision !== null
-            && ! in_array($dte->estado->value, OrdenCompraRecibida::estadosQueNoFacturan(), true)
-            && $ordenRecibida->updated_at->gt(Carbon::parse($dte->fecha_emision->format('Y-m-d').' '.$dte->hora_emision, HoraNegocio::zona()))
+        $ordenDespues = $ordenRecibida !== null && ! $dte->esEditable() && filled($dte->fecha_emision)
+            && ! in_array($dte->getRawOriginal('estado'), OrdenCompraRecibida::estadosQueNoFacturan(), true)
+            && $ordenRecibida->updated_at->gt(Carbon::parse(Carbon::parse($dte->fecha_emision)->toDateString().' '.$dte->hora_emision, HoraNegocio::zona()))
             ? ReglaOrdenCompra::comparacion($dte) : null;
 
         // El aviso de orden repetida, también acá: desde la ficha de un borrador se emite.
