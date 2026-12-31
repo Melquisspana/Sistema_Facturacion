@@ -8,6 +8,25 @@ El historial anterior a este archivo está en el registro de git.
 
 ## [Sin publicar]
 
+## [2026.12.30] - 2026-12-30
+
+El sistema avisa si la orden de compra del correo no es igual al pedido o al CCF, y la imprime junto al CCF (#531). Cinco librerías se ponen al día por avisos de seguridad (#532). Sin migraciones ni permisos nuevos.
+
+### Agregado
+
+- Llegó de pedidos y la ficha del pedido: cada sala dice si la orden del correo es igual al pedido. Si no lo es, muestra qué cambia producto por producto y los dos montos, y se elige «Facturar así» o «Esperar orden nueva» (#531).
+- Pedidos: «Esperar orden nueva» descarta la orden y el pedido queda esperando la otra. Se deshace con «Volver a usarla» (#531).
+- CCF: el editor compara la orden con las líneas, también en los CCF que no salen de un pedido, y se actualiza al cambiar cantidades. Si hay diferencia, generar y emitir piden confirmarla y queda en la bitácora (#531).
+- Órdenes de compra: avisa si la orden distinta llegó con el CCF ya generado, si llegó otra con el mismo número antes de facturar y si no se pudieron leer los productos. Estos avisos no frenan (#531).
+
+### Cambiado
+
+- CCF: «Imprimir» saca el CCF y su orden en un solo PDF cuando la orden llegó por correo. «Ver PDF», «Descargar» y los correos al cliente y a contabilidad siguen siendo solo el CCF (#531).
+
+### Seguridad
+
+- Dependencias: cinco librerías se actualizan por nueve avisos del 26 y 28 de diciembre (#532).
+
 ## [2026.12.28] - 2026-12-28
 
 La planilla dice con claridad qué está mal escrito y avisa si la fecha de pago ya pasó (#529). Sin migraciones ni permisos nuevos. No cambia ningún cálculo de sueldos, ISSS, AFP, renta ni días.
